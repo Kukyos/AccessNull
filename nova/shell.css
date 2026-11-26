@@ -94,6 +94,7 @@ body.speaking .voice { background-size: 200% 100%; animation: shimmer 2.4s linea
 .switch input:checked::after { transform: translateX(18px); }
 .field { display: grid; gap: 8px; padding: 12px 0; font-size: 16px; }
 .field > span { display: flex; justify-content: space-between; font-weight: 700; }
+.field input.text { height: 42px; border: 1px solid var(--line); border-radius: 12px; padding: 0 12px; background: var(--paper); font-size: 16px; }
 .field select { height: 42px; border: 1px solid var(--line); border-radius: 12px; padding: 0 10px; background: var(--paper); font-size: 16px; }
 .field input[type=range] { accent-color: var(--ink); }
 .seg { display: inline-flex; background: var(--wash); border-radius: 12px; padding: 3px; width: max-content; }

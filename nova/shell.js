@@ -10,7 +10,9 @@ new ResizeObserver(() => {
 }).observe($('chrome'));
 
 // ---------- what the brain shows ----------
-let listening = false;
+let listening = false, myName = 'Nova';
+nova.get('local', ['name']).then(s => { myName = s.name || 'Nova'; showUi({}); });
+nova.on('storage-changed', c => { if (c.name) { myName = c.name.newValue || 'Nova'; showUi({}); } });
 function showUi(ui = {}) {
   const st = ui.state || 'idle';
   body.classList.toggle('working', st === 'working');
@@ -19,7 +21,7 @@ function showUi(ui = {}) {
   if (st === 'heard') { said.className = 'said'; said.textContent = ui.text; novaLine.className = 'nova quiet'; novaLine.textContent = 'On it…'; return; }
   if (st === 'idle' && !ui.text) {
     novaLine.className = 'nova quiet';
-    novaLine.textContent = listening ? 'Listening. Start with “Nova,” then say what you want done.' : 'Press Alt Shift A, then say “Nova,” and what you want done.';
+    novaLine.textContent = listening ? `Listening. Start with “${myName},” then say what you want done.` : `Press Alt Shift A, then say “${myName},” and what you want done.`;
     return;
   }
   novaLine.className = 'nova';
@@ -129,7 +131,8 @@ $('original').onclick = () => { $('save').checked = false; look({ style: ['origi
 
 // settings: the same keys the voice commands change
 async function loadSettings() {
-  const s = await nova.get('local', ['lang', 'narrate', 'tier', 'rate']);
+  const s = await nova.get('local', ['lang', 'narrate', 'tier', 'rate', 'name']);
+  $('name').value = s.name || 'Nova';
   const { confirm } = await nova.get('session', ['confirm']);
   $('lang').value = s.lang || 'en-IN';
   $('confirm').checked = confirm !== 'off';
@@ -139,6 +142,7 @@ async function loadSettings() {
   $('rate-out').textContent = `${(+$('rate').value).toFixed(1)}×`;
 }
 $('lang').onchange = e => nova.set('local', { lang: e.target.value });
+$('name').onchange = e => { const n = e.target.value.trim().replace(/\b\w/g, c => c.toUpperCase()).slice(0, 24); if (n) nova.set('local', { name: n }); };
 $('confirm').onchange = e => nova.set('session', { confirm: e.target.checked ? 'on' : 'off' });
 $('narrate').onchange = e => nova.set('local', { narrate: e.target.checked ? 'on' : 'off' });
 $('rate').oninput = e => { $('rate-out').textContent = `${(+e.target.value).toFixed(1)}×`; nova.set('local', { rate: e.target.value }); };

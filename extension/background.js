@@ -118,6 +118,10 @@ async function setSetting(key, value) {
     const tier = /smart|best|sonnet|better|power/.test(v) ? 'smart' : 'cheap';
     await chrome.storage.local.set({ tier });
     msg = tier === 'smart' ? 'Okay, using the smarter model. It costs a bit more.' : 'Okay, using the faster, cheaper model.';
+  } else if (key === 'name') {
+    const name = String(value).trim().replace(/\b\w/g, c => c.toUpperCase()).slice(0, 24);
+    if (!name || ['stop', 'yes', 'no', 'okay'].includes(name.toLowerCase())) msg = "That name won't work. Pick another one.";
+    else await chrome.storage.local.set({ name }), (msg = `Okay, I'm ${name} now. Say "${name}" and then what you want.`);
   } else if (key === 'wake') {
     const on = !/off|no|false|disable/.test(v);
     await chrome.storage.local.set({ wake: on ? 'on' : 'off' });
@@ -147,7 +151,16 @@ const SETTING_CMDS = [
 // phrases can carry two settings: "stop screen reading and just do what I say"
 const CLAUSES = t => t.split(/,|\band\b|\balso\b/).map(x => x.trim()).filter(Boolean);
 const voiceSettingMatch = async t => CLAUSES(t).some(c => SETTING_CMDS.some(([re]) => re.test(c)));
+// "call yourself Aria", "your name is Jarvis", "I'll call you Meera"
+const RENAME = /^(?:please )?(?:call yourself|your name is(?: now)?|change your name to|i'?ll call you|i will call you|from now on (?:you are|you're|your name is)|be called)\s+([a-z\u0900-\u0dff]+(?:\s[a-z]+)?)$/i;
 async function voiceSetting(t) {
+  const rn = t.match(RENAME);
+  if (rn) {
+    const r = await setSetting('name', rn[1]);
+    show('done', r.msg);
+    speak(r.msg);
+    return true;
+  }
   const hits = [];
   for (const c of CLAUSES(t)) for (const [re, key, value] of SETTING_CMDS) if (re.test(c)) hits.push([key, value]);
   if (!hits.length) return false;
@@ -164,14 +177,22 @@ function answer(value) {
 }
 
 // ---------- what the user said ----------
+// what a follow-up request sounds like; chatter to someone else in the room ("so as you can see…") doesn't start this way
+const FOLLOW_UP = /^(and |also |now |then |okay |ok |alright |all right |actually |like |so |no )?(can you|could you|would you|will you|please|play|open|search|find|show|go|read|tell|what|who|where|when|how|why|is |are |add|buy|book|send|scroll|click|make|keep|hide|close|switch|take|create|reply|type|check|look|describe|bigger|smaller|zoom|start|pause|resume|skip|next|previous|i want|i'?d like|let'?s)/;
+let engagedUntil = 0;
 async function heard(text, typed = false) {
   // "Nova, …": with the name gate on (the browser's default) she only acts when spoken to, so a presenter
   // or a family member talking nearby never starts a task. Stop, yes/no and answers to her questions need no name.
-  const rest = addressed(text);
-  const named = typed || rest !== null;
-  if (rest) text = rest;
+  const myName = (await getSettings()).name || 'Nova';
+  const rest = addressed(text, myName);
+  if (rest !== null) text = rest;
   const t = text.toLowerCase().replace(/[.!?,;:]+$/, '').trim(); // some recognisers add punctuation
-  if (!t) return named && !running && speak('Yes?');
+  // her name on its own ("Nova." then a pause): answer, and listen for the request without the name
+  if (!t) { if (rest !== null && !running) { engagedUntil = Date.now() + 12000; trace('heard', { text: myName }); speak('Yes?'); } return; }
+  // a conversation: right after she speaks or is called, a follow-up that sounds like a request needs no name
+  const followUp = Date.now() < Math.max(engagedUntil, lastSpokeAt + 10000) && FOLLOW_UP.test(t.replace(/[.,!?]/g, ''));
+  const named = typed || rest !== null || followUp;
+  if (named) engagedUntil = Date.now() + 12000;
   trace('heard', { text });
   if (STOP.test(t) && (named || running || speaking || reading?.token) && !(await voiceSettingMatch(t))) return stopAll();
   if (!pending && !named && (await getSettings()).wake === 'on') return trace('ignored', { text });
@@ -357,7 +378,7 @@ async function setListening(on) {
     chrome.tabs.sendMessage(tab.id, { type: 'listen', on, ui }).catch(() => {});
   });
   chrome.runtime.sendMessage({ type: 'listen', on, ui }).catch(() => {});
-  if (on && !running) speak((await getSettings()).greeting || "Hi, I'm Nova. I'm listening.");
+  if (on && !running) speak((await getSettings()).greeting || `Hi, I'm ${(await getSettings()).name || 'Nova'}. I'm listening.`);
 }
 async function toggle() {
   const { listening } = await chrome.storage.session.get('listening');

@@ -231,6 +231,15 @@ function hush() {
   played.clear();
 }
 
+// "Noah, play music" is shown as "Nova, play music": the recogniser's guess at her name is not worth showing
+let addressedFn = null;
+import(pathToFileURL(path.join(EXT, 'agent.js')).href).then(m => (addressedFn = m.addressed));
+function named(text) {
+  const name = areas.local.name || 'Nova';
+  const rest = addressedFn?.(text, name);
+  return rest == null ? text : `${name}, ${rest}`;
+}
+
 // ---------- ears: Speko streaming speech-to-text, one socket kept open while listening ----------
 const SPEKO_LANG = { 'en-IN': 'en', 'hi-IN': 'hi', 'ta-IN': 'ta', 'kn-IN': 'kn', 'te-IN': 'te' };
 const ears = {
@@ -267,10 +276,10 @@ const ears = {
     ws.on('error', e => log('ears socket', e.message));
   },
   // providers send finals in pieces; one utterance = everything final until the voice line says the user stopped
-  utter: '', heardSoFar(delta) { return (this.utter + ' ' + delta).trim(); },
+  utter: '', heardSoFar(delta) { return named((this.utter + ' ' + delta).trim()); },
   final(text) {
     if (text?.trim()) this.utter = (this.utter + ' ' + text.trim()).trim();
-    shell.webContents.send('caption', { kind: 'partial', text: this.utter });
+    shell.webContents.send('caption', { kind: 'partial', text: named(this.utter) });
     if (this.committed && this.utter) this.flush();
   },
   flush() {
@@ -278,7 +287,7 @@ const ears = {
     this.utter = ''; this.committed = false; this.partial = '';
     clearTimeout(this.flushTimer);
     if (!text) return;
-    shell.webContents.send('caption', { kind: 'heard', text });
+    shell.webContents.send('caption', { kind: 'heard', text: named(text) });
     toBrain({ type: 'heard', text });
   },
   close() { const ws = this.ws; this.ws = null; try { ws?.send(JSON.stringify({ type: 'session.close' })); ws?.close(); } catch {} },

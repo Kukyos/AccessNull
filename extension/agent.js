@@ -16,7 +16,7 @@ export function needsConfirm(action, el) {
   return action.type === 'click' && !!el && IRREVERSIBLE.test(el.label || '');
 }
 
-const SYSTEM = `You are Nova, the voice assistant inside the AccessNull browser: a web agent for blind, low-vision and motor-impaired people. The user cannot see or use a mouse. You act on the real web page on their behalf and keep them informed by voice.
+const SYSTEM = `You are {NAME}, the voice assistant inside the AccessNull browser: a web agent for blind, low-vision and motor-impaired people. The user cannot see or use a mouse. You act on the real web page on their behalf and keep them informed by voice.
 
 Each turn you get: the user's goal, anything they said since it started (said_meanwhile: follow it, it can change the goal), your notes so far, the steps taken so far, the current page (url, title, scroll, visible text), and its interactive elements, one per line: N role:type "label" =current value [options] (offscreen). N is the element number you act on.
 
@@ -37,7 +37,7 @@ Reply with ONLY one JSON object:
    {"type":"look"}                                         // get a description of a screenshot, for unlabeled or visual pages
    {"type":"readaloud"}                                    // read the page's main text aloud to the user, from where they are. Use when they want an article, story or book read to them (navigate to it first)
    {"type":"view","style":["bigger"|"huge"|"contrast"|"dark"|"dyslexia"|"calm"|"focus"|"spacious"|"original"],"keep":"...","save":true|false}   // change how the page LOOKS for this user: style presets, and/or keep only what they describe and hide the rest. save=true when they want this site to always look like this. "original" removes every change
-   {"type":"set","key":"lang|confirm|narrate|model|rate","value":"..."}   // the user changes how you work: lang = en-IN|hi-IN|ta-IN|kn-IN|te-IN; confirm = on|off (off = no yes/no questions before irreversible steps); narrate = on|off (off = only answers and questions are spoken); model = cheap|smart; rate = 0.8-1.6 speech speed. Use done right after if that was all they asked
+   {"type":"set","key":"lang|confirm|narrate|model|rate|name","value":"..."}   // the user changes how you work: lang = en-IN|hi-IN|ta-IN|kn-IN|te-IN; confirm = on|off (off = no yes/no questions before irreversible steps); narrate = on|off (off = only answers and questions are spoken); model = cheap|smart; rate = 0.8-1.6 speech speed. Use done right after if that was all they asked
    {"type":"ask","question":"..."}                         // ask the user when the goal is ambiguous or you need their choice
    {"type":"done","answer":"..."}                          // goal reached: spoken to the user. Answer EVERY part of the question (who AND when AND where…) in one or two short sentences, with the exact facts from the page
  , "risky": true|false }
@@ -71,7 +71,7 @@ export async function decide({ goal, history, snap, settings }) {
     elements: compact(snap.elements),
   };
   const messages = [
-    { role: 'system', content: SYSTEM.replace('{LANG}', settings.langName || 'English') },
+    { role: 'system', content: SYSTEM.replace('{LANG}', settings.langName || 'English').replace('{NAME}', settings.name || 'Nova') },
     { role: 'user', content: JSON.stringify(user) },
   ];
   const r = await complete(settings, messages);
@@ -162,10 +162,27 @@ export async function look({ goal, settings, windowId, prompt }) {
 }
 
 // Her name at the start of a sentence, plus the ways recognisers mishear it. Returns the rest of the sentence, or null.
-const NAME = /^\s*(?:(?:hey|hi|ok|okay|hello|hai)[\s,]+)?(?:nova|noah|nava|novah|nover|nowa|neva|innova|no va|नोवा)\b[\s,.!:]*/i;
-export function addressed(text) {
-  const m = text.match(NAME);
-  return m ? text.slice(m[0].length) : null;
+// Her name at the start of a sentence. Recognisers mishear names ("Noah" for Nova), so the first word only has to be
+// close: one letter off for short names, two for longer ones, or a known mishearing. Returns the rest, or null.
+const MISHEARD = { nova: ['noah', 'nava', 'novah', 'nover', 'nowa', 'neva', 'innova', 'nóva', 'नोवा', 'nobha', 'noba'] };
+// everyday words that happen to be a letter away from a name ("area" / Aria): never taken as her name
+const COMMON = new Set('area are over never know now note nose none noon more move mova live love give have home hope nine fine find mine line kind mind wind bind word work world when then than them they this that what with will well want wait walk talk take make made male mail sale tale tell fell feel feet meet seat east each read real reel deal sure pure page here there where were wire fire hire rose nova'.split(' ').filter(w => w !== 'nova'));
+function edits(a, b) {
+  const d = Array.from({ length: a.length + 1 }, (_, i) => [i, ...Array(b.length).fill(0)]);
+  for (let j = 1; j <= b.length; j++) d[0][j] = j;
+  for (let i = 1; i <= a.length; i++) for (let j = 1; j <= b.length; j++)
+    d[i][j] = Math.min(d[i - 1][j] + 1, d[i][j - 1] + 1, d[i - 1][j - 1] + (a[i - 1] === b[j - 1] ? 0 : 1));
+  return d[a.length][b.length];
+}
+export function addressed(text, name = 'Nova') {
+  const want = name.toLowerCase().replace(/\s+/g, '');
+  const m = text.match(/^\s*(?:(?:hey|hi|ok|okay|hello|hai)[\s,]+)?([^\s,.!?:]+)(?:\s+([^\s,.!?:]+))?[\s,.!:]*/i);
+  if (!m) return null;
+  const close = w => { w = (w || '').toLowerCase(); return w === want || (MISHEARD[want] || []).includes(w) || (!COMMON.has(w) && want.length >= 4 && w.length >= 3 && edits(w, want) <= (want.length <= 5 ? 1 : 2)); };
+  if (close(m[1])) return text.slice(text.toLowerCase().indexOf(m[1].toLowerCase()) + m[1].length).replace(/^[\s,.!:]+/, '');
+  // a name split in two ("no va", "jar vis")
+  if (m[2] && close(m[1] + m[2])) return text.slice(m[0].length);
+  return null;
 }
 
 // JS \b only knows ASCII letters, so Indian-script words get their own alternation without it

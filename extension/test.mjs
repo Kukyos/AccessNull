@@ -82,3 +82,12 @@ assert.equal(addressed('Hey Noah play some music'), 'play some music', 'a common
 assert.equal(addressed('so close your eyes and try to buy a water bottle'), null, 'talking to the judges is not a request');
 assert.equal(addressed('the innovation here is'), null, 'innovation is not her name');
 console.log('name gate ok');
+
+assert.equal(addressed('Noah, play music'), 'play music', 'Nova misheard as Noah');
+assert.equal(addressed('Aria, open YouTube', 'Aria'), 'open YouTube', 'a renamed assistant');
+assert.equal(addressed('Arya open YouTube', 'Aria'), 'open YouTube', 'one letter off');
+assert.equal(addressed('Jarvis, play music', 'Jarvis'), 'play music');
+assert.equal(addressed('Jar vis play music', 'Jarvis'), 'play music', 'a name heard as two words');
+assert.equal(addressed('area of a circle', 'Aria'), null, 'a word close to the name, not addressed to her');
+assert.equal(addressed('Nova play music', 'Aria'), null, 'the old name stops working');
+console.log('renamed gate ok');
