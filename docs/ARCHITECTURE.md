@@ -45,12 +45,13 @@ A request that arrives while a foreground task runs also goes to the background 
 `background.startBackground` is a separate runner; the foreground path (`running`, `current`, `queue`) is unchanged. Each job opens its own tab with `chrome.tabs.create({active:false})` and calls `run()` with an `io` whose `tabId()` pins the loop to that tab (`run` uses `chrome.tabs.get(pinned)` instead of `activeTab()` every step). In a pinned tab, the loop:
 - blocks tab switch/close and full screen;
 - turns `readaloud` into "say switch to it";
-- photographs its own tab for `look` (`chrome.nova.capture`, `capturePage({stayHidden})`; the Chrome extension refuses `look` there, since it can only capture the visible tab).
+- answers `look` with the page text (a hidden view isn't painted, so `capturePage` comes back empty).
+
 Settings for the job have `narrate: off` and `background: true` (the planner is told the user can't see this tab). The pill shows each `say` as the step; only the final answer is spoken, prefixed "From the background:". Its caption then replaces "doing that in the background".
 
-The safety gate is the same code. A background confirm or ask waits until no other question is pending and Nova is silent, then takes the single `pending` slot with the task named ("About “…”: … Should I continue?"). A "no" ends it, as in the foreground.
+The safety gate is the same code. There is one yes/no slot (`pending`). Every asker, in the foreground or the background, waits in `freeSlot`/`quietTurn` until it's free, then takes it before speaking, with no `await` in between. A background question names its task ("About “…”: … Should I continue?"). A job stopped while it waits never asks and returns "no". `run()` re-checks `aborted()` after a yes. Tested live with a foreground and a background task reaching "Place your order" together (`nova-race-test.cjs`).
 
-"Stop" ends the foreground task. Background jobs stop too only when nothing else was happening, or on "stop everything" / "stop the background task". At most 2 jobs run; more queue. Repeats (`every N minutes, …`) re-run a job, feed it its last answer, and stay silent on "nothing new"; their tabs close after each round.
+"Stop" ends the foreground task only. Background errands and repeats end only on "stop everything", "stop the background task" or "stop checking". A plain "stop" while only errands run tells the user so. "Stop the video/music" pauses the media and doesn't cancel anything. While a foreground task runs, browser commands ("switch to it", timers, mute, find) go to `quick(t, true)` before steering. At most 2 jobs run; more queue. Repeats (`every N minutes, …`) re-run a job, feed it its last answer and stay silent on "nothing new"; their tabs close after each round.
 
 Electron side (`nova/main.js`):
 - `newTab(url, {activate:false})`.
@@ -68,7 +69,7 @@ Electron side (`nova/main.js`):
 - **Site notifications**: the page preload wraps the page's `Notification` and `showNotification` in the main world and posts the text to the brain, which reads it out unless a question or reading is in progress. "Stop reading notifications" turns this off (`notes` setting).
 - **History**: `{url, title, t}` per visit outside private tabs, last 2000, in `chrome.storage.local.history`. The planner's `history` action searches it.
 - **Session restore**: `openTabs` is saved 1.5 s after any tab change. Start-up reopens them unless an address was passed, it's a test run, or `--demo-reset`.
-- **Sleeping tabs**: tabs unseen for 30 min that aren't playing or busy load `about:blank` and keep their address, title and icon. They wake on select. They lose back/forward history.
+- **Sleeping tabs**: tabs unseen for 30 min that aren't playing, busy, mail/chat sites or tabs that have sent a notification load `about:blank` and keep their address, title and icon. They wake on select. They lose back/forward history.
 - **Timers and reminders**: "set a timer for 5 minutes", "remind me in 10 minutes to call mum". These are in memory, so they don't survive a restart.
 
 ## Read aloud

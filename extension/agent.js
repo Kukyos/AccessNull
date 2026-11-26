@@ -175,9 +175,8 @@ export function parseDecision(raw) {
 }
 
 // Vision: screenshot of the tab (with the numbered marks drawn on it) → plain description.
-export async function look({ goal, settings, windowId, prompt, tabId }) {
-  // the AccessNull browser can photograph a tab the user isn't looking at (a background task's)
-  const shot = tabId != null && chrome.nova?.capture ? await chrome.nova.capture(tabId) : await chrome.tabs.captureVisibleTab(windowId, { format: 'jpeg', quality: 60 });
+export async function look({ goal, settings, windowId, prompt }) {
+  const shot = await chrome.tabs.captureVisibleTab(windowId, { format: 'jpeg', quality: 60 });
   // Speko's router is text-only, so vision has its own provider
   const res = await fetch(`${settings.visionBase || settings.apiBase || 'https://api.groq.com/openai/v1'}/chat/completions`, {
     method: 'POST',
@@ -552,6 +551,7 @@ export async function run(goal, settings, io) {
     if (gated) {
       const what = el ? `${a.type} "${el.label}"` : a.type;
       const ok = await io.confirm(d.say ? `${d.say} Should I continue?` : `I'm about to ${what}. Should I continue?`);
+      if (io.aborted()) return io.log('stop', 'Stopped.');
       if (!ok) {
         // a "no" ends the task: never re-ask the same irreversible step in another form
         await send(tab.id, { type: 'clearMarks' }).catch(() => {});
@@ -602,12 +602,14 @@ export async function run(goal, settings, io) {
       } else if (a.type === 'view') {
         const r = await remodel(tab.id, settings, a);
         result = { ok: r.ok, did: r.say, error: r.say };
-      } else if (a.type === 'look' && pinned != null && !chrome.nova?.capture) {
-        result = { ok: false, error: 'this browser can only photograph the tab in front; use read instead' };
+      } else if (a.type === 'look' && pinned != null) {
+        // a hidden tab can't be photographed (it isn't painted): its text has to do
+        result = await send(tab.id, { type: 'act', action: { type: 'read' } });
+        result.did = 'the tab is hidden, so here is its text instead of a picture';
       } else if (a.type === 'look') {
         // the vision model needs the numbers in the picture: draw them just for the screenshot
         await send(tab.id, { type: 'snapshot', marks: true });
-        const desc = await look({ goal, settings, windowId: tab.windowId, tabId: pinned ?? undefined }).finally(() =>
+        const desc = await look({ goal, settings, windowId: tab.windowId }).finally(() =>
           settings.showMarks || send(tab.id, { type: 'clearMarks' }).catch(() => {}));
         result = { ok: true, did: 'looked at the screen', description: desc };
       } else {

@@ -182,7 +182,7 @@ function visited(wc) {
 setInterval(() => {
   for (const t of tabs) {
     const wc = t.view.webContents;
-    if (t.id === activeId || t.busy || t.asleep || !t.seen || wc.isCurrentlyAudible() || Date.now() - t.seen < 30 * 60000) continue;
+    if (t.id === activeId || t.busy || t.asleep || !t.seen || t.notifies || /mail\.google|web\.whatsapp|outlook\.|teams\.|slack\.com|discord\.com|messenger\.com|telegram\.org/.test(t.view.webContents.getURL()) || wc.isCurrentlyAudible() || Date.now() - t.seen < 30 * 60000) continue;
     const i = info(t);
     if (!/^https?:/.test(i.url)) continue;
     t.asleep = { url: i.url, title: i.title, favicon: t.favicon };
@@ -275,12 +275,6 @@ globalThis.chrome = {
         : 'document.fullscreenElement ? document.exitFullscreen().then(() => true) : true';
       const ok = await wc.executeJavaScript(js, true).catch(() => false); // true = as if the user clicked
       return ok ? { ok: true, did: on ? 'full screen' : 'left full screen' } : { ok: false, error: 'the page refused full screen' };
-    },
-    // a picture of any tab, even one the user isn't looking at
-    async capture(tabId) {
-      const wc = tabs.find(x => x.id === tabId)?.view.webContents;
-      const img = await wc.capturePage(undefined, { stayHidden: true });
-      return 'data:image/jpeg;base64,' + img.toJPEG(60).toString('base64');
     },
     busy(tabId, on) { const t = tabs.find(x => x.id === tabId); if (t) { t.busy = on; pushTabs(); } },
     mute(tabId, on) { tabs.find(x => x.id === tabId)?.view.webContents.setAudioMuted(on); pushTabs(); },
@@ -500,6 +494,8 @@ ipcMain.on('want-view', pushView);
 ipcMain.on('site-note', (e, n) => {
   let host = '';
   try { host = new URL(e.sender.getURL()).hostname; } catch {}
+  const t = tabOf(e.sender);
+  if (t) t.notifies = true; // keep it awake from now on
   toBrain({ type: 'siteNote', title: String(n.title || '').slice(0, 120), body: String(n.body || '').slice(0, 200), host });
 });
 
