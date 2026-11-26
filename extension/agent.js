@@ -222,7 +222,10 @@ export function addressed(text, name = 'Nova') {
 }
 
 // JS \b only knows ASCII letters, so Indian-script words get their own alternation without it
-export const STOP = /^(stop|cancel|abort|quiet|shut up|ruko|bas)\b|^(रुको|रुकिए|बस|बंद करो|स्टॉप|நிறுத்து|ನಿಲ್ಲಿಸು|ఆపు)/i;
+export const STOP = /^(stop|cancel|abort|quiet|shut up|ruko|bas|enough|silence|hush)\b|^(रुको|रुकिए|बस|बंद करो|स्टॉप|நிறுத்து|ನಿಲ್ಲಿಸು|ఆపు)/i;
+// "can you stop", "okay, now can you stop talking?", "please be quiet", "just shut up": the polite front comes off first
+export const politeCore = t => String(t).toLowerCase().replace(/[?.!,]+/g, ' ').replace(/^\s*((ok(ay)?|so|now|and|hey|nova|please|just|what|um+|uh+|like|actually|no|wait|can you|could you|would you|will you|can't you|you can)\s+)+/, '').trim();
+export const isStop = t => STOP.test(politeCore(t)) || (politeCore(t).split(/\s+/).length <= 6 && /\b(stop talking|stop speaking|be quiet|shut up|keep quiet|stop it|that'?s enough|stop now)\b/.test(String(t).toLowerCase()));
 
 // Our own voice coming back through the mic. Matters most for confirmations: an echoed question must never count as a yes.
 export function isEcho(t, said, busy, sinceMs, strict) {
@@ -392,15 +395,20 @@ export function matchLabel(target, elements) {
 // want to be pulled off it), unless the request is about the page in front of them or asks to be shown.
 const BG_SAID = /\b(in the background|in a background tab|without (leaving|switching|changing|closing|stopping)|(while|as) i (watch|listen|read|keep|stay|finish)|don'?t (switch|leave|change|take me off|move)|keep (playing|watching|this|it) (open|on|going)|stay (here|on this))\b/;
 const FG_SAID = /\b(switch to (it|that)|take me (there|to it)|show (it to )?me|bring it up|in this tab|right here)\b/;
-// playing something new replaces what's on: that happens in front, not in a hidden tab
-const PLAY = /^(play|watch|put on|listen to|start)\b|\b(chalao|chala do|bajao|laga do|lagao|play (me )?(the |a |some )?(latest |new )?(song|video|music|episode|movie))\b/;
 const THIS_PAGE = /\b(this|the current|current) (page|video|song|tab|site|article|one)\b|\b(on|in) (here|this)\b|^(it|this|that)\b|\b(pause|resume|skip|volume|louder|quieter|mute|full ?screen|next video|previous video)\b/;
-const MEDIA_SITE = /(youtube\.com\/(watch|shorts)|youtu\.be|netflix\.com\/watch|primevideo\.com|hotstar\.com|jiocinema|music\.youtube|open\.spotify\.com|twitch\.tv|gaana\.com|jiosaavn|soundcloud\.com|vimeo\.com)/i;
+// playing something replaces what's on, and follow-ups ("I've logged in, now…") belong to the page in front
+const PLAY = /\b(play|watch|put on|listen to|chalao|chala do|bajao|laga do|lagao)\b/;
+const FOLLOWS_ON = /\b(again|logged in|signed in|i'?ve (done|logged|signed|added|opened)|now that|that one|the same|instead)\b/;
+// a video page you're on, even paused; music sites count only while they actually play (audible)
+const MEDIA_SITE = /(youtube\.com\/(watch|shorts|live)|youtu\.be\/|netflix\.com\/watch|primevideo\.com\/(detail|watch)|hotstar\.com\/.*\/watch|jiocinema\.com\/.*watch|twitch\.tv\/\w+$|vimeo\.com\/\d+)/i;
+// what an errand sounds like: a request, not a remark ("my library is not empty") or a reply
+const ASKS = /^((ok(ay)?|so|and|also|now|hey|um+|uh+|like)[,\s]+)*(can you|could you|would you|will you|please|open|search|find|check|look|go|get|tell|what|who|where|when|how|which|is there|are there|book|buy|order|add|send|read|download|compare|show|email|message|reply|see if|let me know|keep an eye|watch for|track|summari[sz]e)\b/;
+export const looksLikeRequest = t => ASKS.test(String(t).toLowerCase().replace(/[,.!?]/g, ' ').replace(/\s+/g, ' ').trim());
 export function wantsBackground(goal, { audible = false, url = '' } = {}) {
   const t = String(goal).toLowerCase();
   if (FG_SAID.test(t)) return false;
   if (BG_SAID.test(t)) return true;
-  if (THIS_PAGE.test(t) || PLAY.test(t)) return false;
+  if (THIS_PAGE.test(t) || PLAY.test(t) || FOLLOWS_ON.test(t) || !looksLikeRequest(t)) return false;
   return !!audible || MEDIA_SITE.test(url);
 }
 // the request minus "in the background", which the planner doesn't need

@@ -124,3 +124,17 @@ assert.equal(wantsBackground('youtube pe arijit singh ka latest gaana chalao', y
 assert.equal(wantsBackground('open youtube and play the latest video from marques brownlee', yt), false);
 assert.equal(wantsBackground('play some lofi in the background', yt), true, 'unless they say background');
 console.log('background routing ok');
+// from the real 26 Nov transcript: these stay in front
+const spotify = { url: 'https://open.spotify.com/' };
+assert.equal(wantsBackground("i've logged in. can you play a hindi song? or just play whatever playlist i have", spotify), false, 'follow-up on the Spotify page');
+assert.equal(wantsBackground('my library is not empty', yt), false, 'a remark is not an errand');
+assert.equal(wantsBackground('can you check my gmail for replies to my job applications', yt), true, 'the real errand still goes');
+assert.equal(wantsBackground('check my gmail for job replies', spotify), false, 'a music site that is not playing is not "watching"');
+assert.equal(wantsBackground('check my gmail for job replies', { ...spotify, audible: true }), true, 'unless it is playing');
+console.log('transcript cases ok');
+import { isStop } from './agent.js';
+for (const s of ['stop', 'Stop.', 'can you stop—', 'can you be quiet?', 'Okay, now what can you stop talking?', 'please stop talking', 'just shut up', 'enough', 'Nova, stop', 'ruko'])
+  assert.ok(isStop(s), `stop: ${s}`);
+for (const s of ['search for bus stops near me', 'find a stopwatch on amazon', 'what time does the store close'])
+  assert.ok(!isStop(s), `not stop: ${s}`);
+console.log('stop phrasings ok');

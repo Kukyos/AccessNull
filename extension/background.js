@@ -1,6 +1,6 @@
 // AccessNull — the brain (Nova, the assistant). Lives in the service worker so a task survives page loads with no UI open.
 // Pages show a small glass pill (content.js); voice plays from an offscreen document (offscreen.js).
-import { run, activeTab, send, settle, matchLabel, needsConfirm, isEcho, look, goalLang, remodel, viewCommand, addressed, remember, unspell, STOP, wantsBackground, stripBackground } from './agent.js';
+import { run, activeTab, send, settle, matchLabel, needsConfirm, isEcho, look, goalLang, remodel, viewCommand, addressed, remember, unspell, STOP, isStop, politeCore, wantsBackground, stripBackground, looksLikeRequest } from './agent.js';
 
 const LANGS = { 'en-IN': 'English', 'hi-IN': 'Hindi', 'ta-IN': 'Tamil', 'kn-IN': 'Kannada', 'te-IN': 'Telugu' };
 // JS \b only knows ASCII letters, so Indian-script words sit outside it
@@ -244,12 +244,13 @@ async function heard(text, typed = false) {
   if (named) engagedUntil = Date.now() + 12000;
   trace('heard', { text });
   // "stop the video" means pause it, not "cancel everything"
-  if (/^(stop|pause)( the| this| my)? (video|music|song|movie|show|playback|playing)$/.test(t) && (named || running || bgBusy())) {
+  if (/^(stop|pause)( playing)?( the| this| my)? ?(video|music|song|movie|show|playback|playing)?$/.test(politeCore(t)) && /video|music|song|movie|show|playback|playing/.test(t) && (named || running || bgBusy() || speaking)) {
     const tab = await activeTab();
     const r = await send(tab.id, { type: 'act', action: { type: 'media', op: 'pause' } }).catch(() => null);
     if (r?.ok) return trace('heard', { text }), show('done', r.did);
   }
-  if (STOP.test(t) && !/^(stop|cancel|end) (checking|repeating)/.test(t) && (named || running || speaking || reading?.token || bgBusy()) && !(await voiceSettingMatch(t))) return stopAll(t);
+  // stop works with or without her name, mid-sentence politeness and all: it's the one word that must always work
+  if (isStop(t) && !/^(stop|cancel|end) (checking|repeating)/.test(politeCore(t)) && (reading?.token || speaking || !(await voiceSettingMatch(t)))) return stopAll(t); // while she's talking, "stop reading" means stop now, not a setting
   if (!pending && !named && (await getSettings()).wake === 'on') return trace('ignored', { text });
   if (!pending && (await voiceSetting(t))) return addTask(text, 'done', ui.text); // "stop narrating" is a setting, not a stop
   if (isEcho(t, lastSaid, speaking > 0, Date.now() - lastSpokeAt, pending?.kind === 'confirm')) return trace('echo', { text });
@@ -259,14 +260,15 @@ async function heard(text, typed = false) {
     if (YES.test(t)) return answer(true);
     return io.say('Please say yes or no.');
   }
-  if (pending?.kind === 'ask') return show('working', text), answer(text);
+  if (pending?.kind === 'ask' && pending.job && looksLikeRequest(t) && t.split(/\s+/).length > 3) answer('(the user moved on to something else without answering: finish now with done, briefly)');
+  else if (pending?.kind === 'ask') return show('working', text), answer(text);
   // the user switched to a background task's tab: what they say now is about that task
   const watched = bgJobs.get((await activeTab())?.id);
-  if (watched && !watched.ended && !running && !STOP.test(t) && !(await quick(t, true))) {
+  if (watched && !watched.ended && !running && !isStop(t) && !(await quick(t, true))) {
     watched.inbox.push(text);
     watched.rec.step = `You added: “${text}”`;
     publish();
-    return speak('Got it.');
+    return show('working', `Noted: “${text}”`);
   }
   if (running) {
     // questions about the screen are answered alongside the task; anything else steers it
@@ -276,17 +278,19 @@ async function heard(text, typed = false) {
     if (/^(actually|instead|no|nope|wait|make it|also|and|but|change|not|only|just|rather|sorry|oh)\b/.test(t) || t.split(/\s+/).length <= 3) {
       io.inbox.push(text);
       if (current) { current.step = `You added: “${text}”`; publish(); }
-      return speak('Got it.');
+      return; // the pill shows it; no voice for every remark
     }
     // a separate errand runs side by side in its own tab; anything about this page waits its turn
-    if (!/\b(this|here|it|that|page)\b/.test(t)) return startBackground(text);
+    if (!/\b(this|here|it|that|page)\b/.test(t) && looksLikeRequest(t)) return startBackground(text);
     queue.push(addTask(text, 'queued', 'Up next'));
     return speak("Okay, I'll do that next.");
   }
 
   await show('heard', text);
-  if (await quick(t)) return addTask(text, 'done', ui.text);
+  if (await quick(t)) return /^(clear|hide|dismiss|remove)\b.*\b(tasks|list|pills)\b/.test(t) || addTask(text, 'done', ui.text); // "clear the tasks" leaves no pill of its own
   // watching or listening to something: the errand runs in a tab of its own, and the video keeps playing
+  const last = tasks.filter(x => x.ended && !x.repeat && x.state !== 'queued').at(-1);
+  if (!looksLikeRequest(t) && last && Date.now() - last.ended < 90000) return startTask(`${text} (said right after my request "${last.goal}", which you answered: "${String(last.step).slice(0, 240)}")`);
   const here = await activeTab();
   if (wantsBackground(t, { audible: here?.audible, url: here?.url })) return show('done', 'Doing that in the background. Say “switch to it” to see it.'), startBackground(text);
   startTask(text);
@@ -509,8 +513,8 @@ function stopAll(t = '') {
   // "stop" ends what's in front of the user; background errands keep going unless nothing else was happening,
   // or the user says "stop everything" / "cancel the background task"
   const bgToo = /\b(all|everything|every ?thing|background|both|errands?|checking)\b/.test(t);
-  if (!bgToo && !running && !speaking && !pending && !reading?.token && bgBusy()) speak('Your background errands keep going. Say "stop everything" to end them.');
   if (bgToo) for (const j of bgJobs.values()) if (!j.ended) j.abort = true;
+  if (bgToo) tasks = tasks.filter(x => ['working', 'asking'].includes(x.state));
   if (bgToo) { for (const q of bgQueue.splice(0)) (q.state = 'stopped'), (q.step = 'Cancelled.'); for (const r of repeats.splice(0)) clearInterval(r.timer); }
   abort = true;
   for (const q of queue.splice(0)) (q.state = 'stopped'), (q.step = 'Cancelled.');
@@ -554,7 +558,7 @@ async function startBackground(goal, rec = null, extra = '') {
   chrome.nova?.busy?.(tab.id, true);
   Object.assign(rec, { state: 'working', step: 'Working in the background…', tab: tab.id });
   publish();
-  if (!running && !rec.repeat) speak("Okay, I'll do that in the background.");
+  if (!running && !rec.repeat) speak('On it, in the background.');
   const label = shortGoal(goal);
   const quietTurn = async () => { while ((pending || speaking > 0) && !job.abort) await sleep(400); }; // then the slot is taken with no await in between
   const jio = {
@@ -581,7 +585,7 @@ async function startBackground(goal, rec = null, extra = '') {
       const answered = new Promise(resolve => (pending = { kind: 'confirm', resolve, job }));
       await show('confirm', `${label}: ${question}`);
       speak(`About “${label}”: ${question}`);
-      const ok = await answered;
+      const ok = await Promise.race([answered, sleep(60000).then(() => { if (pending?.job === job) pending = null; return false; })]);
       Object.assign(rec, { state: 'working', step: ok ? 'On it.' : 'Stopped there.' }); publish();
       if (running) show(before.state, before.text); else show('done', ok ? 'On it.' : 'Okay, not doing that.');
       return ok;
@@ -594,7 +598,7 @@ async function startBackground(goal, rec = null, extra = '') {
       const answered = new Promise(resolve => (pending = { kind: 'ask', resolve, job }));
       await show('ask', `${label}: ${question}`);
       speak(`About “${label}”: ${question}`);
-      const reply = await answered;
+      const reply = await Promise.race([answered, sleep(60000).then(() => { if (pending?.job === job) pending = null; return '(no answer: finish now with done)'; })]);
       Object.assign(rec, { state: 'working', step: 'Thanks.' }); publish();
       if (running) show(before.state, before.text);
       return reply;
@@ -672,7 +676,7 @@ async function siteNote({ title = '', body = '', host = '' }) {
 // reminders and timers: "remind me in 10 minutes to call mum", "set a timer for 5 minutes"
 function remindIn(n, unit, what) {
   const mins = (+n || NUMWORD[n] || 1) * (/hour/.test(unit) ? 60 : /sec/.test(unit) ? 1 / 60 : 1);
-  const rec = addTask(what ? `Remind me to ${what}` : `Timer: ${n} ${unit}`, 'queued', `In ${n} ${unit}`);
+  const rec = addTask(what ? `Remind me to ${what}` : `Timer: ${n} ${unit}`, 'scheduled', `In ${n} ${unit}`); // not a pill until it goes off
   setTimeout(() => {
     const line = what ? `Reminder: ${what}.` : `Your ${n} ${unit} timer is done.`;
     Object.assign(rec, { state: 'done', step: line, ended: Date.now() });
@@ -691,6 +695,11 @@ async function browserQuick(t, tab, reply) {
     const job = words.length ? [...bgJobs.values()].reverse().find(j => words.some(w => j.rec.goal.toLowerCase().includes(w))) : lastBg;
     if (job && (await switchTo(job.tab))) return reply(job.ended ? 'Here it is.' : "Here it is. I'm still working on it.");
 
+  }
+  if (/^(clear|hide|dismiss|remove)( all)?( the| my)? (tasks|task list|list|pills|finished tasks)$/.test(t)) {
+    tasks = tasks.filter(x => ['working', 'asking', 'queued'].includes(x.state));
+    publish();
+    return show('done', 'Cleared.'), true;
   }
   // back to what they were watching
   if (/^(switch back|go back to (my|the) (video|music|song|movie|show|previous tab|last tab|other tab|tab i was on))$/.test(t)) {

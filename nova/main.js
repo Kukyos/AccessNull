@@ -471,7 +471,7 @@ ipcMain.on('shell', async (_e, m) => {
   else if (m.type === 'stop') toBrain({ type: 'stop' });
   else if (m.type === 'confirm') toBrain({ type: 'confirm', ok: m.ok });
   else if (m.type === 'height') { shellH = m.h; layout(); }
-  else if (m.type === 'sideHeight') { sideH = m.h; layout(); }
+  else if (m.type === 'sideHeight') { if (m.h !== sideH) { sideH = m.h; layout(); } }
   else if (m.type === 'sheet') { sheetOpen = m.open; layout(); }
   else if (m.type === 'look') {
     const { remodel } = await import(pathToFileURL(path.join(EXT, 'agent.js')).href);
@@ -560,6 +560,7 @@ function watchDownloads(ses) {
 let getSettings;
 app.whenReady().then(async () => {
   try { Object.assign(areas.local, JSON.parse(fs.readFileSync(STORE(), 'utf8'))); } catch {}
+  txWritten = areas.local.transcript?.at(-1)?.t || 0; // already on disk from last time
   // everyday use: she acts on everything she hears; `npm run demo` (pitch, people talking) makes her wait for her name
   if (!areas.local.wakeChosen) areas.local.wake = 'off';
   // `npm run demo`: back to the settings the demo expects, keeping logins (they live in the browser profile, not here)
