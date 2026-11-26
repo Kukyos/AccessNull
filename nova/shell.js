@@ -71,15 +71,23 @@ nova.on('tabs', ({ tabs, activeId }) => {
   $('fwd').disabled = !cur?.canForward;
   $('tabs').replaceChildren(...tabs.map(t => {
     const b = document.createElement('div');
-    b.className = 'tab' + (t.status === 'loading' ? ' loading' : '');
+    b.className = 'tab' + (t.status === 'loading' ? ' loading' : '') + (t.busy ? ' busy' : '') + (t.private ? ' private' : '') + (t.asleep ? ' asleep' : '');
     b.setAttribute('role', 'tab');
     b.tabIndex = 0;
     b.setAttribute('aria-selected', String(t.id === activeId));
     const icon = t.favicon ? Object.assign(document.createElement('img'), { src: t.favicon, alt: '' }) : Object.assign(document.createElement('span'), { className: 'dot' });
     icon.onerror = () => icon.replaceWith(Object.assign(document.createElement('span'), { className: 'dot' }));
-    const title = Object.assign(document.createElement('span'), { className: 't', textContent: /^https?:/.test(t.url) ? t.title || hostOf(t.url) : 'New tab' });
+    const name = /^https?:/.test(t.url) ? t.title || hostOf(t.url) : t.private ? 'Private tab' : 'New tab';
+    const title = Object.assign(document.createElement('span'), { className: 't', textContent: name });
+    // what a screen reader hears for this tab: its name plus whatever it's doing
+    b.ariaLabel = [name, t.busy && 'Nova is working here', (t.audible || t.muted) && (t.muted ? 'muted' : 'playing sound'), t.private && 'private', t.asleep && 'sleeping'].filter(Boolean).join(', ');
+    const parts = [icon, title];
+    if (t.audible || t.muted) parts.push(Object.assign(document.createElement('button'), { className: 'snd' + (t.muted ? ' muted' : ''), ariaLabel: t.muted ? 'Unmute tab' : 'Mute tab', title: t.muted ? 'Unmute tab' : 'Mute tab',
+      innerHTML: `<svg viewBox="0 0 20 20"><path d="M4 8h3l4-3.5v11L7 12H4z"/>${t.muted ? '<path d="M14 8l4 4m0-4l-4 4"/>' : '<path d="M14 7.5a3.5 3.5 0 0 1 0 5M16 5.5a6.5 6.5 0 0 1 0 9"/>'}</svg>`,
+      onclick: e => { e.stopPropagation(); nova.send('mute', { id: t.id }); } }));
     const x = Object.assign(document.createElement('button'), { className: 'x', textContent: '×', ariaLabel: 'Close tab', onclick: e => { e.stopPropagation(); nova.send('close', { id: t.id }); } });
-    b.append(icon, title, x);
+    parts.push(x);
+    b.append(...parts);
     b.onclick = () => nova.send('select', { id: t.id });
     b.onkeydown = e => e.key === 'Enter' && nova.send('select', { id: t.id });
     b.onauxclick = e => e.button === 1 && nova.send('close', { id: t.id });

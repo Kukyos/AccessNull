@@ -105,3 +105,22 @@ assert.equal(unspell('I want a bottle'), 'I want a bottle', 'ordinary words unto
 assert.equal(unspell('play the latest video'), 'play the latest video');
 assert.equal(unspell('k u k y o s at the rate g m a i l dot com'), 'kukyos@gmail.com');
 console.log('spelling ok');
+
+import { wantsBackground, stripBackground } from './agent.js';
+const yt = { url: 'https://www.youtube.com/watch?v=abc', audible: true };
+assert.equal(wantsBackground('open my mail and check for job applications', yt), true, 'watching a video: errands go to the background');
+assert.equal(wantsBackground('open my mail and check for job applications', { url: 'https://en.wikipedia.org/wiki/X' }), false, 'nothing playing: foreground');
+assert.equal(wantsBackground('check my mail in the background', {}), true, 'said so');
+assert.equal(wantsBackground('find the cheapest flight without leaving this page', {}), true);
+assert.equal(wantsBackground('open my mail and switch to it', yt), false, 'asked to be shown');
+assert.equal(wantsBackground('what is this video about', yt), false, 'about the page in front');
+assert.equal(wantsBackground('pause the video', yt), false);
+assert.equal(wantsBackground('summarise this page', yt), false);
+assert.equal(wantsBackground('search amazon for a lunch box', { url: 'https://www.amazon.in/s?k=x' }), false, 'shopping page stays foreground');
+assert.equal(stripBackground('check my gmail for job replies in the background'), 'check my gmail for job replies');
+assert.equal(stripBackground('find train times to Chennai while I watch this'), 'find train times to Chennai');
+assert.equal(stripBackground('in the background, open my mail and check for job replies'), 'open my mail and check for job replies');
+assert.equal(wantsBackground('youtube pe arijit singh ka latest gaana chalao', yt), false, 'a new song replaces the video, in front');
+assert.equal(wantsBackground('open youtube and play the latest video from marques brownlee', yt), false);
+assert.equal(wantsBackground('play some lofi in the background', yt), true, 'unless they say background');
+console.log('background routing ok');

@@ -2,7 +2,7 @@
 // Nova's brain is the same code as the extension (extension/background.js + agent.js); this file gives it a
 // `chrome` it can talk to (tabs, storage, messaging, screenshots), her ears (Speko streaming speech-to-text)
 // and her voice (ElevenLabs), and draws the window: Nova's voice line on top, the page below.
-import { app, BaseWindow, WebContentsView, ipcMain, session, shell as desktop } from 'electron';
+import { app, BaseWindow, WebContentsView, ipcMain, session, shell as desktop, Notification } from 'electron';
 import path from 'node:path';
 import fs from 'node:fs';
 import { fileURLToPath, pathToFileURL } from 'node:url';
@@ -49,7 +49,7 @@ function area(name) {
       if ('transcript' in obj) transcriptToDisk(changes.transcript);
       for (const f of storageListeners) try { f(changes, name); } catch {}
       // pages (saved looks) and the voice line (settings) follow changes too, but not the big transcript
-      const light = Object.fromEntries(Object.entries(changes).filter(([k]) => k !== 'transcript' && k !== 'trace'));
+      const light = Object.fromEntries(Object.entries(changes).filter(([k]) => !['transcript', 'trace', 'history', 'openTabs'].includes(k)));
       if (Object.keys(light).length) for (const wc of [shell?.webContents, ...tabs.map(t => t.view.webContents)]) wc && !wc.isDestroyed() && wc.send('storage-changed', light, name);
     },
     async remove(keys) { for (const k of [].concat(keys)) delete data[k]; if (name === 'local') persist(); },
@@ -78,20 +78,28 @@ const active = () => tabs.find(t => t.id === activeId);
 const tabOf = wc => tabs.find(t => t.view.webContents === wc);
 function info(t) {
   const wc = t.view.webContents;
-  return { id: t.id, windowId: 1, active: t.id === activeId, url: wc.getURL() || t.pending || START, title: wc.getTitle(), status: wc.isLoading() ? 'loading' : 'complete', lastAccessed: t.seen,
-    favicon: t.favicon, canBack: wc.navigationHistory.canGoBack(), canForward: wc.navigationHistory.canGoForward() };
+  const z = t.asleep; // a sleeping tab still shows what it was
+  return { id: t.id, windowId: 1, active: t.id === activeId, url: z?.url || wc.getURL() || t.pending || START, title: z?.title || wc.getTitle(), status: !z && wc.isLoading() ? 'loading' : 'complete', lastAccessed: t.seen,
+    favicon: z?.favicon || t.favicon, canBack: wc.navigationHistory.canGoBack(), canForward: wc.navigationHistory.canGoForward(),
+    audible: wc.isCurrentlyAudible(), muted: wc.isAudioMuted(), busy: !!t.busy, private: !!t.private, asleep: !!z };
 }
-function newTab(url = START) {
+// opts.activate=false: a background task's tab, loaded out of sight; opts.private: its own throwaway cookies, no history
+function newTab(url = START, { activate = true, private: priv = false } = {}) {
   if (/^nova:\/\/dashboard/i.test(url)) url = DASH;
   const dash = url === DASH;
   const view = new WebContentsView({
     webPreferences: dash
       ? { preload: path.join(HERE, 'dash-preload.cjs'), contextIsolation: true, sandbox: true }
-      : { preload: path.join(HERE, 'page-preload.cjs'), partition: 'persist:nova', contextIsolation: true, nodeIntegration: false, sandbox: false },
+      // backgroundThrottling off: a hidden tab doing an errand must run its timers at full speed (typing, waiting)
+      : { preload: path.join(HERE, 'page-preload.cjs'), partition: priv ? 'nova-private' : 'persist:nova', contextIsolation: true, nodeIntegration: false, sandbox: false, backgroundThrottling: false },
   });
-  const t = { id: nextId++, view, seen: Date.now() };
+  const t = { id: nextId++, view, seen: activate ? Date.now() : 0, private: priv };
   tabs.push(t);
   const wc = view.webContents;
+  wc.on('media-started-playing', () => pushTabs());
+  wc.on('media-paused', () => pushTabs());
+  wc.on('audio-state-changed', () => pushTabs());
+  wc.on('page-title-updated', () => !priv && visited(wc));
   wc.setWindowOpenHandler(({ url }) => { wc.loadURL(url); return { action: 'deny' }; }); // no surprise windows: one journey, one tab
   for (const ev of ['did-start-loading', 'did-stop-loading', 'page-title-updated', 'did-navigate', 'did-navigate-in-page']) wc.on(ev, () => pushTabs());
   wc.on('page-favicon-updated', (_e, icons) => { t.favicon = icons[0]; pushTabs(); });
@@ -102,21 +110,25 @@ function newTab(url = START) {
   wc.on('before-input-event', (e, input) => keys(e, input));
   win.contentView.addChildView(view);
   view.webContents.loadURL(url);
-  select(t.id);
+  if (activate) select(t.id); else layout(), pushTabs();
   return t;
 }
 function select(id) {
   activeId = id;
   const t = active();
   if (t) t.seen = Date.now();
+  if (t?.asleep) { const { url } = t.asleep; t.asleep = null; t.view.webContents.loadURL(url); } // wake it
   layout();
   pushTabs();
 }
+const closed = []; // for "reopen the tab I closed" / Ctrl+Shift+T
 function closeTab(id) {
   if (fullTab === id) { fullTab = null; win.setFullScreen(false); }
   const i = tabs.findIndex(t => t.id === id);
   if (i < 0) return;
   const [t] = tabs.splice(i, 1);
+  const was = info(t);
+  if (/^https?:/.test(was.url) && !t.private) closed.push({ url: was.url, title: was.title }), closed.splice(0, closed.length - 20);
   win.contentView.removeChildView(t.view);
   t.view.webContents.close();
   if (!tabs.length) newTab();
@@ -145,7 +157,39 @@ function layout() {
 }
 function pushTabs() {
   shell?.webContents.send('tabs', { tabs: tabs.map(info), activeId });
+  clearTimeout(pushTabs.timer);
+  pushTabs.timer = setTimeout(() => {
+    // session restore: the open tabs come back next time (not private ones, not the test profile's)
+    const open = tabs.filter(t => !t.private).map(t => info(t).url).filter(u => /^https?:/.test(u));
+    area('local').set({ openTabs: open });
+  }, 1500);
 }
+
+// history: every page visited outside private tabs, for "go back to the recipe I read yesterday"
+function visited(wc) {
+  const url = wc.getURL(), title = wc.getTitle();
+  if (!/^https?:/.test(url)) return;
+  const h = areas.local.history || [];
+  const last = h.at(-1);
+  if (last?.url === url) last.title = title; // the title arrives after the address
+  else h.push({ url, title, t: Date.now() });
+  areas.local.history = h.slice(-2000);
+  persist();
+}
+
+// sleeping tabs: one not looked at for 30 minutes, not playing and not doing an errand, gives its memory back.
+// ponytail: it forgets its back/forward history when it sleeps; keep a navigation list if users miss it.
+setInterval(() => {
+  for (const t of tabs) {
+    const wc = t.view.webContents;
+    if (t.id === activeId || t.busy || t.asleep || !t.seen || wc.isCurrentlyAudible() || Date.now() - t.seen < 30 * 60000) continue;
+    const i = info(t);
+    if (!/^https?:/.test(i.url)) continue;
+    t.asleep = { url: i.url, title: i.title, favicon: t.favicon };
+    wc.loadURL('about:blank');
+  }
+  pushTabs();
+}, 60000);
 
 // ---------- page messaging: chrome.tabs.sendMessage → the page's content script (preload) ----------
 let rid = 0;
@@ -191,10 +235,10 @@ globalThis.chrome = {
   storage: { local: area('local'), session: area('session'), onChanged: event(storageListeners) },
   tabs: {
     async query(q = {}) { if (q.active) { const t = active(); return t ? [info(t)] : []; } return tabs.map(info); },
-    async create({ url } = {}) { return info(newTab(url)); },
+    async create({ url, active: on } = {}) { return info(newTab(url, { activate: on !== false })); },
     async remove(ids) { for (const id of [].concat(ids)) closeTab(id); },
     async get(id) { const t = tabs.find(x => x.id === id); if (!t) throw new Error('no tab'); return info(t); },
-    async update(id, { url, active: on }) { const t = tabs.find(x => x.id === id); if (on) select(id); if (url) { t.pending = url; t.view.webContents.loadURL(url).catch(() => {}); } return info(t); },
+    async update(id, { url, active: on }) { const t = tabs.find(x => x.id === id); if (on) select(id); if (url) { t.pending = url; t.asleep = null; t.view.webContents.loadURL(url).catch(() => {}); } return info(t); },
     async goBack(id) { tabs.find(x => x.id === id)?.view.webContents.navigationHistory.goBack(); },
     sendMessage: (id, msg) => toPage(id, msg),
     async captureVisibleTab() { return 'data:image/jpeg;base64,' + (await active().view.webContents.capturePage()).toJPEG(60).toString('base64'); },
@@ -207,7 +251,7 @@ globalThis.chrome = {
     async keys(tabId, keys = '', times = 1) {
       const wc = tabs.find(x => x.id === tabId)?.view.webContents;
       if (!wc) return { ok: false, error: 'no such tab' };
-      wc.focus();
+      if (tabId === activeId) wc.focus(); // a background tab never takes the keyboard from the user
       const NAMES = { arrowup: 'Up', arrowdown: 'Down', arrowleft: 'Left', arrowright: 'Right', enter: 'Enter', return: 'Enter', escape: 'Escape', esc: 'Escape', tab: 'Tab', space: 'Space', ' ': 'Space', pagedown: 'PageDown', pageup: 'PageUp', home: 'Home', end: 'End', backspace: 'Backspace', delete: 'Delete' };
       for (const combo of String(keys).split(/\s+/).filter(Boolean)) {
         const parts = combo.split('+');
@@ -231,6 +275,35 @@ globalThis.chrome = {
         : 'document.fullscreenElement ? document.exitFullscreen().then(() => true) : true';
       const ok = await wc.executeJavaScript(js, true).catch(() => false); // true = as if the user clicked
       return ok ? { ok: true, did: on ? 'full screen' : 'left full screen' } : { ok: false, error: 'the page refused full screen' };
+    },
+    // a picture of any tab, even one the user isn't looking at
+    async capture(tabId) {
+      const wc = tabs.find(x => x.id === tabId)?.view.webContents;
+      const img = await wc.capturePage(undefined, { stayHidden: true });
+      return 'data:image/jpeg;base64,' + img.toJPEG(60).toString('base64');
+    },
+    busy(tabId, on) { const t = tabs.find(x => x.id === tabId); if (t) { t.busy = on; pushTabs(); } },
+    mute(tabId, on) { tabs.find(x => x.id === tabId)?.view.webContents.setAudioMuted(on); pushTabs(); },
+    notify(title, body) { if (Notification.isSupported() && !process.env.NOVA_QUIET) new Notification({ title, body: body.slice(0, 200), icon: path.join(HERE, 'icon.png'), silent: true }).show(); },
+    async reopen() { const c = closed.pop(); if (!c) return null; newTab(c.url); return c.title || c.url; },
+    async privateTab() { newTab(START, { private: true }); },
+    // find on the page: highlight it the browser's way, and give back the sentences it's in, to read out
+    async find(tabId, q) {
+      const wc = tabs.find(x => x.id === tabId)?.view.webContents;
+      // count over the whole page; read back from real text blocks (paragraphs, list items, cells), not menus run together
+      const r = await wc.executeJavaScript(`(() => { const q = ${JSON.stringify(String(q).toLowerCase())};
+        const count = document.body.innerText.toLowerCase().split(q).length - 1;
+        const lines = [];
+        for (const el of [...document.querySelectorAll('p,blockquote'), ...document.querySelectorAll('li,dd,td,h1,h2,h3,h4,figcaption')]) { // prose first
+          const text = el.innerText.replace(/\\s+/g, ' ').replace(/\\[\\d+\\]/g, '');
+          if (!text.toLowerCase().includes(q) || el.closest('nav,header,footer,[role=navigation]')) continue;
+          const s = text.split(/(?<=[.!?])\\s+/).find(x => x.toLowerCase().includes(q)) || text;
+          if (s.length > 20 && !lines.includes(s)) lines.push(s.slice(0, 220));
+          if (lines.length >= 2) break;
+        }
+        return { count, lines }; })()`).catch(() => ({ count: 0, lines: [] }));
+      if (r.count) wc.findInPage(q);
+      return r;
     },
     downloads: () => downloads.slice(-3).map(({ name, state, percent }) => ({ name, state, percent })),
     openDownloads: () => desktop.openPath(app.getPath('downloads')),
@@ -272,15 +345,27 @@ function speak(text, settings = {}) {
     }
     if (gen !== hushed) return;
     const id = ++playId;
+    duck(true);
     await new Promise(resolve => {
       played.set(id, resolve);
       shell.webContents.send('play', { id, audio, text, rate: settings.rate || 1, lang: settings.lang || 'en-IN' });
       setTimeout(resolve, 60000);
     });
+    duck(false);
   }).catch(() => {});
   return voiceQueue;
 }
+// a video or song playing in any tab drops to a quarter while she talks, then comes back, like a phone's assistant
+// ponytail: element volume only; players drawing sound through Web Audio don't duck
+const DUCK = on => `document.querySelectorAll('video,audio').forEach(m => { if (${on}) { if (m.__novaVol == null && !m.paused) { m.__novaVol = m.volume; m.volume = m.volume * 0.25; } } else if (m.__novaVol != null) { m.volume = m.__novaVol; delete m.__novaVol; } })`;
+let ducked = [];
+function duck(on) {
+  if (on) ducked = tabs.filter(t => !t.asleep && /^https?:/.test(t.view.webContents.getURL())); // the script itself only touches media that is playing
+  for (const t of ducked) t.view.webContents.executeJavaScript(DUCK(on)).catch(() => {});
+  if (!on) ducked = [];
+}
 function hush() {
+  duck(false);
   hushed++;
   shell?.webContents.send('hush');
   for (const r of played.values()) r();
@@ -386,6 +471,8 @@ ipcMain.on('shell', async (_e, m) => {
   else if (m.type === 'panel') area('local').set({ panel: (m.on ?? areas.local.panel === 'off') ? 'on' : 'off' });
   else if (m.type === 'select') select(m.id);
   else if (m.type === 'close') closeTab(m.id);
+  else if (m.type === 'mute') chrome.nova.mute(m.id, !tabs.find(x => x.id === m.id)?.view.webContents.isAudioMuted());
+  else if (m.type === 'stopAll') toBrain({ type: 'stop', all: true });
   else if (m.type === 'toggle') commandListeners.forEach(f => f('toggle-listen'));
   else if (m.type === 'stop') toBrain({ type: 'stop' });
   else if (m.type === 'confirm') toBrain({ type: 'confirm', ok: m.ok });
@@ -409,6 +496,12 @@ async function pushView() {
   shell.webContents.send('view', { host, view: cur, saved: !!views[host] });
 }
 ipcMain.on('want-view', pushView);
+// a site's own notification (new mail, a message): Nova reads it out
+ipcMain.on('site-note', (e, n) => {
+  let host = '';
+  try { host = new URL(e.sender.getURL()).hostname; } catch {}
+  toBrain({ type: 'siteNote', title: String(n.title || '').slice(0, 120), body: String(n.body || '').slice(0, 200), host });
+});
 
 // ---------- dashboard ----------
 const keysFile = () => JSON.parse(fs.readFileSync(path.join(EXT, 'keys.local.json'), 'utf8'));
@@ -441,6 +534,8 @@ function keys(e, input) {
   const k = input.key.toLowerCase();
   if (input.alt && input.shift && k === 'a') { e.preventDefault(); commandListeners.forEach(f => f('toggle-listen')); }
   else if (input.control && k === 'l') { e.preventDefault(); shell.webContents.focus(); shell.webContents.send('focus-address'); }
+  else if (input.control && input.shift && k === 't') { e.preventDefault(); chrome.nova.reopen(); }
+  else if (input.control && input.shift && k === 'n') { e.preventDefault(); newTab(START, { private: true }); }
   else if (input.control && k === 't') { e.preventDefault(); newTab(); }
   else if (input.control && k === 'w') { e.preventDefault(); closeTab(activeId); }
   else if (input.alt && k === 'arrowleft') { e.preventDefault(); active()?.view.webContents.navigationHistory.goBack(); }
@@ -476,8 +571,12 @@ app.whenReady().then(async () => {
   watchDownloads(session.fromPartition('persist:nova'));
   for (const s of [session.defaultSession, session.fromPartition('persist:nova')]) {
     s.setUserAgent(UA);
-    s.setPermissionRequestHandler((_wc, perm, cb) => cb(['media', 'fullscreen', 'clipboard-sanitized-write', 'clipboard-read'].includes(perm)));
+    s.setPermissionRequestHandler((_wc, perm, cb) => cb(['media', 'fullscreen', 'clipboard-sanitized-write', 'clipboard-read', 'notifications'].includes(perm)));
   }
+  const priv = session.fromPartition('nova-private');
+  priv.setUserAgent(UA);
+  priv.setPermissionRequestHandler((_wc, perm, cb) => cb(['media', 'fullscreen', 'clipboard-sanitized-write'].includes(perm)));
+  watchDownloads(priv);
   win = new BaseWindow({ width: 1440, height: 900, minWidth: 720, minHeight: 480, title: 'AccessNull', icon: path.join(HERE, 'icon.ico'),
     titleBarStyle: 'hidden', titleBarOverlay: { color: '#F1F0F6', symbolColor: '#1C1B22', height: 40 }, backgroundColor: '#FBFBFD' });
   shell = new WebContentsView({ webPreferences: { preload: path.join(HERE, 'shell-preload.cjs'), contextIsolation: true, sandbox: true } });
@@ -496,7 +595,10 @@ app.whenReady().then(async () => {
 
   // Nova's brain: the extension's own service worker code, unchanged
   ({ getSettings } = await import(pathToFileURL(path.join(EXT, 'background.js')).href));
-  newTab(process.argv.find(a => /^https?:\/\//.test(a)) || START);
+  const asked = process.argv.find(a => /^https?:\/\//.test(a));
+  const restore = !asked && !process.env.NOVA_QUIET && !process.argv.includes('--demo-reset') ? (areas.local.openTabs || []).slice(0, 12) : [];
+  if (restore.length) { restore.forEach((u, k) => newTab(u, { activate: k === 0 })); select(tabs[0].id); }
+  else newTab(asked || START);
   if (!process.env.NOVA_QUIET) setTimeout(() => commandListeners.forEach(f => f('toggle-listen')), 600);
 });
 app.on('window-all-closed', () => app.quit());
@@ -512,5 +614,8 @@ globalThis.__nova = {
   heard: text => toBrain({ type: 'heard', text }),
   shotTab: async (dir, name) => fs.writeFileSync(path.join(dir, name), (await active().view.webContents.capturePage()).toPNG()),
   exec: js => active().view.webContents.executeJavaScript(js),
+  execTab: (id, js) => tabs.find(t => t.id === id).view.webContents.executeJavaScript(js),
+  activeId: () => activeId,
+  shotOf: async (id, file) => fs.writeFileSync(file, (await tabs.find(t => t.id === id).view.webContents.capturePage(undefined, { stayHidden: true })).toPNG()),
   userData: () => app.getPath('userData'),
 };

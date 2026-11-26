@@ -42,6 +42,7 @@ Reply with ONLY one JSON object:
    {"type":"readaloud"}                                    // read the page's main text aloud to the user, from where they are. Use when they want an article, story or book read to them (navigate to it first)
    {"type":"view","style":["bigger"|"huge"|"contrast"|"dark"|"dyslexia"|"calm"|"focus"|"spacious"|"original"],"keep":"...","save":true|false}   // change how the page LOOKS for this user: style presets, and/or keep only what they describe and hide the rest. save=true when they want this site to always look like this. "original" removes every change
    {"type":"set","key":"lang|confirm|narrate|model|rate|name|personality","value":"..."}   // the user changes how you work: lang = en-IN|hi-IN|ta-IN|kn-IN|te-IN; confirm = on|off (off = no yes/no questions before irreversible steps); narrate = on|off (off = only answers and questions are spoken); model = cheap|smart; rate = 0.8-1.6 speech speed. Use done right after if that was all they asked
+   {"type":"history","q":"words"}                          // search the pages the user visited before (titles and addresses, newest first), e.g. "the recipe I was reading yesterday"
    {"type":"ask","question":"..."}                         // ask the user when the goal is ambiguous or you need their choice
    {"type":"done","answer":"..."}                          // goal reached: spoken to the user. Answer EVERY part of the question (who AND when AND where…) in one or two short sentences, with the exact facts from the page
  , "risky": true|false }
@@ -65,6 +66,7 @@ Rules:
 - Only use "done" when the CURRENT page proves the goal is achieved (the video page is open and media says playing, the item shows in the cart, the answer is in the page text). Never claim something happened that the page does not show; if unsure, check first.
 - When the user only asks what is on the page, answer with "done" right away, summarising the page in plain words.
 - Personality the user chose for you: {PERSONALITY}. Let it shape only HOW you word "say", "question" and "answer". It never changes what you do, the safety rules, or the facts.
+- If "background" is true, the user is busy on another tab (often watching or listening to something) and cannot see this one. Work only in this tab (no tab actions, no readaloud). Your "done" answer is all they will hear: make it complete but short.
 - Write "say", "question" and "answer" in the user's language: {LANG}. If the goal itself is written in another language (Hindi, Hinglish like "kya", Tamil…), reply in that language instead.`;
 
 // notes and mid-task words ride along on the history array so decide() stays a pure function of its inputs
@@ -77,6 +79,7 @@ export async function decide({ goal, history, snap, settings }) {
     // bulky page_text / screen only matter right after the read/look that produced them
     steps_so_far: history.slice(-10).map((h, k, a) => (k === a.length - 1 ? h : { ...h, page_text: undefined, screen: undefined })),
     ...(snap.downloads?.length && { downloads: snap.downloads }),
+    ...(settings.background && { background: true }),
     page: { url: snap.url, title: snap.title, scroll: snap.scroll, media: snap.media, text: snap.text, ...(snap.tabs?.length > 1 && { open_tabs: snap.tabs }) },
     elements: compact(snap.elements),
   };
@@ -172,8 +175,9 @@ export function parseDecision(raw) {
 }
 
 // Vision: screenshot of the tab (with the numbered marks drawn on it) → plain description.
-export async function look({ goal, settings, windowId, prompt }) {
-  const shot = await chrome.tabs.captureVisibleTab(windowId, { format: 'jpeg', quality: 60 });
+export async function look({ goal, settings, windowId, prompt, tabId }) {
+  // the AccessNull browser can photograph a tab the user isn't looking at (a background task's)
+  const shot = tabId != null && chrome.nova?.capture ? await chrome.nova.capture(tabId) : await chrome.tabs.captureVisibleTab(windowId, { format: 'jpeg', quality: 60 });
   // Speko's router is text-only, so vision has its own provider
   const res = await fetch(`${settings.visionBase || settings.apiBase || 'https://api.groq.com/openai/v1'}/chat/completions`, {
     method: 'POST',
@@ -384,6 +388,33 @@ export function matchLabel(target, elements) {
   return bestScore >= 0.6 ? best : null;
 }
 
+// ---------- background tasks: which requests run in their own hidden tab ----------
+// In the background when the user says so, or when they're watching or listening to something (they don't
+// want to be pulled off it), unless the request is about the page in front of them or asks to be shown.
+const BG_SAID = /\b(in the background|in a background tab|without (leaving|switching|changing|closing|stopping)|(while|as) i (watch|listen|read|keep|stay|finish)|don'?t (switch|leave|change|take me off|move)|keep (playing|watching|this|it) (open|on|going)|stay (here|on this))\b/;
+const FG_SAID = /\b(switch to (it|that)|take me (there|to it)|show (it to )?me|bring it up|in this tab|right here)\b/;
+// playing something new replaces what's on: that happens in front, not in a hidden tab
+const PLAY = /^(play|watch|put on|listen to|start)\b|\b(chalao|chala do|bajao|laga do|lagao|play (me )?(the |a |some )?(latest |new )?(song|video|music|episode|movie))\b/;
+const THIS_PAGE = /\b(this|the current|current) (page|video|song|tab|site|article|one)\b|\b(on|in) (here|this)\b|^(it|this|that)\b|\b(pause|resume|skip|volume|louder|quieter|mute|full ?screen|next video|previous video)\b/;
+const MEDIA_SITE = /(youtube\.com\/(watch|shorts)|youtu\.be|netflix\.com\/watch|primevideo\.com|hotstar\.com|jiocinema|music\.youtube|open\.spotify\.com|twitch\.tv|gaana\.com|jiosaavn|soundcloud\.com|vimeo\.com)/i;
+export function wantsBackground(goal, { audible = false, url = '' } = {}) {
+  const t = String(goal).toLowerCase();
+  if (FG_SAID.test(t)) return false;
+  if (BG_SAID.test(t)) return true;
+  if (THIS_PAGE.test(t) || PLAY.test(t)) return false;
+  return !!audible || MEDIA_SITE.test(url);
+}
+// the request minus "in the background", which the planner doesn't need
+export const stripBackground = goal => String(goal).replace(/,?\s*\b(in the background|in a background tab|without (leaving|switching|changing|closing|stopping) (this|the|my) (page|tab|video|song|music)|(while|as) i (keep )?(watch|listen|read)(ing)?( to)?( this| it| the video| the song| the music)?|(and )?don'?t (switch|leave|change) (tabs?|the tab|this tab|the page|this page))\b/gi, '').replace(/\s{2,}/g, ' ').replace(/^[\s,]+|[\s,]+$/g, '').replace(/\s+,/g, ',').trim() || goal;
+
+// pages the user visited (kept by the browser in storage, newest last), matched on every word
+export async function searchHistory(q = '') {
+  const { history = [] } = await chrome.storage.local.get('history');
+  const words = String(q).toLowerCase().split(/\W+/).filter(w => w.length > 2);
+  const hits = history.filter(h => words.every(w => `${h.title} ${h.url}`.toLowerCase().includes(w))).slice(-8).reverse();
+  return hits.length ? hits.map(h => `${new Date(h.t).toLocaleString('en-IN', { dateStyle: 'medium', timeStyle: 'short' })}: ${h.title} (${h.url})`).join('\n') : 'no matching pages in history';
+}
+
 // ---------- tab plumbing ----------
 export async function activeTab() {
   // the tab the user is looking at (Nova's home page included)
@@ -425,7 +456,9 @@ export async function run(goal, settings, io) {
   const seen = {}; // action+page -> times, to catch loops
   for (let step = 1; step <= MAX_STEPS; step++) {
     if (io.aborted()) return io.log('stop', 'Stopped.');
-    const tab = await activeTab();
+    // a background task stays in its own tab; a foreground task follows the user's
+    const pinned = io.tabId?.() ?? null;
+    const tab = pinned != null ? await chrome.tabs.get(pinned).catch(() => null) : await activeTab();
     if (!tab?.id) return io.say("Sorry, I can't find the browser tab.");
 
     let snap;
@@ -447,7 +480,7 @@ export async function run(goal, settings, io) {
     }
 
     if (chrome.nova?.downloads) snap.downloads = chrome.nova.downloads();
-    snap.tabs = (await chrome.tabs.query({ currentWindow: true }).catch(() => [])).map((t, k) => `${k + 1}${t.active ? ' (this one)' : ''}: ${(t.title || t.url || '').slice(0, 50)}`);
+    if (pinned == null) snap.tabs = (await chrome.tabs.query({ currentWindow: true }).catch(() => [])).map((t, k) => `${k + 1}${t.active ? ' (this one)' : ''}: ${(t.title || t.url || '').slice(0, 50)}`);
     let d;
     try {
       io.log('think', `Step ${step}: thinking…`);
@@ -461,6 +494,7 @@ export async function run(goal, settings, io) {
     const a = d.action;
     const el = a.i != null ? snap.elements.find(x => x.i === a.i) : null;
     io.log('plan', `${d.thought || ''} :: ${JSON.stringify(a)} [${d.via || ''}]`);
+    if (d.say) io.step?.(d.say); // a background task's pill shows what it's doing, even though it stays quiet
     // a model trying to type a secret is stopped before it even narrates it: hand the moment to the user
     const SECRET = /password|passcode|card number|cvv|cvc|otp|one-time/i;
     const secretField = e => e?.tag === 'input' && (e.type === 'password' || SECRET.test(e.label || ''));
@@ -500,6 +534,10 @@ export async function run(goal, settings, io) {
       return io.say(a.answer || d.say || 'Done.', { wait: true });
     }
 
+    if (a.type === 'readaloud' && pinned != null) {
+      io.log('done', 'Ready to read.');
+      return io.say('It is open and ready to read. Say "switch to it" and then "read it".', { wait: true });
+    }
     if (a.type === 'readaloud') {
       await send(tab.id, { type: 'clearMarks' }).catch(() => {});
       return io.readAloud(); // d.say was already spoken above
@@ -530,6 +568,12 @@ export async function run(goal, settings, io) {
       } else if (a.type === 'back') {
         await chrome.tabs.goBack(tab.id);
         result = { ok: true, did: 'went back' };
+      } else if (a.type === 'tab' && pinned != null) {
+        // never move or close the user's tabs from the background; a "new tab" just opens here
+        if (a.op === 'new' && a.url) await chrome.tabs.update(tab.id, { url: a.url }), (result = { ok: true, did: `opened ${a.url}` });
+        else result = { ok: false, error: 'background tasks work only in their own tab' };
+      } else if (a.type === 'history') {
+        result = { ok: true, did: 'searched history', text: await searchHistory(a.q) };
       } else if (a.type === 'tab') {
         const all = await chrome.tabs.query({ currentWindow: true });
         if (a.op === 'new') await chrome.tabs.create(a.url ? { url: a.url } : {}), (result = { ok: true, did: `opened ${a.url || 'an empty tab'} in a new tab` });
@@ -543,6 +587,8 @@ export async function run(goal, settings, io) {
         else { const t = all[(a.n || 1) - 1]; result = t ? (await chrome.tabs.update(t.id, { active: true }), { ok: true, did: `switched to tab ${a.n}: ${t.title}` }) : { ok: false, error: `there are only ${all.length} tabs` }; }
       } else if (a.type === 'key') {
         result = chrome.nova ? await chrome.nova.keys(tab.id, a.keys, a.times) : await send(tab.id, { type: 'act', action: a });
+      } else if (a.type === 'media' && pinned != null && /fullscreen/.test(a.op)) {
+        result = { ok: false, error: 'full screen would take over the screen the user is watching' };
       } else if (a.type === 'media') {
         result = a.op === 'fullscreen' && chrome.nova ? await chrome.nova.fullscreen(tab.id, true)
           : a.op === 'exit_fullscreen' && chrome.nova ? await chrome.nova.fullscreen(tab.id, false)
@@ -556,10 +602,12 @@ export async function run(goal, settings, io) {
       } else if (a.type === 'view') {
         const r = await remodel(tab.id, settings, a);
         result = { ok: r.ok, did: r.say, error: r.say };
+      } else if (a.type === 'look' && pinned != null && !chrome.nova?.capture) {
+        result = { ok: false, error: 'this browser can only photograph the tab in front; use read instead' };
       } else if (a.type === 'look') {
         // the vision model needs the numbers in the picture: draw them just for the screenshot
         await send(tab.id, { type: 'snapshot', marks: true });
-        const desc = await look({ goal, settings, windowId: tab.windowId }).finally(() =>
+        const desc = await look({ goal, settings, windowId: tab.windowId, tabId: pinned ?? undefined }).finally(() =>
           settings.showMarks || send(tab.id, { type: 'clearMarks' }).catch(() => {}));
         result = { ok: true, did: 'looked at the screen', description: desc };
       } else {
@@ -575,7 +623,7 @@ export async function run(goal, settings, io) {
     const loop = seen[key] > 1 ? ` WARNING: you have done exactly this ${seen[key]} times on this page. Do something different, or finish with "done" from your notes.` : '';
     history.push({ step, action: a, result: (result.ok ? result.did : `FAILED: ${result.error}`) + loop, ...(result.text && { page_text: result.text }), ...(result.description && { screen: result.description }) });
     if (['click', 'navigate', 'back'].includes(a.type) || a.submit) await settle(tab.id);
-    if (a.type === 'tab') await settle((await activeTab()).id);
+    if (a.type === 'tab') await settle(pinned ?? (await activeTab()).id);
   }
   io.say('That took too many steps, so I stopped. Try a more specific request.');
 }

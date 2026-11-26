@@ -25,6 +25,17 @@ button, input, select { font: inherit; color: inherit; }
 .tab .x { all: unset; width: 20px; height: 20px; display: grid; place-items: center; border-radius: 6px; font-size: 15px; opacity: .6; }
 .tab .x:hover { background: var(--line); opacity: 1; }
 .tab.loading .t { opacity: .6; }
+/* a tab Nova is running an errand in: her spectrum turns around its icon */
+.tab.busy::before { content: ""; position: absolute; left: 9px; top: 6.5px; width: 22px; height: 22px; border-radius: 50%;
+  background: conic-gradient(#FFD60A, #FF9F0A, #FF375F, #BF5AF2, #0A84FF, #FFD60A); animation: turn 1.4s linear infinite;
+  -webkit-mask: radial-gradient(circle, transparent 9px, #000 9.5px); }
+.tab.private { color: #5E5CE6; }
+.tab.private[aria-selected=true] { background: #EEEDFD; }
+.tab.asleep img, .tab.asleep .dot { opacity: .45; filter: grayscale(1); }
+.tab .snd { all: unset; width: 22px; height: 22px; display: grid; place-items: center; border-radius: 6px; flex: none; }
+.tab .snd:hover { background: var(--line); }
+.tab .snd svg { width: 15px; height: 15px; fill: none; stroke: currentColor; stroke-width: 1.7; stroke-linecap: round; stroke-linejoin: round; }
+.tab .snd.muted { color: #FF375F; }
 .newtab { -webkit-app-region: no-drag; all: unset; width: 30px; height: 30px; margin: 0 0 2px 4px; display: grid; place-items: center; border-radius: 8px; font-size: 20px; color: var(--muted); cursor: pointer; }
 .newtab:hover { background: rgba(255, 255, 255, .55); }
 

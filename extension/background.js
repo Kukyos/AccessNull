@@ -1,6 +1,6 @@
 // AccessNull — the brain (Nova, the assistant). Lives in the service worker so a task survives page loads with no UI open.
 // Pages show a small glass pill (content.js); voice plays from an offscreen document (offscreen.js).
-import { run, activeTab, send, settle, matchLabel, needsConfirm, isEcho, look, goalLang, remodel, viewCommand, addressed, remember, unspell, STOP } from './agent.js';
+import { run, activeTab, send, settle, matchLabel, needsConfirm, isEcho, look, goalLang, remodel, viewCommand, addressed, remember, unspell, STOP, wantsBackground, stripBackground } from './agent.js';
 
 const LANGS = { 'en-IN': 'English', 'hi-IN': 'Hindi', 'ta-IN': 'Tamil', 'kn-IN': 'Kannada', 'te-IN': 'Telugu' };
 // JS \b only knows ASCII letters, so Indian-script words sit outside it
@@ -33,7 +33,9 @@ export async function getSettings() {
 
 // ---------- tasks: every instruction, what she's doing on it, how it ended (the browser shows these on the right) ----------
 let tasks = [], current = null, queue = [], tseq = 0;
-function publish() { chrome.runtime.sendMessage({ type: 'tasks', tasks: tasks.slice(-20) }).catch(() => {}); }
+// plain copies: a repeating task carries its timer, which can't cross to the pills
+const shown = () => tasks.slice(-20).map(({ repeat, extra, ...t }) => ({ ...t, repeat: !!repeat }));
+function publish() { chrome.runtime.sendMessage({ type: 'tasks', tasks: shown() }).catch(() => {}); }
 function addTask(goal, state = 'working', step = '') {
   const t = { id: ++tseq, goal, state, step, t: Date.now() };
   tasks.push(t);
@@ -146,6 +148,10 @@ async function setSetting(key, value) {
     const on = !/off|no|false|disable/.test(v);
     await chrome.storage.local.set({ wake: on ? 'on' : 'off', wakeChosen: true });
     msg = on ? 'Okay, start with my name when you want me.' : "I'm staying on. I'll respond to anything you say.";
+  } else if (key === 'notes') {
+    const off = /off|no|false|quiet|disable|stop/.test(v);
+    await chrome.storage.local.set({ notes: off ? 'off' : 'on' });
+    msg = off ? "Okay, I won't read out site notifications." : "Okay, I'll read out notifications from sites, like new messages.";
   } else if (key === 'rate') {
     const cur = (await getSettings()).rate;
     const rate = Math.min(1.6, Math.max(0.7, /fast|quick/.test(v) ? cur + 0.2 : /slow/.test(v) ? cur - 0.2 : +v || 1));
@@ -172,6 +178,8 @@ const SETTING_CMDS = [
   [/^(listen to everything|always listen|you don'?t need (your|my) name|stop waiting for your name)\b/, 'wake', 'off'],
   [/^(only (listen|respond|answer) when i say (your name|nova)|wait for your name|use your name)\b/, 'wake', 'on'],
   [/^(speak|talk) (slower|more slowly)\b/, 'rate', 'slower'],
+  [/^(stop|don'?t) (reading|announcing|telling me)( out| me)? (the )?notifications\b|^(mute|silence) (the )?notifications\b/, 'notes', 'off'],
+  [/^(read|announce|tell me)( out| me)? (the |my )?notifications\b/, 'notes', 'on'],
 ];
 // phrases can carry two settings: "stop screen reading and just do what I say"
 const CLAUSES = t => t.split(/,|\band\b|\balso\b/).map(x => x.trim()).filter(Boolean);
@@ -229,7 +237,7 @@ async function heard(text, typed = false) {
   const named = typed || rest !== null || followUp;
   if (named) engagedUntil = Date.now() + 12000;
   trace('heard', { text });
-  if (STOP.test(t) && (named || running || speaking || reading?.token) && !(await voiceSettingMatch(t))) return stopAll();
+  if (STOP.test(t) && (named || running || speaking || reading?.token || bgBusy()) && !(await voiceSettingMatch(t))) return stopAll(t);
   if (!pending && !named && (await getSettings()).wake === 'on') return trace('ignored', { text });
   if (!pending && (await voiceSetting(t))) return addTask(text, 'done', ui.text); // "stop narrating" is a setting, not a stop
   if (isEcho(t, lastSaid, speaking > 0, Date.now() - lastSpokeAt, pending?.kind === 'confirm')) return trace('echo', { text });
@@ -240,6 +248,14 @@ async function heard(text, typed = false) {
     return io.say('Please say yes or no.');
   }
   if (pending?.kind === 'ask') return show('working', text), answer(text);
+  // the user switched to a background task's tab: what they say now is about that task
+  const watched = bgJobs.get((await activeTab())?.id);
+  if (watched && !watched.ended && !running && !STOP.test(t) && !(await quick(t, true))) {
+    watched.inbox.push(text);
+    watched.rec.step = `You added: “${text}”`;
+    publish();
+    return speak('Got it.');
+  }
   if (running) {
     // questions about the screen are answered alongside the task; anything else steers it
     if (DESCRIBE.test(t)) return describe();
@@ -249,12 +265,17 @@ async function heard(text, typed = false) {
       if (current) { current.step = `You added: “${text}”`; publish(); }
       return speak('Got it.');
     }
+    // a separate errand runs side by side in its own tab; anything about this page waits its turn
+    if (!/\b(this|here|it|that|page)\b/.test(t) && bgFree()) return startBackground(text);
     queue.push(addTask(text, 'queued', 'Up next'));
     return speak("Okay, I'll do that next.");
   }
 
   await show('heard', text);
   if (await quick(t)) return addTask(text, 'done', ui.text);
+  // watching or listening to something: the errand runs in a tab of its own, and the video keeps playing
+  const here = await activeTab();
+  if (wantsBackground(t, { audible: here?.audible, url: here?.url }) && bgFree()) return show('done', 'Doing that in the background. Say “switch to it” to see it.'), startBackground(text);
   startTask(text);
 }
 
@@ -292,11 +313,13 @@ async function readAloud(resume = false) {
 io.readAloud = () => readAloud(false);
 
 // Instant commands: no AI round trip.
-async function quick(t) {
+async function quick(t, onlyBrowser = false) {
   // "can you close all the tabs now, please?" is the same instant command as "close all the tabs"
   t = t.replace(/^((can|could|would|will) you|please)\s+/, '').replace(/\s+(please|now|for me)$/g, '').replace(/[?.!]+$/, '').trim();
   const tab = await activeTab();
   const reply = text => (show('done', text), speak(text), true);
+  if (await browserQuick(t, tab, reply)) return true;
+  if (onlyBrowser) return false;
   const num = t.match(/^(?:click|press|tap|open)\s+(?:number\s+)?(\d+|one|two|three|four|five|six|seven|eight|nine|ten)$/);
   if (num) {
     const n = +num[1] || ['one', 'two', 'three', 'four', 'five', 'six', 'seven', 'eight', 'nine', 'ten'].indexOf(num[1]) + 1;
@@ -469,7 +492,12 @@ async function startTask(goal, task = null) {
   }
 }
 
-function stopAll() {
+function stopAll(t = '') {
+  // "stop" ends what's in front of the user; background errands keep going unless nothing else was happening,
+  // or the user says "stop everything" / "cancel the background task"
+  const bgToo = /\b(all|everything|every ?thing|background|both)\b/.test(t) || (!running && !speaking && !pending && !reading?.token);
+  if (bgToo) for (const j of bgJobs.values()) if (!j.ended) j.abort = true;
+  if (bgToo) { for (const q of bgQueue.splice(0)) (q.state = 'stopped'), (q.step = 'Cancelled.'); for (const r of repeats.splice(0)) clearInterval(r.timer); }
   abort = true;
   for (const q of queue.splice(0)) (q.state = 'stopped'), (q.step = 'Cancelled.');
   publish();
@@ -478,6 +506,246 @@ function stopAll() {
   activeTab().then(t => t?.id != null && chrome.tabs.sendMessage(t.id, { type: 'clearMarks' }).catch(() => {}));
   if (pending) answer(pending.kind === 'confirm' ? false : 'stop');
   show('done', 'Stopped.');
+}
+
+// ---------- background tasks: an errand in its own hidden tab, side by side with whatever the user is doing ----------
+// Quiet while it works (its pill shows the steps); it speaks only its answer, and questions wait for a free moment.
+// The safety gate is the same code path: a background task that reaches "Pay" or a password box asks, or hands over.
+const BG_MAX = 2; // each one is a planner loop on the user's bill
+const bgJobs = new Map(); // tabId -> job
+const bgQueue = [];
+let lastBg = null;
+const sleep = ms => new Promise(r => setTimeout(r, ms));
+const bgBusy = () => [...bgJobs.values()].some(j => !j.ended) || bgQueue.length > 0;
+const bgFree = () => true; // over the limit they queue, see startBackground
+const shortGoal = g => { const w = stripBackground(g).replace(/^(nova,?\s*)?(please |can you |could you )/i, '').split(/\s+/); return w.slice(0, 7).join(' ') + (w.length > 7 ? '…' : ''); };
+
+async function startBackground(goal, rec = null, extra = '') {
+  rec ||= addTask(stripBackground(goal), 'queued', 'Starting in the background…');
+  rec.bg = true;
+  if ([...bgJobs.values()].filter(j => !j.ended).length >= BG_MAX) {
+    rec.step = 'Waiting: two errands are already running.';
+    bgQueue.push(Object.assign(rec, { extra }));
+    publish();
+    return speak("I'm already running two errands. This one starts as soon as one finishes.");
+  }
+  const settings = await getSettings();
+  if (!settings.apiKey) return io.say("Add an AI API key in Nova's settings first.");
+  const spoken = goalLang(goal);
+  if (spoken) settings.langName = spoken;
+  Object.assign(settings, { background: true, narrate: 'off', showMarks: false });
+  const tab = await chrome.tabs.create({ active: false }); // never pulls the user off their page
+  const job = { rec, tab: tab.id, abort: false, inbox: [], ended: false, prefix: '' };
+  bgJobs.set(tab.id, job);
+  lastBg = job;
+  chrome.nova?.busy?.(tab.id, true);
+  Object.assign(rec, { state: 'working', step: 'Working in the background…', tab: tab.id });
+  publish();
+  if (!running && !rec.repeat) speak("Okay, I'll do that in the background.");
+  const label = shortGoal(goal);
+  const quietTurn = async () => { while (pending || speaking > 0) await sleep(400); };
+  const jio = {
+    tabId: () => job.tab,
+    step: text => { if (!job.ended) { rec.step = text; publish(); } },
+    say(text, opts) {
+      rec.step = text;
+      publish();
+      if (rec.repeat && /^nothing new\b/i.test(text)) return trace('log', { level: 'bg', text: `[bg ${rec.id}] nothing new` });
+      if (job.prefix && !running && !pending) show('done', text); // the answer replaces "doing that in the background"
+      return speak(job.prefix ? `${job.prefix} ${text}` : text, opts);
+    },
+    log(kind, text) {
+      trace('log', { level: kind, text: `[bg ${rec.id}] ${text}` });
+      if (kind === 'done') job.prefix = 'From the background:';
+      if (kind === 'error' || kind === 'stop') job.prefix = `About “${label}”:`;
+    },
+    // a question from the background waits until the user isn't already answering one, then names its task
+    async confirm(question) {
+      Object.assign(rec, { state: 'asking', step: question }); publish();
+      await quietTurn();
+      const before = ui;
+      await show('confirm', `${label}: ${question}`);
+      const ok = await new Promise(resolve => {
+        pending = { kind: 'confirm', resolve, job };
+        speak(`About “${label}”: ${question}`);
+      });
+      Object.assign(rec, { state: 'working', step: ok ? 'On it.' : 'Stopped there.' }); publish();
+      if (running) show(before.state, before.text); else show('done', ok ? 'On it.' : 'Okay, not doing that.');
+      return ok;
+    },
+    async ask(question) {
+      Object.assign(rec, { state: 'asking', step: question }); publish();
+      await quietTurn();
+      const before = ui;
+      await show('ask', `${label}: ${question}`);
+      const reply = await new Promise(resolve => {
+        pending = { kind: 'ask', resolve, job };
+        speak(`About “${label}”: ${question}`);
+      });
+      Object.assign(rec, { state: 'working', step: 'Thanks.' }); publish();
+      if (running) show(before.state, before.text);
+      return reply;
+    },
+    aborted: () => job.abort,
+    inbox: job.inbox,
+    set: setSetting,
+  };
+  trace('task', { goal: `[background] ${goal}` });
+  const alive = setInterval(() => chrome.runtime.getPlatformInfo(), 20000); // the extension's worker stays up for it
+  try {
+    await run(stripBackground(goal) + extra, settings, jio);
+  } catch (e) {
+    rec.failed = true;
+    speak(`${label}: something went wrong.`);
+    console.error(e);
+  } finally {
+    job.ended = true;
+    clearInterval(alive);
+    chrome.nova?.busy?.(job.tab, false);
+    rec.state = job.abort ? 'stopped' : rec.failed ? 'error' : 'done';
+    if (job.abort) rec.step = 'Stopped.';
+    rec.ended = Date.now();
+    publish();
+    trace('end', { text: `[bg ${rec.id}]` });
+    if (rec.repeat) { if (!/^nothing new/i.test(rec.step)) rec.repeat.last = rec.step; chrome.tabs.remove(job.tab).catch(() => {}); bgJobs.delete(job.tab); } // a repeating check leaves no tabs behind
+    else if (!job.abort) chrome.nova?.notify?.('Nova', `${label}: ${rec.step}`);
+    const next = bgQueue.shift();
+    if (next && !job.abort) startBackground(next.goal, next, next.extra);
+  }
+}
+
+// "switch to it", "show me", "take me to the mail one": bring a background task's tab to the front
+async function switchTo(tabId) {
+  const job = bgJobs.get(tabId) || lastBg;
+  const to = await chrome.tabs.get(job?.tab ?? tabId).catch(() => null);
+  if (!to) return false;
+  await chrome.tabs.update(to.id, { active: true });
+  return true;
+}
+
+// "every 15 minutes, check my mail for job replies": the same errand again and again, speaking only when something changed
+const repeats = [];
+const NUMWORD = { a: 1, an: 1, one: 1, two: 2, three: 3, five: 5, ten: 10, fifteen: 15, twenty: 20, thirty: 30, half: 0.5 };
+function repeatEvery(n, unit, goal) {
+  const mins = (+n || NUMWORD[n] || 1) * (/hour/.test(unit) ? 60 : 1);
+  const r = { goal, mins, last: '' };
+  const fire = () => {
+    if (bgQueue.some(q => q.repeat === r) || [...bgJobs.values()].some(j => !j.ended && j.rec.repeat === r)) return; // still on the last round
+    const rec = addTask(goal, 'queued', `Every ${mins} min`);
+    rec.repeat = r;
+    startBackground(goal, rec, r.last ? ` (This is a repeating check. Last time you found: "${r.last.slice(0, 200)}". If nothing has changed since then, answer only "nothing new".)` : ' (This is a repeating check.)');
+  };
+  r.timer = setInterval(fire, Math.max(1, mins) * 60000);
+  repeats.push(r);
+  fire();
+  return mins;
+}
+
+// a site's own notification (a new message, a reply): read out when nothing more important is happening
+let lastNote = {};
+async function siteNote({ title = '', body = '', host = '' }) {
+  if ((await getSettings()).notes === 'off') return;
+  const key = host + title + body;
+  if (lastNote.key === key && Date.now() - lastNote.t < 30000) return;
+  lastNote = { key, t: Date.now() };
+  const parts = host.split('.'); // mail.google.com → google, amazon.co.in → amazon
+  const site = parts.length > 2 && /^(co|com|org|net|gov|ac|edu)$/.test(parts.at(-2)) ? parts.at(-3) : parts.at(-2) || host;
+  const line = `${site}: ${title}${body ? '. ' + body : ''}`.slice(0, 160);
+  addTask(`Notification from ${site}`, 'done', line.slice(site.length + 2));
+  trace('note', { text: line });
+  if (!pending && !reading?.token) speak(line);
+}
+
+// reminders and timers: "remind me in 10 minutes to call mum", "set a timer for 5 minutes"
+function remindIn(n, unit, what) {
+  const mins = (+n || NUMWORD[n] || 1) * (/hour/.test(unit) ? 60 : /sec/.test(unit) ? 1 / 60 : 1);
+  const rec = addTask(what ? `Remind me to ${what}` : `Timer: ${n} ${unit}`, 'queued', `In ${n} ${unit}`);
+  setTimeout(() => {
+    const line = what ? `Reminder: ${what}.` : `Your ${n} ${unit} timer is done.`;
+    Object.assign(rec, { state: 'done', step: line, ended: Date.now() });
+    publish();
+    chrome.nova?.notify?.('Nova', line);
+    speak(line);
+  }, mins * 60000);
+}
+
+// browser-level instant commands: background tasks, tabs, sound, find, reminders. Also answered while a background tab is in front.
+async function browserQuick(t, tab, reply) {
+  // "switch to it" / "show me" / "take me to the mail one"
+  const sw = t.match(/^(?:ok(?:ay)?,? )?(?:switch (?:over )?to|show me|take me to|bring up)(?: the)? (it|that|there|that tab|the (?:background|last) (?:task|tab|one|errand)|(.+?) (?:task|one|errand))$|^(?:show me|take me there|switch over|show me that)$/);
+  if (sw && lastBg) {
+    const words = (sw[2] || '').split(/\s+/).filter(w => w.length > 2);
+    const job = words.length ? [...bgJobs.values()].reverse().find(j => words.some(w => j.rec.goal.toLowerCase().includes(w))) : lastBg;
+    if (job && (await switchTo(job.tab))) return reply(job.ended ? 'Here it is.' : "Here it is. I'm still working on it.");
+
+  }
+  // back to what they were watching
+  if (/^(switch back|go back to (my|the) (video|music|song|movie|show|previous tab|last tab|other tab|tab i was on))$/.test(t)) {
+    const all = await chrome.tabs.query({});
+    const prev = all.filter(x => x.id !== tab?.id).sort((a, b) => (b.lastAccessed || 0) - (a.lastAccessed || 0))[0];
+    if (!prev) return reply('There is no other tab.');
+    await chrome.tabs.update(prev.id, { active: true });
+    return reply(prev.title || 'Back.');
+  }
+  // what's going on in the background
+  if (/^(what are you doing|what'?s running|status|any (updates?|news)|how'?s it going|what are you working on)( in the background)?$/.test(t) && !running) {
+    const live = [...bgJobs.values()].filter(j => !j.ended);
+    if (!live.length && !bgQueue.length && !repeats.length) return reply('Nothing right now.');
+    const parts = live.map(j => `${shortGoal(j.rec.goal)}: ${j.rec.step}`);
+    if (bgQueue.length) parts.push(`${bgQueue.length} waiting`);
+    if (repeats.length) parts.push(...repeats.map(r => `checking every ${r.mins} minutes: ${shortGoal(r.goal)}`));
+    return reply(parts.join('. '));
+  }
+  const ev = t.match(/^(?:every|each) (\d+|a|an|one|two|three|five|ten|fifteen|twenty|thirty|half an?) (minutes?|mins?|hours?),? (.+)$/) || t.match(/^(.+?),? (?:every|each) (\d+|a|an|one|two|three|five|ten|fifteen|twenty|thirty) (minutes?|mins?|hours?)$/);
+  if (ev) {
+    const [n, unit, goal] = /^(every|each) /.test(t) ? [ev[1].replace(/ an?$/, ''), ev[2], ev[3]] : [ev[2], ev[3], ev[1]];
+    const mins = repeatEvery(n, unit, goal);
+    return reply(`Okay. I'll check every ${mins} minutes, in the background, and only tell you when something changes. Say "stop checking" to end it.`);
+  }
+  if (/^(stop|cancel|end) (checking|repeating|the (repeat|repeating|checks?|schedule))\b/.test(t)) {
+    const n = repeats.length;
+    for (const r of repeats.splice(0)) clearInterval(r.timer);
+    return reply(n ? 'Okay, I stopped checking.' : "I wasn't checking anything.");
+  }
+  const rm = t.match(/^remind me (?:in|after) (\d+|a|an|one|two|five|ten|fifteen|twenty|thirty) (seconds?|minutes?|mins?|hours?) (?:to |that |about )?(.+)$/) || t.match(/^remind me to (.+?) (?:in|after) (\d+|a|an|one|two|five|ten|fifteen|twenty|thirty) (seconds?|minutes?|mins?|hours?)$/);
+  if (rm) {
+    const [n, unit, what] = /^remind me to /.test(t) ? [rm[2], rm[3], rm[1]] : [rm[1], rm[2], rm[3]];
+    remindIn(n, unit, what);
+    return reply(`Okay, I'll remind you in ${n} ${unit}.`);
+  }
+  const tm = t.match(/^(?:set |start )?(?:a )?timer (?:for )?(\d+|a|an|one|two|five|ten|fifteen|twenty|thirty) (seconds?|minutes?|mins?|hours?)$|^(?:set |start )?(?:a )?(\d+|one|two|five|ten|fifteen|twenty|thirty) (seconds?|minutes?|mins?|hours?) timer$/);
+  if (tm) { remindIn(tm[1] || tm[3], tm[2] || tm[4], ''); return reply(`Timer set for ${tm[1] || tm[3]} ${tm[2] || tm[4]}.`); }
+  if (!chrome.nova) return false;
+  // tabs the way a browser does them
+  if (/^(reopen|restore|bring back|undo close)( the| that| my)?( last)?( closed)? tab( i closed)?$|^undo closing( the)? tab$/.test(t)) {
+    const r = await chrome.nova.reopen();
+    return reply(r ? `Reopened ${r}.` : 'There is no closed tab to bring back.');
+  }
+  if (/^(open |new |start )?(a )?(private|incognito|secret)( tab| window| browsing)?$/.test(t)) {
+    await chrome.nova.privateTab();
+    return reply("Private tab. Nothing you do here is saved, and it's forgotten when you close it.");
+  }
+  // sound
+  if (/^(which|what) tabs? (is|are) (playing|making (sound|noise))|^what'?s playing$/.test(t)) {
+    const loud = (await chrome.tabs.query({})).filter(x => x.audible);
+    return reply(loud.length ? loud.map(x => x.title).join(', ') : 'No tab is playing sound.');
+  }
+  const mute = t.match(/^(mute|silence|unmute)( all)?( the)? (other tabs|this tab|all tabs|every tab|the other tab|background tabs?)$/);
+  if (mute) {
+    const on = mute[1] !== 'unmute';
+    const others = /other|background/.test(mute[4]);
+    const ids = /this/.test(mute[4]) ? [tab.id] : (await chrome.tabs.query({})).filter(x => !others || x.id !== tab.id).map(x => x.id);
+    for (const id of ids) chrome.nova.mute(id, on);
+    return reply(on ? (others ? 'Muted the other tabs.' : 'Muted.') : 'Unmuted.');
+  }
+  // find on this page, read out where it is
+  const fd = t.match(/^(?:find|search for|look for|where does it say|where is|is there)\s+["“]?(.+?)["”]?\s+(?:on|in) (?:this|the) (?:page|article|site)$/);
+  if (fd && tab?.id != null && /^https?:/.test(tab.url || '')) {
+    const r = await chrome.nova.find(tab.id, fd[1]);
+    if (!r.count) return reply(`I can't find "${fd[1]}" on this page.`);
+    return reply(`Found it ${r.count === 1 ? 'once' : r.count + ' times'}. ${r.lines.join(' … ')}`);
+  }
+  return false;
 }
 
 // ---------- listening on/off (the pill shows on every page while on) ----------
@@ -502,11 +770,13 @@ chrome.runtime.onMessage.addListener((msg, sender, reply) => {
   if (msg.target === 'offscreen') return;
   if (msg.type === 'heard') heard(msg.text, msg.typed);
   else if (msg.type === 'confirm') answer(!!msg.ok);
-  else if (msg.type === 'stop') stopAll();
+  else if (msg.type === 'stop') stopAll(msg.all ? 'all' : '');
   else if (msg.type === 'close') setListening(false);
   else if (msg.type === 'toggle') toggle();
-  else if (msg.type === 'getTasks') { reply(tasks.slice(-20)); return true; }
+  else if (msg.type === 'getTasks') { reply(shown()); return true; }
   else if (msg.type === 'downloaded') { addTask(`Download: ${msg.name}`, msg.ok ? 'done' : 'error', msg.ok ? `Saved to Downloads (${msg.size})` : 'The download failed.'); if (!running) speak(msg.ok ? `Downloaded ${msg.name}. It's in your Downloads folder.` : `The download of ${msg.name} failed.`); } // during a task, its answer says it
+  else if (msg.type === 'siteNote') siteNote(msg);
+  else if (msg.type === 'switchTo') switchTo(msg.tab);
   else if (msg.type === 'clearTasks') { tasks = tasks.filter(t => t.state === 'working' || t.state === 'asking' || t.state === 'queued'); publish(); }
   else if (msg.type === 'reapplyView' && sender.tab?.id != null) getSettings().then(st => remodel(sender.tab.id, st, { keep: msg.keep }).catch(() => {}));
   else if (msg.type === 'hello') {
@@ -518,4 +788,5 @@ chrome.runtime.onMessage.addListener((msg, sender, reply) => {
 });
 
 // reachable only from the extension's own worker (DevTools, the demo recorder), never from web pages
-self.__accessnull = { heard, setListening, stopAll, busy: () => speaking > 0 || Date.now() - lastSpokeAt < 1500, state: () => ({ running, pending: pending?.kind, ui }) };
+self.__accessnull = { heard, setListening, stopAll, busy: () => speaking > 0 || Date.now() - lastSpokeAt < 1500,
+  state: () => ({ running, pending: pending?.kind, ui, background: [...bgJobs.values()].filter(j => !j.ended).length + bgQueue.length }) };

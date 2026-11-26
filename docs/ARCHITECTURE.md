@@ -33,6 +33,44 @@ One line per element, in-view first, capped at 140:
 ```
 About three times cheaper in tokens than JSON objects, which matters on Groq's free-tier tokens-per-minute limit.
 
+## Background tasks
+
+`agent.wantsBackground(goal, {audible, url})` decides where a new request runs (unit-tested in `test.mjs`):
+- "switch to it" / "show me" → foreground.
+- "in the background", "without leaving this page", "while I watch" → background.
+- About the page in front ("this video", "pause", "summarise this page") or playing something new ("play…", "…chalao") → foreground.
+- Otherwise background if the user's tab is playing sound or is a media page (YouTube watch, Netflix, Spotify…).
+A request that arrives while a foreground task runs also goes to the background unless it mentions this/here/it/page, in which case it queues as before.
+
+`background.startBackground` is a separate runner; the foreground path (`running`, `current`, `queue`) is unchanged. Each job opens its own tab with `chrome.tabs.create({active:false})` and calls `run()` with an `io` whose `tabId()` pins the loop to that tab (`run` uses `chrome.tabs.get(pinned)` instead of `activeTab()` every step). In a pinned tab, the loop:
+- blocks tab switch/close and full screen;
+- turns `readaloud` into "say switch to it";
+- photographs its own tab for `look` (`chrome.nova.capture`, `capturePage({stayHidden})`; the Chrome extension refuses `look` there, since it can only capture the visible tab).
+Settings for the job have `narrate: off` and `background: true` (the planner is told the user can't see this tab). The pill shows each `say` as the step; only the final answer is spoken, prefixed "From the background:". Its caption then replaces "doing that in the background".
+
+The safety gate is the same code. A background confirm or ask waits until no other question is pending and Nova is silent, then takes the single `pending` slot with the task named ("About “…”: … Should I continue?"). A "no" ends it, as in the foreground.
+
+"Stop" ends the foreground task. Background jobs stop too only when nothing else was happening, or on "stop everything" / "stop the background task". At most 2 jobs run; more queue. Repeats (`every N minutes, …`) re-run a job, feed it its last answer, and stay silent on "nothing new"; their tabs close after each round.
+
+Electron side (`nova/main.js`):
+- `newTab(url, {activate:false})`.
+- `backgroundThrottling: false` on pages, so hidden tabs type and wait at full speed.
+- `chrome.nova.keys` only focuses the active tab.
+- `busy` draws Nova's ring on the errand's tab.
+- `duck()` drops any playing `video`/`audio` to 25% while she speaks.
+- A native notification goes out when an errand finishes.
+
+## Browser features (Electron only, instant commands in `browserQuick`)
+- **Find on page**: `chrome.nova.find` counts matches, highlights them with `findInPage`, and reads the sentence from real text blocks (p, li, td…, skipping nav).
+- **Reopen closed tab**: a stack of the last 20 closed tabs, also on Ctrl+Shift+T.
+- **Private tabs**: in-memory `nova-private` partition, no history, also on Ctrl+Shift+N.
+- **Tab sound**: `info()` carries `audible`/`muted`; a speaker button on the tab mutes it. Voice: "which tab is playing", "mute the other tabs".
+- **Site notifications**: the page preload wraps the page's `Notification` and `showNotification` in the main world and posts the text to the brain, which reads it out unless a question or reading is in progress. "Stop reading notifications" turns this off (`notes` setting).
+- **History**: `{url, title, t}` per visit outside private tabs, last 2000, in `chrome.storage.local.history`. The planner's `history` action searches it.
+- **Session restore**: `openTabs` is saved 1.5 s after any tab change. Start-up reopens them unless an address was passed, it's a test run, or `--demo-reset`.
+- **Sleeping tabs**: tabs unseen for 30 min that aren't playing or busy load `about:blank` and keep their address, title and icon. They wake on select. They lose back/forward history.
+- **Timers and reminders**: "set a timer for 5 minutes", "remind me in 10 minutes to call mum". These are in memory, so they don't survive a restart.
+
 ## Read aloud
 
 `content.readable()` collects headings, paragraphs and list items in the main content from the current viewport down. The brain speaks them one at a time (waiting for each line to finish), sending `highlight` so a soft yellow wash follows along and scrolls into view. It pauses every 6 blocks ("say keep reading"). "Stop" cancels via a token, and "read it to me" after scrolling restarts from the new position.

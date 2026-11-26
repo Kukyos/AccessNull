@@ -9,11 +9,13 @@ function render(tasks = last) {
   const shown = tasks.filter(live).slice(-6).reverse(); // newest on top
   list.replaceChildren(...shown.map(t => {
     const li = document.createElement('li');
-    li.className = t.state;
-    li.title = 'Click to dismiss';
-    li.append(Object.assign(document.createElement('p'), { className: 'goal', textContent: t.goal }),
-      Object.assign(document.createElement('p'), { className: 'step', textContent: t.step || STATE[t.state] }));
-    li.onclick = () => { if (!['working', 'asking'].includes(t.state)) { t.ended = 0; t.t = 0; render(); } };
+    li.className = t.state + (t.bg ? ' bg' : '');
+    li.title = t.tab ? 'Click to open its tab' : 'Click to dismiss';
+    const goal = Object.assign(document.createElement('p'), { className: 'goal', textContent: t.goal });
+    if (t.bg) goal.prepend(Object.assign(document.createElement('span'), { className: 'tag', textContent: t.repeat ? 'Repeating' : 'Background' }));
+    li.append(goal, Object.assign(document.createElement('p'), { className: 'step', textContent: t.step || STATE[t.state] }));
+    // a background errand's pill opens its tab; any other finished pill just goes away
+    li.onclick = () => { if (t.tab) nova.switchTo(t.tab); else if (!['working', 'asking'].includes(t.state)) { t.ended = 0; t.t = 0; render(); } };
     return li;
   }));
   // the window gives this view exactly the pills' height, so the page below stays clickable

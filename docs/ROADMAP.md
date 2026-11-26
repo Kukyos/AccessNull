@@ -13,6 +13,15 @@
 - [x] 5 languages for listening and replies
 - [x] React-safe typing, scroll-aware snapshot, compact prompt
 
+## Browser milestone: background tasks (26 Nov 2026, branch `background-tasks`), done
+- [x] Errands in hidden tabs while the user watches or listens; routing rules unit-tested
+- [x] "switch to it" / "switch back" / "what are you doing"; pills open the errand's tab
+- [x] Background questions take turns and name their task; the gate is unchanged
+- [x] Ducking under Nova's voice; native notification when an errand finishes
+- [x] Repeating checks ("every 15 minutes, …"), timers, reminders
+- [x] Find on page by voice, reopen closed tab, private tabs, tab sound and mute, site notifications read out, history search, session restore, sleeping tabs
+- [ ] Real Gmail/Outlook run in the signed-in profile (needs the user's login)
+
 ## Hack day (24 h)
 1. **AWS backend**: API Gateway + Lambda proxy (keys off the client) → **Bedrock (Claude)** as planner and vision model. DynamoDB for user profile and macros. *(Best Use of AWS)*
 2. **ElevenLabs Scribe** for speech-to-text (better on Indian accents and languages, no Google cloud), plus voice choice per user. *(Best Use of ElevenLabs)*

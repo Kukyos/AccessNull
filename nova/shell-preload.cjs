@@ -8,6 +8,7 @@ contextBridge.exposeInMainWorld('nova', {
   played: id => ipcRenderer.send('played', id),
   wantView: () => ipcRenderer.send('want-view'),
   getTasks: () => ipcRenderer.invoke('to-brain', { type: 'getTasks' }),
+  switchTo: tab => ipcRenderer.invoke('to-brain', { type: 'switchTo', tab }),
   clearTasks: () => ipcRenderer.invoke('to-brain', { type: 'clearTasks' }),
   get: (area, keys) => ipcRenderer.invoke('storage-get', area, keys),
   set: (area, obj) => ipcRenderer.invoke('storage-set', area, obj),
