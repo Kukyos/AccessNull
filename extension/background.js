@@ -249,7 +249,7 @@ async function heard(text, typed = false) {
     const r = await send(tab.id, { type: 'act', action: { type: 'media', op: 'pause' } }).catch(() => null);
     if (r?.ok) return trace('heard', { text }), show('done', r.did);
   }
-  if (STOP.test(t) && (named || running || speaking || reading?.token || bgBusy()) && !(await voiceSettingMatch(t))) return stopAll(t);
+  if (STOP.test(t) && !/^(stop|cancel|end) (checking|repeating)/.test(t) && (named || running || speaking || reading?.token || bgBusy()) && !(await voiceSettingMatch(t))) return stopAll(t);
   if (!pending && !named && (await getSettings()).wake === 'on') return trace('ignored', { text });
   if (!pending && (await voiceSetting(t))) return addTask(text, 'done', ui.text); // "stop narrating" is a setting, not a stop
   if (isEcho(t, lastSaid, speaking > 0, Date.now() - lastSpokeAt, pending?.kind === 'confirm')) return trace('echo', { text });
@@ -713,7 +713,7 @@ async function browserQuick(t, tab, reply) {
   if (ev) {
     const [n, unit, goal] = /^(every|each) /.test(t) ? [ev[1].replace(/ an?$/, ''), ev[2], ev[3]] : [ev[2], ev[3], ev[1]];
     const mins = repeatEvery(n, unit, goal);
-    return reply(`Okay. I'll check every ${mins} minutes, in the background, and only tell you when something changes. Say "stop checking" to end it.`);
+    return reply(`Okay. I'll check every ${mins === 1 ? 'minute' : mins + ' minutes'}, in the background, and only tell you when something changes. Say "stop checking" to end it.`);
   }
   if (/^(stop|cancel|end) (checking|repeating|the (repeat|repeating|checks?|schedule))\b/.test(t)) {
     const n = repeats.length;
