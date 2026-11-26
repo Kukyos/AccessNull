@@ -276,6 +276,7 @@ globalThis.chrome = {
       const ok = await wc.executeJavaScript(js, true).catch(() => false); // true = as if the user clicked
       return ok ? { ok: true, did: on ? 'full screen' : 'left full screen' } : { ok: false, error: 'the page refused full screen' };
     },
+    spend,
     busy(tabId, on) { const t = tabs.find(x => x.id === tabId); if (t) { t.busy = on; pushTabs(); } },
     mute(tabId, on) { tabs.find(x => x.id === tabId)?.view.webContents.setAudioMuted(on); pushTabs(); },
     notify(title, body) { if (Notification.isSupported() && !process.env.NOVA_QUIET) new Notification({ title, body: body.slice(0, 200), icon: path.join(HERE, 'icon.png'), silent: true }).show(); },
@@ -500,13 +501,25 @@ ipcMain.on('site-note', (e, n) => {
 });
 
 // ---------- dashboard ----------
+// Spent = how far the Speko balance has dropped since this session started / since the day's first start.
+// Speko's usage endpoint reports totalCost 0 for chat calls, so the balance is the only honest number (ears + brain).
+// ponytail: a top-up mid-session would read as negative spend; clamped to 0, re-baseline on top-up if it matters.
+let sessionStart = null;
+async function spekoBalance() {
+  const r = await netFetch('https://api.speko.dev/v1/usage', { headers: { Authorization: `Bearer ${keysFile().spekoKey}` } }).catch(() => null);
+  return r?.ok ? (await r.json()).balanceUsd ?? null : null;
+}
+async function spend() {
+  const now = await spekoBalance();
+  if (now == null) return null;
+  sessionStart ||= { balance: now, t: Date.now() };
+  const today = new Date().toLocaleDateString('en-CA');
+  if (areas.local.spendDay?.date !== today) await area('local').set({ spendDay: { date: today, balance: now } });
+  return { balanceUsd: now, session: Math.max(0, sessionStart.balance - now), sessionSince: sessionStart.t, today: Math.max(0, areas.local.spendDay.balance - now) };
+}
 const keysFile = () => JSON.parse(fs.readFileSync(path.join(EXT, 'keys.local.json'), 'utf8'));
 ipcMain.handle('dash', async (_e, m) => {
-  if (m.op === 'balance') {
-    // Speko's own account numbers: balance and what this key has spent
-    const r = await netFetch('https://api.speko.dev/v1/usage', { headers: { Authorization: `Bearer ${keysFile().spekoKey}` } }).catch(() => null);
-    return r?.ok ? r.json() : null;
-  }
+  if (m.op === 'balance') return spend();
   if (m.op === 'sites') {
     // sites that keep you signed in here: cookies in the browser profile, grouped by site
     const all = await session.fromPartition('persist:nova').cookies.get({});
@@ -566,6 +579,7 @@ app.whenReady().then(async () => {
   // `npm run demo`: back to the settings the demo expects, keeping logins (they live in the browser profile, not here)
   if (process.argv.includes('--demo-reset')) Object.assign(areas.local, { lang: 'en-IN', narrate: 'on', tier: 'cheap', rate: '1', wake: 'on', wakeChosen: false, views: {} }), persist();
   watchDownloads(session.fromPartition('persist:nova'));
+  spend(); // the session's starting balance
   for (const s of [session.defaultSession, session.fromPartition('persist:nova')]) {
     s.setUserAgent(UA);
     s.setPermissionRequestHandler((_wc, perm, cb) => cb(['media', 'fullscreen', 'clipboard-sanitized-write', 'clipboard-read', 'notifications'].includes(perm)));

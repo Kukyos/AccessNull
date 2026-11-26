@@ -421,6 +421,13 @@ async function quick(t, onlyBrowser = false) {
     if (to) { await chrome.tabs.update(to.id, { active: true }); return reply(to.title); }
   }
   if (/^(open|show)( me)? (the |my )?downloads?( folder)?$/.test(t) && chrome.nova) return chrome.nova.openDownloads(), reply('Opening your Downloads folder.');
+  if (isDashboard(t) && /\b(spent|spend|spending|cost|costs|balance|credits)\b/.test(t) && chrome.nova?.spend) {
+    const s = await chrome.nova.spend();
+    await (chrome.nova.openDashboard());
+    if (!s) return reply("Here is my dashboard. I couldn't reach Speko for the numbers just now.");
+    const usd = n => n < 0.01 ? 'less than a cent' : n < 1 ? `${Math.round(n * 100)} cents` : `$${n.toFixed(2)}`;
+    return reply(`This session cost ${usd(s.session)}, today ${usd(s.today)}. $${s.balanceUsd.toFixed(2)} left.`);
+  }
   if (isDashboard(t)) {
     await (chrome.nova ? chrome.nova.openDashboard() : chrome.tabs.create({ url: chrome.runtime.getURL('options.html') }));
     return reply('Here is my dashboard.');

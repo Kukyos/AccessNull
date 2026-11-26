@@ -57,6 +57,11 @@ async function settings() {
 async function live() {
   const b = await nova.dash('balance');
   $('balance').textContent = b?.balanceUsd != null ? `$${b.balanceUsd.toFixed(2)}` : 'offline';
+  // cents matter here: a session is usually well under a dollar
+  const usd = n => n == null ? '…' : n < 0.01 ? `$${n.toFixed(4)}` : n < 1 ? `$${n.toFixed(3)}` : `$${n.toFixed(2)}`;
+  $('spent-session').textContent = usd(b?.session);
+  $('spent-today').textContent = usd(b?.today);
+  if (b?.sessionSince) $('session-since').textContent = new Date(b.sessionSince).toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' });
   const sites = await nova.dash('sites');
   $('sites').replaceChildren(...(sites?.length ? sites.filter(x => x.session).slice(0, 30).map(x => li(x.site, '', 'Sign out', async () => { await nova.dash('signout', { site: x.site }); live(); })) : [empty('None yet.')]));
   if (sites?.length && !sites.some(x => x.session)) $('sites').replaceChildren(empty('None yet.'));
