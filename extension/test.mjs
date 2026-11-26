@@ -138,3 +138,9 @@ for (const s of ['stop', 'Stop.', 'can you stop—', 'can you be quiet?', 'Okay,
 for (const s of ['search for bus stops near me', 'find a stopwatch on amazon', 'what time does the store close'])
   assert.ok(!isStop(s), `not stop: ${s}`);
 console.log('stop phrasings ok');
+import { isDashboard } from './agent.js';
+for (const s of ['just open my dashboard', 'No, the dashboard to see my costs.', 'open just my dashboard', 'show me my costs', 'how much have I spent', 'open the cost dashboard', 'show my speko balance', 'open your settings'])
+  assert.ok(isDashboard(s), `dashboard: ${s}`);
+for (const s of ['open my aws billing dashboard', 'search amazon for a dashboard camera', 'open youtube'])
+  assert.ok(!isDashboard(s), `not dashboard: ${s}`);
+console.log('dashboard phrasings ok');

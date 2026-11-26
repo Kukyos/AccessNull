@@ -1,6 +1,6 @@
 // AccessNull — the brain (Nova, the assistant). Lives in the service worker so a task survives page loads with no UI open.
 // Pages show a small glass pill (content.js); voice plays from an offscreen document (offscreen.js).
-import { run, activeTab, send, settle, matchLabel, needsConfirm, isEcho, look, goalLang, remodel, viewCommand, addressed, remember, unspell, STOP, isStop, politeCore, wantsBackground, stripBackground, looksLikeRequest } from './agent.js';
+import { run, activeTab, send, settle, matchLabel, needsConfirm, isEcho, look, goalLang, remodel, viewCommand, addressed, remember, unspell, STOP, isStop, politeCore, isDashboard, wantsBackground, stripBackground, looksLikeRequest } from './agent.js';
 
 const LANGS = { 'en-IN': 'English', 'hi-IN': 'Hindi', 'ta-IN': 'Tamil', 'kn-IN': 'Kannada', 'te-IN': 'Telugu' };
 // JS \b only knows ASCII letters, so Indian-script words sit outside it
@@ -399,8 +399,10 @@ async function quick(t, onlyBrowser = false) {
   const tabsNow = () => chrome.tabs.query({ currentWindow: true });
   if (/^(open |make |create |start )?(a |an )?(new|empty|blank)( empty| blank| new)? tab( please)?$/.test(t)) return chrome.tabs.create({}), reply('New tab.');
   if (/^close (this|the|current|that)? ?tab( please)?$/.test(t)) return chrome.tabs.remove(tab.id), reply('Closed it.');
-  if (/^close (all )?(the )?other tabs/.test(t)) { const o = (await tabsNow()).filter(x => x.id !== tab.id).map(x => x.id); await chrome.tabs.remove(o); return reply(`Closed ${o.length} tabs.`); }
-  if (/^close (all|every|all of)( the| those| these| my)? tabs/.test(t)) { const all = (await tabsNow()).map(x => x.id); await chrome.tabs.create({}); await chrome.tabs.remove(all); return reply(`Closed all ${all.length} tabs.`); }
+  const then = t.match(/\b(?:and|then|,)\s+(?:then\s+)?((?:just\s+)?(?:open|show|go to|take me to|search|play|find|check|bring up).+)$/)?.[1]; // the rest of "close all the tabs and open …"
+  const andThen = said => { reply(said); if (then) setTimeout(() => heard(then, true), 300); return true; };
+  if (/^close (all )?(the )?other tabs/.test(t)) { const o = (await tabsNow()).filter(x => x.id !== tab.id).map(x => x.id); await chrome.tabs.remove(o); return andThen(`Closed ${o.length} tabs.`); }
+  if (/^close (all|every|all of)( the| those| these| my)? tabs/.test(t)) { const all = (await tabsNow()).map(x => x.id); await chrome.tabs.create({}); await chrome.tabs.remove(all); return andThen(`Closed all ${all.length} tabs.`); }
   if (/^(go to |switch to )?(the )?(next|previous) tab$/.test(t)) {
     const all = await tabsNow(); const k = all.findIndex(x => x.id === tab.id);
     const to = all[(k + (/next/.test(t) ? 1 : -1) + all.length) % all.length];
@@ -419,7 +421,7 @@ async function quick(t, onlyBrowser = false) {
     if (to) { await chrome.tabs.update(to.id, { active: true }); return reply(to.title); }
   }
   if (/^(open|show)( me)? (the |my )?downloads?( folder)?$/.test(t) && chrome.nova) return chrome.nova.openDownloads(), reply('Opening your Downloads folder.');
-  if (/^(open|show)( me)? (your|the|my)? ?(dashboard|settings|preferences|memory|account|accounts|usage|costs?)( page)?$/.test(t)) {
+  if (isDashboard(t)) {
     await (chrome.nova ? chrome.nova.openDashboard() : chrome.tabs.create({ url: chrome.runtime.getURL('options.html') }));
     return reply('Here is my dashboard.');
   }

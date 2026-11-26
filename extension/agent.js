@@ -59,6 +59,7 @@ Rules:
 - Adverts before a video: follow user_preferences. If they say to skip ads, wait for the Skip button (wait 5 s, then click Skip; repeat until the real video plays). If there is no preference yet, ask once: "Should I always skip ads for you?", then remember the answer with "remember" and act on it.
 - You can do anything a person at the keyboard can: real key presses, the site's own shortcuts, video controls (media), waiting. Never tell the user you can't do something a sighted person could do with a mouse or keyboard; find the way.
 - Downloads save straight to the user's Downloads folder; "downloads" shows their progress. A download is done when its state is "completed". Never open downloaded files yourself.
+- "My dashboard", "my costs", "my usage", "Nova's settings": the user's own AccessNull dashboard (spending, Speko balance, memory, settings). Open it with navigate to nova://dashboard; never ask which dashboard.
 - user_preferences are standing instructions from this user. Follow them without asking again.
 - If the user gives you a new name ("can I call you Sarah?"), use set with key "name". If they state a lasting preference ("always…", "never…", "I like…"), use remember.
 - Play/Pause buttons toggle: click a play button once, then check page.media. If it still says nothing is playing after two different tries, finish with "done" saying playback did not start (the browser may block protected music) instead of clicking more.
@@ -413,6 +414,16 @@ export function wantsBackground(goal, { audible = false, url = '' } = {}) {
 }
 // the request minus "in the background", which the planner doesn't need
 export const stripBackground = goal => String(goal).replace(/,?\s*\b(in the background|in a background tab|without (leaving|switching|changing|closing|stopping) (this|the|my) (page|tab|video|song|music)|(while|as) i (keep )?(watch|listen|read)(ing)?( to)?( this| it| the video| the song| the music)?|(and )?don'?t (switch|leave|change) (tabs?|the tab|this tab|the page|this page))\b/gi, '').replace(/\s{2,}/g, ' ').replace(/^[\s,]+|[\s,]+$/g, '').replace(/\s+,/g, ',').trim() || goal;
+
+// "just open my dashboard", "the dashboard to see my costs", "how much have I spent", "show my Speko balance"
+export function isDashboard(t) {
+  t = String(t).toLowerCase().replace(/[?.!,]+/g, ' ').trim();
+  if (t.split(/\s+/).length > 12 || /\b(aws|azure|google cloud|gcp|bank|vercel|github|stripe|shopify|admin|analytics)\b/.test(t)) return false;
+  const core = t.replace(/\b(just|please|now|then|and|the|my|your|nova'?s|own|up|me|can you|could you|for me)\b/g, ' ').replace(/\s+/g, ' ').trim();
+  return /^(open|show|see|go to|take to|take me to|bring|check|view|pull)( (cost|costs|usage|spending|billing|credit|credits))? (dashboard|settings|preferences|memory|account|accounts|usage|costs?|spending|balance|credits?)( page)?\b/.test(core)
+    || /\b(dashboard|page) (to|that|where i can|where) (see|shows?|check) (my )?(costs?|usage|spending|balance)\b/.test(t)
+    || /\bhow much (have i|did i|i'?ve|am i) (spent|spend|spending|used)\b|\b(my|speko) (balance|credits|costs|spending)\b/.test(t);
+}
 
 // pages the user visited (kept by the browser in storage, newest last), matched on every word
 export async function searchHistory(q = '') {

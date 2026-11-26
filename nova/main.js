@@ -235,10 +235,10 @@ globalThis.chrome = {
   storage: { local: area('local'), session: area('session'), onChanged: event(storageListeners) },
   tabs: {
     async query(q = {}) { if (q.active) { const t = active(); return t ? [info(t)] : []; } return tabs.map(info); },
-    async create({ url, active: on } = {}) { return info(newTab(url, { activate: on !== false })); },
+    async create({ url, active: on } = {}) { if (/^nova:\/\/dashboard/i.test(url || '')) return chrome.nova.openDashboard(), info(active()); return info(newTab(url, { activate: on !== false })); },
     async remove(ids) { for (const id of [].concat(ids)) closeTab(id); },
     async get(id) { const t = tabs.find(x => x.id === id); if (!t) throw new Error('no tab'); return info(t); },
-    async update(id, { url, active: on }) { const t = tabs.find(x => x.id === id); if (on) select(id); if (url) { t.pending = url; t.asleep = null; t.view.webContents.loadURL(url).catch(() => {}); } return info(t); },
+    async update(id, { url, active: on }) { if (/^nova:\/\/dashboard/i.test(url || '')) return chrome.nova.openDashboard(), info(active()); const t = tabs.find(x => x.id === id); if (on) select(id); if (url) { t.pending = url; t.asleep = null; t.view.webContents.loadURL(url).catch(() => {}); } return info(t); },
     async goBack(id) { tabs.find(x => x.id === id)?.view.webContents.navigationHistory.goBack(); },
     sendMessage: (id, msg) => toPage(id, msg),
     async captureVisibleTab() { return 'data:image/jpeg;base64,' + (await active().view.webContents.capturePage()).toJPEG(60).toString('base64'); },
