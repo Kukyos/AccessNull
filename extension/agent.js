@@ -34,7 +34,7 @@ Reply with ONLY one JSON object:
    {"type":"back"}
    {"type":"tab","op":"new"|"switch"|"close"|"close_others"|"close_all","url":"https://...","n":N}   // tabs: new (url optional: an empty tab), switch to tab N (from 1, left to right), close this one, close every other tab, close all
    {"type":"key","keys":"ArrowUp","times":N}              // press real keys on the page, like a person at the keyboard: Enter, Escape, Tab, Space, ArrowUp/Down/Left/Right, PageDown, letters, or combos like "Control+a". Use a site's own shortcuts (YouTube: k play/pause, f full screen, m mute, ArrowUp/Down volume, j/l back/forward 10 s)
-   {"type":"media","op":"play"|"pause"|"mute"|"unmute"|"volume"|"seek"|"fullscreen"|"exit_fullscreen","value":N}   // control the page's main video or audio directly: volume 0-100 or "up"/"down", seek to N seconds or "+10"/"-10"
+   {"type":"media","op":"play"|"pause"|"mute"|"unmute"|"volume"|"seek"|"fullscreen"|"exit_fullscreen","value":N}   // control the page's main video or audio directly: volume 0-100, "up"/"down", "half" or "double" (relative to page.media's volume), seek to N seconds or "+10"/"-10"
    {"type":"wait","seconds":N}                            // wait up to 15 s for something to appear or finish (a Skip button, a page loading), then look again
    {"type":"remember","fact":"..."}                       // save a lasting preference or fact about the user (e.g. "always skip YouTube ads"), used in every future task
    {"type":"read"}                                         // get the full page text when the snapshot text is not enough
@@ -608,6 +608,8 @@ export async function run(goal, settings, io) {
         result = chrome.nova ? await chrome.nova.keys(tab.id, a.keys, a.times) : await send(tab.id, { type: 'act', action: a });
       } else if (a.type === 'media' && pinned != null && /fullscreen/.test(a.op)) {
         result = { ok: false, error: 'full screen would take over the screen the user is watching' };
+      } else if (a.type === 'media' && a.op === 'volume' && chrome.nova?.volume) {
+        result = await chrome.nova.volume(tab.id, a.value);
       } else if (a.type === 'media') {
         result = a.op === 'fullscreen' && chrome.nova ? await chrome.nova.fullscreen(tab.id, true)
           : a.op === 'exit_fullscreen' && chrome.nova ? await chrome.nova.fullscreen(tab.id, false)

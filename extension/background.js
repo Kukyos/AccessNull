@@ -382,8 +382,15 @@ async function quick(t, onlyBrowser = false) {
     [/^(turn (the )?volume up|turn it up|volume up|louder|increase (the )?volume|make it louder)$/, 'volume', 'up'],
     [/^(turn (the )?volume down|turn it down|volume down|quieter|softer|lower (the )?volume|decrease (the )?volume|make it quieter)$/, 'volume', 'down'],
     [/^((put|make|go|play)( it| the video| this)?( in| into)? full ?screen|full ?screen)$/, 'fullscreen'], [/^(exit|leave|close|get out of)( the)? full ?screen$/, 'exit_fullscreen']];
+  // "decrease the volume by half", "volume to 30", "double the volume": instant, relative to where it is now
+  const vol = t.match(/^(?:(?:decrease|lower|reduce|cut|turn down|drop)(?: the)? volume (?:by )?(half)|(half|halve)(?: the)? volume|(double)(?: the)? volume|(?:set |turn |put |change )?(?:the )?volume (?:to |at )(\d+)(?: percent| %|%)?)$/);
+  if (vol && chrome.nova?.volume) {
+    const r = await chrome.nova.volume(tab.id, vol[1] || vol[2] ? 'half' : vol[3] ? 'double' : vol[4]);
+    if (r?.ok) return show('done', r.did.replace(/^volume /, 'Volume ')), true;
+  }
   for (const [re, op, value] of MEDIA) if (re.test(t)) {
-    const r = (op === 'fullscreen' || op === 'exit_fullscreen') && chrome.nova
+    const r = op === 'volume' && chrome.nova?.volume ? await chrome.nova.volume(tab.id, value)
+      : (op === 'fullscreen' || op === 'exit_fullscreen') && chrome.nova
       ? await chrome.nova.fullscreen(tab.id, op === 'fullscreen')
       : await send(tab.id, { type: 'act', action: { type: 'media', op, value } }).catch(() => ({ ok: false }));
     if (r?.ok) return show('done', r.did), true; // no voice: the video speaks for itself

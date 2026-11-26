@@ -75,7 +75,7 @@
       elements,
       // Spotify & co. play from a media element that is never put in the page: the media session still says so
       media: [...document.querySelectorAll('video,audio')].some(m => !m.paused && !m.ended && m.currentTime > 0) || navigator.mediaSession?.playbackState === 'playing'
-        ? `playing${navigator.mediaSession?.metadata?.title ? `: "${navigator.mediaSession.metadata.title}" by ${navigator.mediaSession.metadata.artist}` : ''}`
+        ? `playing${navigator.mediaSession?.metadata?.title ? `: "${navigator.mediaSession.metadata.title}" by ${navigator.mediaSession.metadata.artist}` : ''}${(v => v ? `, volume ${v.muted ? 'muted' : Math.round(v.volume * 100) + '%'}` : '')([...document.querySelectorAll('video,audio')].find(m => !m.paused))}`
         : 'nothing is playing',
       text: pageText(3500),
       ...((view.presets.length || view.hide.length) && { view: `restyled for the user: ${view.presets.join(', ') || 'no style'}; ${view.hide.length} parts hidden (use view original to see everything)` }),

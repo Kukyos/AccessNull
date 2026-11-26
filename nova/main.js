@@ -277,6 +277,22 @@ globalThis.chrome = {
       return ok ? { ok: true, did: on ? 'full screen' : 'left full screen' } : { ok: false, error: 'the page refused full screen' };
     },
     spend,
+    // volume the way the player itself does it: YouTube's player API when there is one (its slider follows), else the element
+    async volume(tabId, value) {
+      const wc = tabs.find(x => x.id === tabId)?.view.webContents;
+      return wc.executeJavaScript(`(() => { const v = String(${JSON.stringify(value ?? 50)}).toLowerCase();
+        const yt = document.getElementById('movie_player');
+        const m = [...document.querySelectorAll('video,audio')].sort((a, b) => b.clientWidth * b.clientHeight - a.clientWidth * a.clientHeight)[0];
+        if (!yt?.setVolume && !m) return { ok: false, error: 'no video or audio on this page' };
+        if (m?.__novaVol != null) { m.volume = m.__novaVol; delete m.__novaVol; } // undo her ducking before measuring
+        const cur = yt?.getVolume ? (yt.isMuted() ? 0 : yt.getVolume()) : Math.round((m.muted ? 0 : m.volume) * 100);
+        const n = v === 'up' ? cur + 20 : v === 'down' ? cur - 20 : /half/.test(v) ? cur / 2 : /double/.test(v) ? cur * 2 : parseFloat(v);
+        const next = Math.round(Math.min(100, Math.max(0, isNaN(n) ? 50 : n)));
+        if (yt?.setVolume) { yt.unMute(); yt.setVolume(next); }
+        if (m) { m.muted = false; m.volume = next / 100; }
+        return { ok: true, did: 'volume ' + cur + '% to ' + next + '%' };
+      })()`, true).catch(e => ({ ok: false, error: e.message }));
+    },
     busy(tabId, on) { const t = tabs.find(x => x.id === tabId); if (t) { t.busy = on; pushTabs(); } },
     mute(tabId, on) { tabs.find(x => x.id === tabId)?.view.webContents.setAudioMuted(on); pushTabs(); },
     notify(title, body) { if (Notification.isSupported() && !process.env.NOVA_QUIET) new Notification({ title, body: body.slice(0, 200), icon: path.join(HERE, 'icon.png'), silent: true }).show(); },
@@ -352,7 +368,7 @@ function speak(text, settings = {}) {
 }
 // a video or song playing in any tab drops to a quarter while she talks, then comes back, like a phone's assistant
 // ponytail: element volume only; players drawing sound through Web Audio don't duck
-const DUCK = on => `document.querySelectorAll('video,audio').forEach(m => { if (${on}) { if (m.__novaVol == null && !m.paused) { m.__novaVol = m.volume; m.volume = m.volume * 0.25; } } else if (m.__novaVol != null) { m.volume = m.__novaVol; delete m.__novaVol; } })`;
+const DUCK = on => `document.querySelectorAll('video,audio').forEach(m => { if (${on}) { if (m.__novaVol == null && !m.paused) { m.__novaVol = m.volume; m.volume = m.__novaDucked = m.volume * 0.25; } } else if (m.__novaVol != null) { if (Math.abs(m.volume - m.__novaDucked) < 0.01) m.volume = m.__novaVol; delete m.__novaVol; } })`; // a volume set while she talked stays
 let ducked = [];
 function duck(on) {
   if (on) ducked = tabs.filter(t => !t.asleep && /^https?:/.test(t.view.webContents.getURL())); // the script itself only touches media that is playing
