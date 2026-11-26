@@ -232,6 +232,8 @@ globalThis.chrome = {
       const ok = await wc.executeJavaScript(js, true).catch(() => false); // true = as if the user clicked
       return ok ? { ok: true, did: on ? 'full screen' : 'left full screen' } : { ok: false, error: 'the page refused full screen' };
     },
+    downloads: () => downloads.slice(-3).map(({ name, state, percent }) => ({ name, state, percent })),
+    openDownloads: () => desktop.openPath(app.getPath('downloads')),
     async openDashboard() {
       const t = tabs.find(x => x.view.webContents.getURL() === DASH);
       if (t) select(t.id); else newTab(DASH);
@@ -445,6 +447,25 @@ function keys(e, input) {
   else if (k === 'f5') { e.preventDefault(); active()?.view.webContents.reload(); }
 }
 
+// downloads go straight to Downloads (no Save dialog a blind user can't see), and Nova says when they finish
+const downloads = [];
+function watchDownloads(ses) {
+  ses.on('will-download', (_e, item) => {
+    const dir = process.env.NOVA_DOWNLOADS || app.getPath('downloads');
+    let name = item.getFilename(), p = path.join(dir, name);
+    for (let n = 1; fs.existsSync(p); n++) p = path.join(dir, name.replace(/(\.[^.]*)?$/, ` (${n})$1`)); // never overwrite
+    item.setSavePath(p);
+    const d = { name: path.basename(p), state: 'downloading', percent: 0 };
+    downloads.push(d);
+    item.on('updated', () => { d.percent = item.getTotalBytes() ? Math.round(100 * item.getReceivedBytes() / item.getTotalBytes()) : 0; });
+    item.once('done', (_ev, state) => {
+      d.state = state; d.percent = 100;
+      const kb = item.getReceivedBytes() / 1024;
+      toBrain({ type: 'downloaded', name: d.name, ok: state === 'completed', size: kb > 1024 ? `${(kb / 1024).toFixed(1)} MB` : `${Math.round(kb)} KB` });
+    });
+  });
+}
+
 let getSettings;
 app.whenReady().then(async () => {
   try { Object.assign(areas.local, JSON.parse(fs.readFileSync(STORE(), 'utf8'))); } catch {}
@@ -452,6 +473,7 @@ app.whenReady().then(async () => {
   if (!areas.local.wakeChosen) areas.local.wake = 'off';
   // `npm run demo`: back to the settings the demo expects, keeping logins (they live in the browser profile, not here)
   if (process.argv.includes('--demo-reset')) Object.assign(areas.local, { lang: 'en-IN', narrate: 'on', tier: 'cheap', rate: '1', wake: 'on', wakeChosen: false, views: {} }), persist();
+  watchDownloads(session.fromPartition('persist:nova'));
   for (const s of [session.defaultSession, session.fromPartition('persist:nova')]) {
     s.setUserAgent(UA);
     s.setPermissionRequestHandler((_wc, perm, cb) => cb(['media', 'fullscreen', 'clipboard-sanitized-write', 'clipboard-read'].includes(perm)));

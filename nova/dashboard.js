@@ -15,13 +15,14 @@ const pretty = m => m.split('/').pop().replace(/-(\d+)-(\d+)$/, ' $1.$2').split(
 const empty = t => Object.assign(document.createElement('li'), { className: 'empty', textContent: t });
 
 async function settings() {
-  const s = await nova.get('local', ['name', 'lang', 'narrate', 'tier', 'rate', 'wake', 'prefs', 'views', 'usage']);
+  const s = await nova.get('local', ['personality', 'name', 'lang', 'narrate', 'tier', 'rate', 'wake', 'prefs', 'views', 'usage']);
   const { confirm } = await nova.get('session', ['confirm']);
   const name = s.name || 'Nova';
   document.title = name;
   $('plan-who').textContent = name;
   $('title').textContent = name;
   if (document.activeElement !== $('name')) $('name').value = name;
+  if (document.activeElement !== $('personality')) $('personality').value = s.personality || '';
   $('lang').value = s.lang || 'en-IN';
   $('wake').checked = s.wake !== 'off';
   $('confirm').checked = confirm !== 'off';
@@ -65,6 +66,7 @@ async function live() {
 
 $('name').onchange = e => { const n = e.target.value.trim().replace(/\b\w/g, c => c.toUpperCase()).slice(0, 24); if (n) nova.set('local', { name: n }); };
 $('lang').onchange = e => nova.set('local', { lang: e.target.value });
+$('personality').onchange = e => nova.set('local', { personality: e.target.value.trim().slice(0, 200) });
 $('wake').onchange = e => nova.set('local', { wake: e.target.checked ? 'on' : 'off', wakeChosen: true });
 $('confirm').onchange = e => nova.set('session', { confirm: e.target.checked ? 'on' : 'off' });
 $('narrate').onchange = e => nova.set('local', { narrate: e.target.checked ? 'on' : 'off' });

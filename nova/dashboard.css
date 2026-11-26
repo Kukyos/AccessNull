@@ -30,6 +30,8 @@ td:not(:first-child), th:not(:first-child) { text-align: right; font-variant-num
 .row small { color: var(--muted); font-size: 14px; }
 .row input:not([type]), .row select, .add input { font: inherit; color: inherit; height: 42px; border: 1px solid var(--line); border-radius: 12px; padding: 0 12px; background: #fff; }
 .row input:not([type]) { width: 200px; }
+.row.col { flex-direction: column; align-items: stretch; }
+textarea { font: inherit; color: inherit; border: 1px solid var(--line); border-radius: 12px; padding: 10px 12px; background: #fff; resize: vertical; }
 input[type=checkbox] { appearance: none; flex: none; width: 50px; height: 30px; border-radius: 15px; background: #D5D4DC; position: relative; cursor: pointer; transition: background .2s; margin: 0; }
 input[type=checkbox]::after { content: ""; position: absolute; top: 3px; left: 3px; width: 24px; height: 24px; border-radius: 50%; background: #fff; box-shadow: 0 1px 3px rgba(0,0,0,.25); transition: transform .2s; }
 input[type=checkbox]:checked { background: #30D158; }

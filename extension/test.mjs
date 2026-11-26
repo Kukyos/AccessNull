@@ -94,3 +94,14 @@ assert.equal(addressed('area of a circle', 'Aria'), null, 'a word close to the n
 assert.equal(addressed('Nova play music', 'Aria'), null, 'the old name stops working');
 console.log('renamed gate ok');
 
+
+import { unspell } from './agent.js';
+assert.equal(unspell('search for K U K Y O S on github'), 'search for kukyos on github');
+assert.equal(unspell('my username is K-U-K-Y-O-S'), 'my username is kukyos');
+assert.equal(unspell('K for kite, U for umbrella, K for kite, Y for yak, O for orange, S for sun'), 'kukyos');
+assert.equal(unspell('email a r m a a n at the rate g m a i l dot com'), 'email armaan@gmail.com');
+assert.equal(unspell('flights to the U S A'), 'flights to the USA', 'short acronyms stay capitals');
+assert.equal(unspell('I want a bottle'), 'I want a bottle', 'ordinary words untouched');
+assert.equal(unspell('play the latest video'), 'play the latest video');
+assert.equal(unspell('k u k y o s at the rate g m a i l dot com'), 'kukyos@gmail.com');
+console.log('spelling ok');

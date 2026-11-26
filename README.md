@@ -1,41 +1,36 @@
 # AccessNull
 
-**A web agent for people who can't see the screen or use a mouse.**
+**A browser built around Nova, a voice assistant for people who can't see the screen or use a mouse.**
 
-Say what you want done: *"find the cheapest steel water bottle and add it to the cart"*, *"what's on this page?"*, *"fill this form with my details"*. AccessNull plans the steps, does them on the real website, and tells you what's happening in a natural voice. Before anything that can't be undone (paying, sending, submitting, deleting) it stops and asks you out loud.
+Say what you want done: *"find me a steel water bottle under 300 rupees and check out"*, *"keep only the products and hide anything sponsored"*, *"what's on the screen?"*. Nova does it on the real website, tells you what's happening in a natural voice, and asks you out loud before anything that can't be undone (paying, ordering, sending, deleting). She can also **reshape any website** for the person using it: keep only what they need, bigger text, high contrast, and she remembers it per site.
 
-Built for **wHACKiest 2026 · Track 2: Beyond the Browser** by Team null.
+Built for **wHACKiest 2026 · Track 2: Beyond the Browser** by Team null (A M Armaan, Pooja Shree Ravichandar, Karunya University).
 
-## Why
-
-Screen readers make you walk a page one element at a time. Voice-control tools make you say each button's exact label. The new agentic browsers are built for sighted power users, mostly in English. AccessNull starts from the user who can't see the page or hold a mouse and gives them the whole web back with one sentence.
-
-## What it does
+## What Nova does
 
 | | |
 |---|---|
-| **Goal mode** | Observe → decide → act loop on the live page. Multi-step tasks across navigations, narrated step by step. |
-| **Spoken confirmation gate** | Pay / order / send / submit / delete need a spoken "yes"; a "no" ends the task. Enforced in code, not left to the model. |
-| **Never touches secrets** | Refuses to type into password, card, CVV or OTP fields; asks the user to do it. |
-| **Numbers on demand** | Say *"show numbers"* and every clickable thing gets a yellow number: *"click 7"* works on any site. Hidden the rest of the time. |
-| **Read aloud** | *"Read it to me"* reads the page from where you are, paragraph by paragraph, with a soft highlight following along. *"Stop"*, *"scroll down"*, *"keep reading"*. |
-| **Instant commands, no AI** | *"click sign in"*, *"scroll down"*, *"go back"* are matched locally (synonyms + typo tolerance), with no network round trip. |
-| **Vision fallback** | For icon-only buttons and visual pages, a vision model looks at a screenshot (with the numbers drawn on) and explains what's what. |
-| **Natural voice** | ElevenLabs Flash v2.5 narration; browser voice as fallback. |
-| **Indian languages** | English, Hindi, Tamil, Kannada, Telugu for listening and replies. |
-| **Invisible until needed** | No panel. Alt+Shift+A brings up a small frosted-glass pill; the site stays fully visible. |
-| **Hands-free** | Alt+Shift+A toggles listening. Head-pointer control comes from [AccessPoint](docs/ACCESSPOINT.md) (this repo's `src/`). |
+| **Goal mode** | One sentence becomes a multi-step task on the live site, with narration as she goes. Corrections ("actually, under 200") steer a running task; new requests queue up. |
+| **Safety in code** | Pay / order / send / submit / delete need a spoken "yes"; a "no" ends the task. She never types passwords, card numbers or one-time codes. |
+| **Reshapes the web** | "Keep only the search box and the products, hide anything sponsored", "bigger text", "dark mode", "easier to read"; "always show Amazon like this" is remembered per site. |
+| **Does what a person can** | Tabs, real key presses and site shortcuts, video controls (volume, full screen, skip ads), downloads straight to Downloads, reading aloud. |
+| **Listens properly** | Speko streaming speech-to-text (words arrive ~0.3 s after you stop). Spell hard words ("K U K Y O S", "K for kite"). Works with or without her name ("stay on"). |
+| **Yours** | Rename her ("call yourself Aria"), change her personality, language (English, Hindi, Tamil, Kannada, Telugu), speed and how much she talks, by voice or on her dashboard. She remembers your preferences. |
+| **You can see what she's doing** | Live captions of what she heard and said, and floating task pills for everything you asked. |
+| **Transparent** | A dashboard shows your live Speko balance, model use, memory, saved looks and sign-ins; a transcript of everything is kept on your computer. |
 
-## Try it
+## Run the browser
 
-1. `chrome://extensions` (or `edge://extensions`) → **Developer mode** → **Load unpacked** → pick the [`extension/`](extension) folder.
-2. Keys: either put `extension/keys.local.json` (git-ignored) next to the manifest, or open the extension's **Options** page. Any OpenAI-compatible API works (`apiBase`, `apiKey`, `model`, `visionModel`), plus `elevenKey` for the natural voice.
-   ```json
-   { "apiBase": "https://api.groq.com/openai/v1", "apiKey": "…", "model": "llama-3.3-70b-versatile", "elevenKey": "…" }
-   ```
-3. On any page press **Alt+Shift+A** (or click the toolbar icon). A small glass pill rises at the bottom: just speak. Esc or "stop" cancels.
+```bash
+cd nova
+npm install
+npm start          # npm run demo = clean demo settings, waits for "Nova, …"
+```
+Keys live in `extension/keys.local.json` (git-ignored): `apiBase`/`apiKey`/`model` (any OpenAI-compatible router; we use Speko → Claude Haiku 5.5, `smartModel` Claude Sonnet 5), `spekoKey` (speech-to-text), `visionBase`/`visionKey`/`visionModel`, `elevenKey` (voice). `powershell -File nova/install-shortcut.ps1` adds a desktop shortcut.
 
-Self-checks: `cd extension && node test.mjs` (agent logic) and open `extension/test.html` over http (page actions).
+**Also as an extension:** the same brain runs as a Chrome/Edge extension. `chrome://extensions` → Developer mode → Load unpacked → `extension/`, then Alt+Shift+A.
+
+Self-checks: `cd extension && node test.mjs`.
 
 ## How it works
 

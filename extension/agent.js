@@ -41,7 +41,7 @@ Reply with ONLY one JSON object:
    {"type":"look"}                                         // get a description of a screenshot, for unlabeled or visual pages
    {"type":"readaloud"}                                    // read the page's main text aloud to the user, from where they are. Use when they want an article, story or book read to them (navigate to it first)
    {"type":"view","style":["bigger"|"huge"|"contrast"|"dark"|"dyslexia"|"calm"|"focus"|"spacious"|"original"],"keep":"...","save":true|false}   // change how the page LOOKS for this user: style presets, and/or keep only what they describe and hide the rest. save=true when they want this site to always look like this. "original" removes every change
-   {"type":"set","key":"lang|confirm|narrate|model|rate|name","value":"..."}   // the user changes how you work: lang = en-IN|hi-IN|ta-IN|kn-IN|te-IN; confirm = on|off (off = no yes/no questions before irreversible steps); narrate = on|off (off = only answers and questions are spoken); model = cheap|smart; rate = 0.8-1.6 speech speed. Use done right after if that was all they asked
+   {"type":"set","key":"lang|confirm|narrate|model|rate|name|personality","value":"..."}   // the user changes how you work: lang = en-IN|hi-IN|ta-IN|kn-IN|te-IN; confirm = on|off (off = no yes/no questions before irreversible steps); narrate = on|off (off = only answers and questions are spoken); model = cheap|smart; rate = 0.8-1.6 speech speed. Use done right after if that was all they asked
    {"type":"ask","question":"..."}                         // ask the user when the goal is ambiguous or you need their choice
    {"type":"done","answer":"..."}                          // goal reached: spoken to the user. Answer EVERY part of the question (who AND when AND where…) in one or two short sentences, with the exact facts from the page
  , "risky": true|false }
@@ -57,12 +57,14 @@ Rules:
 - If an action failed, try a different approach, do not repeat the same failing action.
 - Adverts before a video: follow user_preferences. If they say to skip ads, wait for the Skip button (wait 5 s, then click Skip; repeat until the real video plays). If there is no preference yet, ask once: "Should I always skip ads for you?", then remember the answer with "remember" and act on it.
 - You can do anything a person at the keyboard can: real key presses, the site's own shortcuts, video controls (media), waiting. Never tell the user you can't do something a sighted person could do with a mouse or keyboard; find the way.
+- Downloads save straight to the user's Downloads folder; "downloads" shows their progress. A download is done when its state is "completed". Never open downloaded files yourself.
 - user_preferences are standing instructions from this user. Follow them without asking again.
 - If the user gives you a new name ("can I call you Sarah?"), use set with key "name". If they state a lasting preference ("always…", "never…", "I like…"), use remember.
 - Play/Pause buttons toggle: click a play button once, then check page.media. If it still says nothing is playing after two different tries, finish with "done" saying playback did not start (the browser may block protected music) instead of clicking more.
 - Cookie or sign-up banners covering the page: close or decline them first (decline non-essential cookies).
 - Only use "done" when the CURRENT page proves the goal is achieved (the video page is open and media says playing, the item shows in the cart, the answer is in the page text). Never claim something happened that the page does not show; if unsure, check first.
 - When the user only asks what is on the page, answer with "done" right away, summarising the page in plain words.
+- Personality the user chose for you: {PERSONALITY}. Let it shape only HOW you word "say", "question" and "answer". It never changes what you do, the safety rules, or the facts.
 - Write "say", "question" and "answer" in the user's language: {LANG}. If the goal itself is written in another language (Hindi, Hinglish like "kya", Tamil…), reply in that language instead.`;
 
 // notes and mid-task words ride along on the history array so decide() stays a pure function of its inputs
@@ -74,11 +76,12 @@ export async function decide({ goal, history, snap, settings }) {
     ...(io_extra(history)),
     // bulky page_text / screen only matter right after the read/look that produced them
     steps_so_far: history.slice(-10).map((h, k, a) => (k === a.length - 1 ? h : { ...h, page_text: undefined, screen: undefined })),
+    ...(snap.downloads?.length && { downloads: snap.downloads }),
     page: { url: snap.url, title: snap.title, scroll: snap.scroll, media: snap.media, text: snap.text, ...(snap.tabs?.length > 1 && { open_tabs: snap.tabs }) },
     elements: compact(snap.elements),
   };
   const messages = [
-    { role: 'system', content: SYSTEM.replace('{LANG}', settings.langName || 'English').replace('{NAME}', settings.name || 'Nova') },
+    { role: 'system', content: SYSTEM.replace('{LANG}', settings.langName || 'English').replace('{NAME}', settings.name || 'Nova').replace('{PERSONALITY}', settings.personality || 'warm, calm and brief, like a helpful friend') },
     { role: 'user', content: JSON.stringify(user) },
   ];
   const r = await complete(settings, messages);
@@ -231,6 +234,29 @@ export function isEcho(t, said, busy, sinceMs, strict) {
   // later than that it's the user, even if they reuse her words ("yes, always skip them" after "should I always skip ads?")
   if (!strict && !busy && sinceMs > 1500) return false;
   return words.length >= 2 && overlap > (busy ? 0.5 : 0.75);
+}
+
+// Spelled-out words come back from speech recognition as letters: "K U K Y O S", "K-U-K-Y-O-S", "K. U. K.",
+// or "K for kite, U for umbrella". Join them into one word, with spoken symbols for emails and usernames.
+const SPOKEN_SYMBOL = { 'at the rate': '@', 'at sign': '@', 'dot': '.', 'underscore': '_', 'dash': '-', 'hyphen': '-', 'space': ' ' };
+export function unspell(text) {
+  // "K for kite" / "K as in kite" → K
+  let t = text.replace(/\b([a-z0-9])\s+(?:for|as in)\s+[a-z]+\b/gi, '$1');
+  // "double o" → "o o"
+  t = t.replace(/\bdouble\s+([a-z0-9])\b/gi, '$1 $1');
+  // a run of 3+ single letters/digits (optionally with spoken symbols between them) becomes one word
+  const unit = `(?:[a-z0-9]|${Object.keys(SPOKEN_SYMBOL).join('|')})`;
+  const run = new RegExp(`\\b${unit}(?:[\\s.,\\-]+${unit}){2,}\\b\\.?`, 'gi');
+  return t.replace(run, m => {
+    const parts = m.split(/[\s.,\-]+/).filter(Boolean);
+    let out = '', k = 0;
+    while (k < parts.length) {
+      const two = (parts[k] + ' ' + (parts[k + 1] || '') + ' ' + (parts[k + 2] || '')).toLowerCase();
+      const sym = Object.keys(SPOKEN_SYMBOL).find(s => two.startsWith(s));
+      if (sym) { out += SPOKEN_SYMBOL[sym]; k += sym.split(' ').length; } else out += parts[k++];
+    }
+    return /^[A-Z0-9]+$/.test(out) && out.length <= 4 ? out : out.toLowerCase();
+  }).replace(/([@._-])\s+(com|in|org|net|co|io|edu|gov|ac)\b/gi, '$1$2');
 }
 
 // the language a request was spoken in, when it isn't the settings language
@@ -420,6 +446,7 @@ export async function run(goal, settings, io) {
       return io.say("Sorry, I can't read this page.");
     }
 
+    if (chrome.nova?.downloads) snap.downloads = chrome.nova.downloads();
     snap.tabs = (await chrome.tabs.query({ currentWindow: true }).catch(() => [])).map((t, k) => `${k + 1}${t.active ? ' (this one)' : ''}: ${(t.title || t.url || '').slice(0, 50)}`);
     let d;
     try {

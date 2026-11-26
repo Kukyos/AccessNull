@@ -1,6 +1,6 @@
 // AccessNull — the brain (Nova, the assistant). Lives in the service worker so a task survives page loads with no UI open.
 // Pages show a small glass pill (content.js); voice plays from an offscreen document (offscreen.js).
-import { run, activeTab, send, settle, matchLabel, needsConfirm, isEcho, look, goalLang, remodel, viewCommand, addressed, remember, STOP } from './agent.js';
+import { run, activeTab, send, settle, matchLabel, needsConfirm, isEcho, look, goalLang, remodel, viewCommand, addressed, remember, unspell, STOP } from './agent.js';
 
 const LANGS = { 'en-IN': 'English', 'hi-IN': 'Hindi', 'ta-IN': 'Tamil', 'kn-IN': 'Kannada', 'te-IN': 'Telugu' };
 // JS \b only knows ASCII letters, so Indian-script words sit outside it
@@ -134,6 +134,10 @@ async function setSetting(key, value) {
     const name = String(value).trim().replace(/\b\w/g, c => c.toUpperCase()).slice(0, 24);
     if (!name || ['stop', 'yes', 'no', 'okay'].includes(name.toLowerCase())) msg = "That name won't work. Pick another one.";
     else await chrome.storage.local.set({ name }), (msg = `Okay, I'm ${name} now. Say "${name}" and then what you want.`);
+  } else if (key === 'personality') {
+    const p = String(value ?? '').trim().slice(0, 200);
+    await chrome.storage.local.set({ personality: p });
+    msg = p ? `Okay. From now on I'll be ${p}.` : "Okay, I'm back to my usual self.";
   } else if (key === 'panel') {
     const on = !/off|no|false|hide/.test(v);
     await chrome.storage.local.set({ panel: on ? 'on' : 'off' });
@@ -141,7 +145,7 @@ async function setSetting(key, value) {
   } else if (key === 'wake') {
     const on = !/off|no|false|disable/.test(v);
     await chrome.storage.local.set({ wake: on ? 'on' : 'off', wakeChosen: true });
-    msg = on ? 'Okay, start with my name when you want me.' : "Okay, I'll act on everything I hear.";
+    msg = on ? 'Okay, start with my name when you want me.' : "I'm staying on. I'll respond to anything you say.";
   } else if (key === 'rate') {
     const cur = (await getSettings()).rate;
     const rate = Math.min(1.6, Math.max(0.7, /fast|quick/.test(v) ? cur + 0.2 : /slow/.test(v) ? cur - 0.2 : +v || 1));
@@ -162,6 +166,9 @@ const SETTING_CMDS = [
   [/^(speak|talk) (faster|quicker)\b/, 'rate', 'faster'],
   [/^(hide|close)( the| my)? (tasks|task list|task panel|panel|side ?bar|list)\b/, 'panel', 'off'],
   [/^(show|open)( the| me| my)*( the)? (tasks|task list|task panel|panel|side ?bar)\b/, 'panel', 'on'],
+  [/^(stay on|stay awake|keep listening|always on|don'?t go to sleep)\b/, 'wake', 'off'],
+  [/^(only listen when i call you|go to sleep|stop listening to everything)\b/, 'wake', 'on'],
+  [/^(reset|normal|default|go back to your (normal|usual))( your)? personality\b|^be (normal|yourself)( again)?$/, 'personality', ''],
   [/^(listen to everything|always listen|you don'?t need (your|my) name|stop waiting for your name)\b/, 'wake', 'off'],
   [/^(only (listen|respond|answer) when i say (your name|nova)|wait for your name|use your name)\b/, 'wake', 'on'],
   [/^(speak|talk) (slower|more slowly)\b/, 'rate', 'slower'],
@@ -171,7 +178,15 @@ const CLAUSES = t => t.split(/,|\band\b|\balso\b/).map(x => x.trim()).filter(Boo
 const voiceSettingMatch = async t => CLAUSES(t).some(c => SETTING_CMDS.some(([re]) => re.test(c)));
 // "call yourself Aria", "your name is Jarvis", "I'll call you Meera"
 const RENAME = /^(?:please |okay |ok |so )?(?:call yourself|your (?:new )?name is(?: now)?|change your name to|rename yourself(?: to)?|(?:can|could|may) i call you|i(?:'?ll| will| want to| wanna| would like to|'?d like to) call you|let me call you|i(?:'?ll| will) name you|from now on (?:you are|you're|your name is|i'?ll call you)|be called)\s+([a-z\u0900-\u0dff]+(?:\s[a-z]+)?)(?:\s+(?:instead|now|from now on|please))?$/i;
+const PERSONA = /^(?:please )?(?:change your personality to|your personality is(?: now)?|from now on,? be|be more|be a bit more|talk like|speak like|act like|sound like|i want you to be)\s+(.+)$/;
 async function voiceSetting(t) {
+  const pm = !SETTING_CMDS.some(([re]) => re.test(t)) && t.match(PERSONA);
+  if (pm) {
+    const r = await setSetting('personality', /^(talk|speak|act|sound) like/.test(t) ? `like ${pm[1]}` : /^be (a bit )?more/.test(t) ? `more ${pm[1]}` : pm[1]);
+    show('done', r.msg);
+    speak(r.msg);
+    return true;
+  }
   const rn = t.match(RENAME);
   if (rn) {
     const r = await setSetting('name', rn[1]);
@@ -205,6 +220,7 @@ async function heard(text, typed = false) {
   const myName = (await getSettings()).name || 'Nova';
   const rest = addressed(text, myName);
   if (rest !== null) text = rest;
+  text = unspell(text); // "K U K Y O S" → "kukyos"
   const t = text.toLowerCase().replace(/[.!?,;:]+$/, '').trim(); // some recognisers add punctuation
   // her name on its own ("Nova." then a pause): answer, and listen for the request without the name
   if (!t) { if (rest !== null && !running) { engagedUntil = Date.now() + 12000; trace('heard', { text: myName }); speak('Yes?'); } return; }
@@ -362,6 +378,7 @@ async function quick(t) {
     const to = (await tabsNow()).find(x => (x.title + ' ' + x.url).toLowerCase().includes(tt[1]));
     if (to) { await chrome.tabs.update(to.id, { active: true }); return reply(to.title); }
   }
+  if (/^(open|show)( me)? (the |my )?downloads?( folder)?$/.test(t) && chrome.nova) return chrome.nova.openDownloads(), reply('Opening your Downloads folder.');
   if (/^(open|show)( me)? (your|the|my)? ?(dashboard|settings|preferences|memory|account|accounts|usage|costs?)( page)?$/.test(t)) {
     await (chrome.nova ? chrome.nova.openDashboard() : chrome.tabs.create({ url: chrome.runtime.getURL('options.html') }));
     return reply('Here is my dashboard.');
@@ -402,7 +419,7 @@ async function describe() {
   if (!running) show('working', 'Looking…');
   const settings = await getSettings();
   try {
-    const text = await look({ settings, windowId: tab.windowId, prompt: `Describe this screen for someone who is blind, in under 70 words, as a friend would. If there is a main photo or image, describe it first: who or what is in it, colours, mood, any text in it. Then say what the page is and what can be done here. Reply in ${settings.langName}.` });
+    const text = await look({ settings, windowId: tab.windowId, prompt: `Describe this screen for someone who is blind, in under 70 words, as a friend would. If there is a main photo or image, describe it first: who or what is in it, colours, mood, any text in it. Then say what the page is and what can be done here. Reply in ${settings.langName}.${settings.personality ? ` Speak in this personality: ${settings.personality}.` : ''}` });
     if (!running) show('done', text);
     return speak(text);
   } catch {
@@ -489,6 +506,7 @@ chrome.runtime.onMessage.addListener((msg, sender, reply) => {
   else if (msg.type === 'close') setListening(false);
   else if (msg.type === 'toggle') toggle();
   else if (msg.type === 'getTasks') { reply(tasks.slice(-20)); return true; }
+  else if (msg.type === 'downloaded') { addTask(`Download: ${msg.name}`, msg.ok ? 'done' : 'error', msg.ok ? `Saved to Downloads (${msg.size})` : 'The download failed.'); if (!running) speak(msg.ok ? `Downloaded ${msg.name}. It's in your Downloads folder.` : `The download of ${msg.name} failed.`); } // during a task, its answer says it
   else if (msg.type === 'clearTasks') { tasks = tasks.filter(t => t.state === 'working' || t.state === 'asking' || t.state === 'queued'); publish(); }
   else if (msg.type === 'reapplyView' && sender.tab?.id != null) getSettings().then(st => remodel(sender.tab.id, st, { keep: msg.keep }).catch(() => {}));
   else if (msg.type === 'hello') {
