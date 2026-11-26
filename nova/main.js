@@ -574,8 +574,8 @@ let getSettings;
 app.whenReady().then(async () => {
   try { Object.assign(areas.local, JSON.parse(fs.readFileSync(STORE(), 'utf8'))); } catch {}
   txWritten = areas.local.transcript?.at(-1)?.t || 0; // already on disk from last time
-  // everyday use: she acts on everything she hears; `npm run demo` (pitch, people talking) makes her wait for her name
-  if (!areas.local.wakeChosen) areas.local.wake = 'off';
+  // she waits for her name unless the user said "stay on": people talk near her, and everything she hears could become a task
+  if (!areas.local.wakeChosen) areas.local.wake = 'on';
   // `npm run demo`: back to the settings the demo expects, keeping logins (they live in the browser profile, not here)
   if (process.argv.includes('--demo-reset')) Object.assign(areas.local, { lang: 'en-IN', narrate: 'on', tier: 'cheap', rate: '1', wake: 'on', wakeChosen: false, views: {} }), persist();
   watchDownloads(session.fromPartition('persist:nova'));
