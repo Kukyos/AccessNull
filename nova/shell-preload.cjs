@@ -7,6 +7,8 @@ contextBridge.exposeInMainWorld('nova', {
   utteranceEnd: () => ipcRenderer.send('utterance-end'),
   played: id => ipcRenderer.send('played', id),
   wantView: () => ipcRenderer.send('want-view'),
+  getTasks: () => ipcRenderer.invoke('to-brain', { type: 'getTasks' }),
+  clearTasks: () => ipcRenderer.invoke('to-brain', { type: 'clearTasks' }),
   get: (area, keys) => ipcRenderer.invoke('storage-get', area, keys),
   set: (area, obj) => ipcRenderer.invoke('storage-set', area, obj),
   on: (ch, f) => CHANNELS.includes(ch) && ipcRenderer.on(ch, (_e, ...a) => f(...a)),

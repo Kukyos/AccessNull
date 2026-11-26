@@ -43,6 +43,7 @@ $('yes').onclick = () => nova.send('confirm', { ok: true });
 $('no').onclick = () => nova.send('confirm', { ok: false });
 $('back').onclick = () => nova.send('back');
 $('fwd').onclick = () => nova.send('forward');
+$('tasks').onclick = () => nova.send('panel');
 $('reload').onclick = () => nova.send('reload');
 $('caption').onclick = () => $('address').focus();
 addEventListener('keydown', e => { if (e.key === 'Escape') { closeSheets(); nova.send('stop'); } });

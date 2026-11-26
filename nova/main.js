@@ -24,7 +24,8 @@ if (process.env.NOVA_FAKE_MIC) {
   app.commandLine.appendSwitch('use-file-for-fake-audio-capture', process.env.NOVA_FAKE_MIC);
 }
 
-let win, shell, shellH = 150, sheetOpen = false, fullTab = null; // fullTab: a page showing a video full screen
+let win, shell, side, shellH = 150, sheetOpen = false, fullTab = null, sideH = 0;
+const SIDE_W = 340; // the floating task pills, top right over the page // fullTab: a page showing a video full screen
 const log = (...a) => process.env.NOVA_DEBUG && console.log('[nova]', ...a);
 
 // ---------- storage: chrome.storage.local in a JSON file, session in memory ----------
@@ -131,6 +132,13 @@ function layout() {
     t.view.setVisible(t.id === activeId);
     t.view.setBounds({ x: 0, y: top, width, height: Math.max(0, height - top) });
   }
+  // task pills float over the top-right of the page; the view is only as tall as the pills, so the rest of the page stays clickable
+  const showSide = side && top !== 0 && areas.local.panel !== 'off' && sideH > 0 && width > 700;
+  side?.setVisible(!!showSide);
+  if (side) {
+    side.setBounds({ x: width - SIDE_W - 22, y: top + 14, width: SIDE_W, height: Math.min(sideH, Math.max(0, height - top - 28)) });
+    win.contentView.addChildView(side); // above the page, below the voice line
+  }
   // the voice line covers the whole window only while a sheet is open
   shell.setBounds({ x: 0, y: 0, width, height: sheetOpen ? height : top });
   win.contentView.addChildView(shell); // keep it on top
@@ -177,6 +185,7 @@ globalThis.chrome = {
       if (msg.target === 'offscreen') return msg.type === 'speak' ? speak(msg.text, msg.settings) : hush();
       if (msg.type === 'listen') ears.listen(msg.on);
       shell?.webContents.send('brain', msg); // 'ui' and 'listen' are for the voice line
+      if (msg.type === 'tasks') side?.webContents.send('brain', msg);
     },
   },
   storage: { local: area('local'), session: area('session'), onChanged: event(storageListeners) },
@@ -353,6 +362,7 @@ ipcMain.on('utterance-end', () => {
   ears.flushTimer = setTimeout(() => ears.flush(), 1200); // a commit always gets a final; this is only a safety net
 });
 storageListeners.push(c => { if (c.lang && ears.on) { ears.close(); ears.listen(true); } });
+storageListeners.push(c => c.panel && layout());
 
 // ---------- the voice line asks for things ----------
 ipcMain.on('shell', async (_e, m) => {
@@ -371,12 +381,14 @@ ipcMain.on('shell', async (_e, m) => {
   else if (m.type === 'home') t?.view.webContents.loadURL(START);
   else if (m.type === 'newTab') newTab();
   else if (m.type === 'dashboard') chrome.nova.openDashboard();
+  else if (m.type === 'panel') area('local').set({ panel: (m.on ?? areas.local.panel === 'off') ? 'on' : 'off' });
   else if (m.type === 'select') select(m.id);
   else if (m.type === 'close') closeTab(m.id);
   else if (m.type === 'toggle') commandListeners.forEach(f => f('toggle-listen'));
   else if (m.type === 'stop') toBrain({ type: 'stop' });
   else if (m.type === 'confirm') toBrain({ type: 'confirm', ok: m.ok });
   else if (m.type === 'height') { shellH = m.h; layout(); }
+  else if (m.type === 'sideHeight') { sideH = m.h; layout(); }
   else if (m.type === 'sheet') { sheetOpen = m.open; layout(); }
   else if (m.type === 'look') {
     const { remodel } = await import(pathToFileURL(path.join(EXT, 'agent.js')).href);
@@ -452,6 +464,11 @@ app.whenReady().then(async () => {
   shell.webContents.on('console-message', e => log('line:', e.message));
   win.contentView.addChildView(shell);
   await shell.webContents.loadFile(path.join(HERE, 'shell.html'));
+  side = new WebContentsView({ webPreferences: { preload: path.join(HERE, 'shell-preload.cjs'), contextIsolation: true, sandbox: true } });
+  side.setBackgroundColor('#00000000');
+  side.webContents.on('before-input-event', (e, input) => keys(e, input));
+  win.contentView.addChildView(side);
+  side.webContents.loadFile(path.join(HERE, 'tasks.html'));
   win.on('resize', layout);
   win.on('closed', () => app.quit());
 
@@ -468,6 +485,7 @@ globalThis.__nova = {
   async shot(dir) {
     fs.writeFileSync(path.join(dir, 'line.png'), (await shell.webContents.capturePage()).toPNG());
     fs.writeFileSync(path.join(dir, 'page.png'), (await active().view.webContents.capturePage()).toPNG());
+    if (side?.getVisible?.() !== false && side.getBounds().width) fs.writeFileSync(path.join(dir, 'side.png'), (await side.webContents.capturePage()).toPNG());
   },
   heard: text => toBrain({ type: 'heard', text }),
   shotTab: async (dir, name) => fs.writeFileSync(path.join(dir, name), (await active().view.webContents.capturePage()).toPNG()),

@@ -31,9 +31,20 @@ export async function getSettings() {
   return s;
 }
 
+// ---------- tasks: every instruction, what she's doing on it, how it ended (the browser shows these on the right) ----------
+let tasks = [], current = null, queue = [], tseq = 0;
+function publish() { chrome.runtime.sendMessage({ type: 'tasks', tasks: tasks.slice(-20) }).catch(() => {}); }
+function addTask(goal, state = 'working', step = '') {
+  const t = { id: ++tseq, goal, state, step, t: Date.now() };
+  tasks.push(t);
+  publish();
+  return t;
+}
+
 // ---------- pill ----------
 async function show(state, text = '', extra = {}) {
   ui = { state, text, ...extra };
+  if (current && state !== 'heard') { current.state = state === 'confirm' || state === 'ask' ? 'asking' : 'working'; if (text) current.step = text; publish(); }
   trace('ui', ui);
   const tab = taskTab ?? (await activeTab())?.id;
   if (tab != null) chrome.tabs.sendMessage(tab, { type: 'ui', ui }).catch(() => {});
@@ -123,6 +134,10 @@ async function setSetting(key, value) {
     const name = String(value).trim().replace(/\b\w/g, c => c.toUpperCase()).slice(0, 24);
     if (!name || ['stop', 'yes', 'no', 'okay'].includes(name.toLowerCase())) msg = "That name won't work. Pick another one.";
     else await chrome.storage.local.set({ name }), (msg = `Okay, I'm ${name} now. Say "${name}" and then what you want.`);
+  } else if (key === 'panel') {
+    const on = !/off|no|false|hide/.test(v);
+    await chrome.storage.local.set({ panel: on ? 'on' : 'off' });
+    msg = on ? 'Here are your tasks.' : 'Task list hidden. Say "show tasks" to bring it back.';
   } else if (key === 'wake') {
     const on = !/off|no|false|disable/.test(v);
     await chrome.storage.local.set({ wake: on ? 'on' : 'off', wakeChosen: true });
@@ -145,6 +160,8 @@ const SETTING_CMDS = [
   [/\b(use|switch to) (a |the )?(cheaper|faster|cheap|fast) model\b/, 'model', 'cheap'],
   [/\b(use|switch to) (a |the )?(smarter|better|best|smart|stronger) model\b/, 'model', 'smart'],
   [/^(speak|talk) (faster|quicker)\b/, 'rate', 'faster'],
+  [/^(hide|close)( the| my)? (tasks|task list|task panel|panel|side ?bar|list)\b/, 'panel', 'off'],
+  [/^(show|open)( the| me| my)*( the)? (tasks|task list|task panel|panel|side ?bar)\b/, 'panel', 'on'],
   [/^(listen to everything|always listen|you don'?t need (your|my) name|stop waiting for your name)\b/, 'wake', 'off'],
   [/^(only (listen|respond|answer) when i say (your name|nova)|wait for your name|use your name)\b/, 'wake', 'on'],
   [/^(speak|talk) (slower|more slowly)\b/, 'rate', 'slower'],
@@ -198,7 +215,7 @@ async function heard(text, typed = false) {
   trace('heard', { text });
   if (STOP.test(t) && (named || running || speaking || reading?.token) && !(await voiceSettingMatch(t))) return stopAll();
   if (!pending && !named && (await getSettings()).wake === 'on') return trace('ignored', { text });
-  if (!pending && (await voiceSetting(t))) return; // "stop narrating" is a setting, not a stop
+  if (!pending && (await voiceSetting(t))) return addTask(text, 'done', ui.text); // "stop narrating" is a setting, not a stop
   if (isEcho(t, lastSaid, speaking > 0, Date.now() - lastSpokeAt, pending?.kind === 'confirm')) return trace('echo', { text });
 
   if (pending?.kind === 'confirm') {
@@ -211,12 +228,17 @@ async function heard(text, typed = false) {
     // questions about the screen are answered alongside the task; anything else steers it
     if (DESCRIBE.test(t)) return describe();
     if (/^(what are you doing|where are you|what'?s happening|status)/.test(t)) return speak(ui.text || "I'm working on it.");
-    io.inbox.push(text);
-    return speak('Got it.');
+    if (/^(actually|instead|no|nope|wait|make it|also|and|but|change|not|only|just|rather|sorry|oh)\b/.test(t) || t.split(/\s+/).length <= 3) {
+      io.inbox.push(text);
+      if (current) { current.step = `You added: “${text}”`; publish(); }
+      return speak('Got it.');
+    }
+    queue.push(addTask(text, 'queued', 'Up next'));
+    return speak("Okay, I'll do that next.");
   }
 
   await show('heard', text);
-  if (await quick(t)) return;
+  if (await quick(t)) return addTask(text, 'done', ui.text);
   startTask(text);
 }
 
@@ -388,7 +410,9 @@ async function describe() {
   }
 }
 
-async function startTask(goal) {
+async function startTask(goal, task = null) {
+  current = task || addTask(goal, 'working', 'Thinking…');
+  current.state = 'working';
   const settings = await getSettings();
   if (!settings.apiKey) {
     chrome.runtime.openOptionsPage();
@@ -411,17 +435,27 @@ async function startTask(goal) {
     io.log('error', 'Something went wrong. Please try again.');
     speak('Something went wrong. Please try again.');
     console.error(e);
+    current.failed = true;
   } finally {
     clearInterval(alive);
     running = false;
     taskTab = null;
     trace('end', {});
     if (ui.state === 'working') show('done', ui.text); // the last thing she said stays readable
+    current.state = abort ? 'stopped' : current.failed ? 'error' : 'done';
+    current.step = abort ? 'Stopped.' : ui.text;
+    current.ended = Date.now();
+    current = null;
+    publish();
+    const next = queue.shift();
+    if (next && !abort) startTask(next.goal, next);
   }
 }
 
 function stopAll() {
   abort = true;
+  for (const q of queue.splice(0)) (q.state = 'stopped'), (q.step = 'Cancelled.');
+  publish();
   if (reading) reading.token = null;
   hush();
   activeTab().then(t => t?.id != null && chrome.tabs.sendMessage(t.id, { type: 'clearMarks' }).catch(() => {}));
@@ -454,6 +488,8 @@ chrome.runtime.onMessage.addListener((msg, sender, reply) => {
   else if (msg.type === 'stop') stopAll();
   else if (msg.type === 'close') setListening(false);
   else if (msg.type === 'toggle') toggle();
+  else if (msg.type === 'getTasks') { reply(tasks.slice(-20)); return true; }
+  else if (msg.type === 'clearTasks') { tasks = tasks.filter(t => t.state === 'working' || t.state === 'asking' || t.state === 'queued'); publish(); }
   else if (msg.type === 'reapplyView' && sender.tab?.id != null) getSettings().then(st => remodel(sender.tab.id, st, { keep: msg.keep }).catch(() => {}));
   else if (msg.type === 'hello') {
     // a page just loaded: should it show the pill, and in what state?
