@@ -1,6 +1,6 @@
 // AccessNull — the brain (Nova, the assistant). Lives in the service worker so a task survives page loads with no UI open.
 // Pages show a small glass pill (content.js); voice plays from an offscreen document (offscreen.js).
-import { run, activeTab, send, settle, matchLabel, needsConfirm, isEcho, look, goalLang, remodel, viewCommand, addressed, STOP } from './agent.js';
+import { run, activeTab, send, settle, matchLabel, needsConfirm, isEcho, look, goalLang, remodel, viewCommand, addressed, remember, STOP } from './agent.js';
 
 const LANGS = { 'en-IN': 'English', 'hi-IN': 'Hindi', 'ta-IN': 'Tamil', 'kn-IN': 'Kannada', 'te-IN': 'Telugu' };
 // JS \b only knows ASCII letters, so Indian-script words sit outside it
@@ -113,6 +113,7 @@ async function setSetting(key, value) {
   } else if (key === 'narrate') {
     const off = /off|no|false|quiet|disable/.test(v);
     await chrome.storage.local.set({ narrate: off ? 'off' : 'on' });
+    if (off) hush();
     msg = off ? "Okay, I'll work quietly and only speak when I have the answer." : "Okay, I'll tell you what I'm doing as I go.";
   } else if (key === 'model') {
     const tier = /smart|best|sonnet|better|power/.test(v) ? 'smart' : 'cheap';
@@ -124,7 +125,7 @@ async function setSetting(key, value) {
     else await chrome.storage.local.set({ name }), (msg = `Okay, I'm ${name} now. Say "${name}" and then what you want.`);
   } else if (key === 'wake') {
     const on = !/off|no|false|disable/.test(v);
-    await chrome.storage.local.set({ wake: on ? 'on' : 'off' });
+    await chrome.storage.local.set({ wake: on ? 'on' : 'off', wakeChosen: true });
     msg = on ? 'Okay, start with my name when you want me.' : "Okay, I'll act on everything I hear.";
   } else if (key === 'rate') {
     const cur = (await getSettings()).rate;
@@ -152,7 +153,7 @@ const SETTING_CMDS = [
 const CLAUSES = t => t.split(/,|\band\b|\balso\b/).map(x => x.trim()).filter(Boolean);
 const voiceSettingMatch = async t => CLAUSES(t).some(c => SETTING_CMDS.some(([re]) => re.test(c)));
 // "call yourself Aria", "your name is Jarvis", "I'll call you Meera"
-const RENAME = /^(?:please )?(?:call yourself|your name is(?: now)?|change your name to|i'?ll call you|i will call you|from now on (?:you are|you're|your name is)|be called)\s+([a-z\u0900-\u0dff]+(?:\s[a-z]+)?)$/i;
+const RENAME = /^(?:please |okay |ok |so )?(?:call yourself|your (?:new )?name is(?: now)?|change your name to|rename yourself(?: to)?|(?:can|could|may) i call you|i(?:'?ll| will| want to| wanna| would like to|'?d like to) call you|let me call you|i(?:'?ll| will) name you|from now on (?:you are|you're|your name is|i'?ll call you)|be called)\s+([a-z\u0900-\u0dff]+(?:\s[a-z]+)?)(?:\s+(?:instead|now|from now on|please))?$/i;
 async function voiceSetting(t) {
   const rn = t.match(RENAME);
   if (rn) {
@@ -178,7 +179,8 @@ function answer(value) {
 
 // ---------- what the user said ----------
 // what a follow-up request sounds like; chatter to someone else in the room ("so as you can see…") doesn't start this way
-const FOLLOW_UP = /^(and |also |now |then |okay |ok |alright |all right |actually |like |so |no )?(can you|could you|would you|will you|please|play|open|search|find|show|go|read|tell|what|who|where|when|how|why|is |are |add|buy|book|send|scroll|click|make|keep|hide|close|switch|take|create|reply|type|check|look|describe|bigger|smaller|zoom|start|pause|resume|skip|next|previous|i want|i'?d like|let'?s)/;
+const FOLLOW_UP = /^((and|also|now|then|okay|ok|alright|all right|actually|like|so|no|wait|oh|hey)\s+)*(can you|could you|would you|will you|please|play|open|search|find|show|go|read|tell|what|who|where|when|how|why|is |are |add|buy|book|send|scroll|click|press|tap|make|keep|hide|close|switch|take|create|reply|type|check|look|describe|bigger|smaller|zoom|start|stop|pause|resume|skip|next|previous|put|turn|set|mute|unmute|increase|decrease|raise|lower|volume|full ?screen|exit|back|forward|refresh|reload|remember|forget|give|get|bring|move|select|choose|pick|download|save|share|copy|paste|delete|remove|sign|log|i want|i need|i'?d like|let'?s|try|do )/;
+const FILLERS = /\b(uh+|um+|erm|hmm+|you know|like,)\s*/gi;
 let engagedUntil = 0;
 async function heard(text, typed = false) {
   // "Nova, …": with the name gate on (the browser's default) she only acts when spoken to, so a presenter
@@ -190,7 +192,7 @@ async function heard(text, typed = false) {
   // her name on its own ("Nova." then a pause): answer, and listen for the request without the name
   if (!t) { if (rest !== null && !running) { engagedUntil = Date.now() + 12000; trace('heard', { text: myName }); speak('Yes?'); } return; }
   // a conversation: right after she speaks or is called, a follow-up that sounds like a request needs no name
-  const followUp = Date.now() < Math.max(engagedUntil, lastSpokeAt + 10000) && FOLLOW_UP.test(t.replace(/[.,!?]/g, ''));
+  const followUp = Date.now() < Math.max(engagedUntil, lastSpokeAt + 10000) && FOLLOW_UP.test(t.replace(FILLERS, '').replace(/[.,!?]/g, '').replace(/\s+/g, ' ').trim());
   const named = typed || rest !== null || followUp;
   if (named) engagedUntil = Date.now() + 12000;
   trace('heard', { text });
@@ -253,6 +255,8 @@ io.readAloud = () => readAloud(false);
 
 // Instant commands: no AI round trip.
 async function quick(t) {
+  // "can you close all the tabs now, please?" is the same instant command as "close all the tabs"
+  t = t.replace(/^((can|could|would|will) you|please)\s+/, '').replace(/\s+(please|now|for me)$/g, '').replace(/[?.!]+$/, '').trim();
   const tab = await activeTab();
   const reply = text => (show('done', text), speak(text), true);
   const num = t.match(/^(?:click|press|tap|open)\s+(?:number\s+)?(\d+|one|two|three|four|five|six|seven|eight|nine|ten)$/);
@@ -294,6 +298,62 @@ async function quick(t) {
   }
   // describe what's on screen (photos, charts, pages with no text): the vision model, no planner step
   if (DESCRIBE.test(t)) return describe(), true;
+  // the video or music on the page: done at once, like pressing the button yourself
+  const MEDIA = [[/^(pause|stop)( the| this)?( video| music| song| playing| playback)?$|^stop playing( the video| the music)?$/, 'pause'],
+    [/^(play|resume|unpause|continue)( the| this)?( video| music| song| playing)?$/, 'play'], [/^mute( it| the video| the sound)?$/, 'mute'], [/^unmute( it| the video)?$/, 'unmute'],
+    [/^(turn (the )?volume up|turn it up|volume up|louder|increase (the )?volume|make it louder)$/, 'volume', 'up'],
+    [/^(turn (the )?volume down|turn it down|volume down|quieter|softer|lower (the )?volume|decrease (the )?volume|make it quieter)$/, 'volume', 'down'],
+    [/^((put|make|go|play)( it| the video| this)?( in| into)? full ?screen|full ?screen)$/, 'fullscreen'], [/^(exit|leave|close|get out of)( the)? full ?screen$/, 'exit_fullscreen']];
+  for (const [re, op, value] of MEDIA) if (re.test(t)) {
+    const r = (op === 'fullscreen' || op === 'exit_fullscreen') && chrome.nova
+      ? await chrome.nova.fullscreen(tab.id, op === 'fullscreen')
+      : await send(tab.id, { type: 'act', action: { type: 'media', op, value } }).catch(() => ({ ok: false }));
+    if (r?.ok) return show('done', r.did), true; // no voice: the video speaks for itself
+    break; // no player here: let the planner work it out
+  }
+  if (/^skip( the| this)?( ad| ads| advert)?$/.test(t)) {
+    const snap = await send(tab.id, { type: 'snapshot', marks: false });
+    const el = matchLabel('skip', snap.elements);
+    if (el) { await send(tab.id, { type: 'act', action: { type: 'click', i: el.i } }); return show('done', 'Skipped.'), true; }
+  }
+  // tabs, the dashboard and memory: done at once, no model call
+  const NUM = { one: 1, two: 2, three: 3, four: 4, five: 5, six: 6, seven: 7, eight: 8, nine: 9, ten: 10, first: 1, second: 2, third: 3, last: -1 };
+  const tabsNow = () => chrome.tabs.query({ currentWindow: true });
+  if (/^(open |make |create |start )?(a |an )?(new|empty|blank)( empty| blank| new)? tab( please)?$/.test(t)) return chrome.tabs.create({}), reply('New tab.');
+  if (/^close (this|the|current|that)? ?tab( please)?$/.test(t)) return chrome.tabs.remove(tab.id), reply('Closed it.');
+  if (/^close (all )?(the )?other tabs/.test(t)) { const o = (await tabsNow()).filter(x => x.id !== tab.id).map(x => x.id); await chrome.tabs.remove(o); return reply(`Closed ${o.length} tabs.`); }
+  if (/^close (all|every|all of)( the| those| these| my)? tabs/.test(t)) { const all = (await tabsNow()).map(x => x.id); await chrome.tabs.create({}); await chrome.tabs.remove(all); return reply(`Closed all ${all.length} tabs.`); }
+  if (/^(go to |switch to )?(the )?(next|previous) tab$/.test(t)) {
+    const all = await tabsNow(); const k = all.findIndex(x => x.id === tab.id);
+    const to = all[(k + (/next/.test(t) ? 1 : -1) + all.length) % all.length];
+    await chrome.tabs.update(to.id, { active: true }); return reply(to.title || 'Done.');
+  }
+  const tn = t.match(/^(?:go to|switch to|open) (?:the )?(?:tab (\d+|\w+)|(\w+) tab)$/);
+  if (tn && (+(tn[1] || tn[2]) || NUM[tn[1] || tn[2]])) {
+    const all = await tabsNow(); const n = +(tn[1] || tn[2]) || NUM[tn[1] || tn[2]];
+    const to = n === -1 ? all.at(-1) : all[n - 1];
+    if (!to) return reply(`There are only ${all.length} tabs.`);
+    await chrome.tabs.update(to.id, { active: true }); return reply(to.title || 'Done.');
+  }
+  const tt = t.match(/^(?:go to|switch to|go back to) (?:the |my )?(.+?) tab$/);
+  if (tt) {
+    const to = (await tabsNow()).find(x => (x.title + ' ' + x.url).toLowerCase().includes(tt[1]));
+    if (to) { await chrome.tabs.update(to.id, { active: true }); return reply(to.title); }
+  }
+  if (/^(open|show)( me)? (your|the|my)? ?(dashboard|settings|preferences|memory|account|accounts|usage|costs?)( page)?$/.test(t)) {
+    await (chrome.nova ? chrome.nova.openDashboard() : chrome.tabs.create({ url: chrome.runtime.getURL('options.html') }));
+    return reply('Here is my dashboard.');
+  }
+  const rem = t.match(/^(?:please )?remember (?:that )?(.+)$/);
+  if (rem) return reply(`Okay, I'll remember: ${(await remember(rem[1])).replace(/^remembered: /, '')}.`);
+  const fg = t.match(/^(?:please )?forget (?:that |about )?(.+)$/);
+  if (fg) {
+    const { prefs = [] } = await chrome.storage.local.get('prefs');
+    const words = fg[1].split(/\s+/).filter(w => w.length > 3);
+    const keep = prefs.filter(p => !words.some(w => p.toLowerCase().includes(w)));
+    await chrome.storage.local.set({ prefs: keep });
+    return reply(prefs.length > keep.length ? 'Okay, forgotten.' : "I didn't have that saved.");
+  }
   // "bigger text", "dark mode", "keep only the article", "always show this site like this": Nova restyles the page
   const vc = viewCommand(t);
   if (vc) {

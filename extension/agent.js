@@ -32,7 +32,11 @@ Reply with ONLY one JSON object:
    {"type":"scroll","dir":"down"|"up"|"top"|"bottom"}
    {"type":"navigate","url":"https://..."}                  // go straight to a site you know
    {"type":"back"}
-   {"type":"tab","op":"new"|"switch"|"close","url":"https://...","n":N}   // tabs: open a site in a new tab, switch to tab number N (counting from 1, left to right), close the current tab
+   {"type":"tab","op":"new"|"switch"|"close"|"close_others"|"close_all","url":"https://...","n":N}   // tabs: new (url optional: an empty tab), switch to tab N (from 1, left to right), close this one, close every other tab, close all
+   {"type":"key","keys":"ArrowUp","times":N}              // press real keys on the page, like a person at the keyboard: Enter, Escape, Tab, Space, ArrowUp/Down/Left/Right, PageDown, letters, or combos like "Control+a". Use a site's own shortcuts (YouTube: k play/pause, f full screen, m mute, ArrowUp/Down volume, j/l back/forward 10 s)
+   {"type":"media","op":"play"|"pause"|"mute"|"unmute"|"volume"|"seek"|"fullscreen"|"exit_fullscreen","value":N}   // control the page's main video or audio directly: volume 0-100 or "up"/"down", seek to N seconds or "+10"/"-10"
+   {"type":"wait","seconds":N}                            // wait up to 15 s for something to appear or finish (a Skip button, a page loading), then look again
+   {"type":"remember","fact":"..."}                       // save a lasting preference or fact about the user (e.g. "always skip YouTube ads"), used in every future task
    {"type":"read"}                                         // get the full page text when the snapshot text is not enough
    {"type":"look"}                                         // get a description of a screenshot, for unlabeled or visual pages
    {"type":"readaloud"}                                    // read the page's main text aloud to the user, from where they are. Use when they want an article, story or book read to them (navigate to it first)
@@ -51,7 +55,10 @@ Rules:
 - Never type passwords, card numbers, CVV or OTPs, even if the user tells you them, and never ask permission to. For a sign-in: use the site's own email/username form (not "Continue with Google/Apple/Facebook"), fill the email or username, press Continue/Next if the password box is on the next page, and once the password box is on screen finish with "done" telling the user the password box is ready and they should type it themselves, because you never handle passwords.
 - Elements marked offscreen are fine to click. If what you need is not in the list, scroll or read.
 - If an action failed, try a different approach, do not repeat the same failing action.
-- An advert playing before the right video means the goal is reached: press Skip once if it is offered, otherwise finish with "done" (say the video starts after the ad). Never wait around reading the page for an ad to end.
+- Adverts before a video: follow user_preferences. If they say to skip ads, wait for the Skip button (wait 5 s, then click Skip; repeat until the real video plays). If there is no preference yet, ask once: "Should I always skip ads for you?", then remember the answer with "remember" and act on it.
+- You can do anything a person at the keyboard can: real key presses, the site's own shortcuts, video controls (media), waiting. Never tell the user you can't do something a sighted person could do with a mouse or keyboard; find the way.
+- user_preferences are standing instructions from this user. Follow them without asking again.
+- If the user gives you a new name ("can I call you Sarah?"), use set with key "name". If they state a lasting preference ("always…", "never…", "I like…"), use remember.
 - Play/Pause buttons toggle: click a play button once, then check page.media. If it still says nothing is playing after two different tries, finish with "done" saying playback did not start (the browser may block protected music) instead of clicking more.
 - Cookie or sign-up banners covering the page: close or decline them first (decline non-essential cookies).
 - Only use "done" when the CURRENT page proves the goal is achieved (the video page is open and media says playing, the item shows in the cart, the answer is in the page text). Never claim something happened that the page does not show; if unsure, check first.
@@ -59,7 +66,7 @@ Rules:
 - Write "say", "question" and "answer" in the user's language: {LANG}. If the goal itself is written in another language (Hindi, Hinglish like "kya", Tamil…), reply in that language instead.`;
 
 // notes and mid-task words ride along on the history array so decide() stays a pure function of its inputs
-const io_extra = h => ({ said_meanwhile: h.said || [], notes: h.notes || [] });
+const io_extra = h => ({ said_meanwhile: h.said || [], notes: h.notes || [], user_preferences: h.prefs || [] });
 
 export async function decide({ goal, history, snap, settings }) {
   const user = {
@@ -109,10 +116,33 @@ async function chat(base = 'https://api.groq.com/openai/v1', key, model = 'llama
     });
     if (!res.ok) throw new Error(`AI ${res.status}: ${(await res.text()).slice(0, 160)}`);
     const data = await res.json();
+    recordUsage(model, data.usage);
     return { text: data.choices[0].message.content, via: res.headers.get('speko-provider') ? `speko→${res.headers.get('speko-provider')}/${res.headers.get('speko-model')}` : model };
   } finally {
     clearTimeout(timer);
   }
+}
+
+// tokens per model, for the dashboard's cost view (chained so concurrent calls don't overwrite each other)
+let usageChain = Promise.resolve();
+export function recordUsage(model, u) {
+  if (!u) return;
+  usageChain = usageChain.then(async () => {
+    const { usage = { since: Date.now(), models: {} } } = await chrome.storage.local.get('usage');
+    const m = (usage.models[model] ||= { calls: 0, input: 0, output: 0 });
+    m.calls++; m.input += u.prompt_tokens || 0; m.output += u.completion_tokens || 0;
+    await chrome.storage.local.set({ usage });
+  }).catch(() => {});
+}
+
+// lasting memory: short facts and standing preferences about this user
+export async function remember(fact) {
+  fact = String(fact || '').trim();
+  if (!fact) return 'nothing to remember';
+  const { prefs = [] } = await chrome.storage.local.get('prefs');
+  if (!prefs.some(p => p.toLowerCase() === fact.toLowerCase())) prefs.push(fact);
+  await chrome.storage.local.set({ prefs: prefs.slice(-40) });
+  return `remembered: ${fact}`;
 }
 
 // One short line per element instead of JSON objects: ~3x fewer tokens, keeps free-tier rate limits happy.
@@ -198,7 +228,9 @@ export function isEcho(t, said, busy, sinceMs, strict) {
   const saidWords = new Set(content(said));
   const words = content(t);
   const overlap = words.length ? words.filter(w => saidWords.has(w)).length / words.length : 0;
-  return words.length >= 2 && overlap > (busy ? 0.5 : 0.6);
+  // later than that it's the user, even if they reuse her words ("yes, always skip them" after "should I always skip ads?")
+  if (!strict && !busy && sinceMs > 1500) return false;
+  return words.length >= 2 && overlap > (busy ? 0.5 : 0.75);
 }
 
 // the language a request was spoken in, when it isn't the settings language
@@ -361,6 +393,7 @@ export async function send(tabId, msg) {
 export async function run(goal, settings, io) {
   const history = [];
   history.notes = [];
+  history.prefs = (await chrome.storage.local.get('prefs')).prefs || []; // what she remembers about this user
   history.said = io.inbox || []; // the brain pushes anything the user says mid-task here
   const spoken = new Set(); // never say the same line twice in one task
   const seen = {}; // action+page -> times, to catch loops
@@ -417,10 +450,12 @@ export async function run(goal, settings, io) {
     if (d.note) history.notes = [...history.notes, d.note].slice(-12);
     const sayKey = (d.say || '').toLowerCase().replace(/[^\p{L}\p{N} ]/gu, '').trim();
     // confirm=off is the user's own spoken choice ("just do what I say"); secrets above are never negotiable
-    const gated = settings.confirm !== 'off' && needsConfirm(a, el);
+    // Enter on a checkout or payment page can place an order as surely as a click on "Pay": same spoken yes
+    const enterOnPay = a.type === 'key' && /enter/i.test(a.keys || '') && /checkout|payment|\/pay|buy|order|cart/i.test(snap.url || '');
+    const gated = settings.confirm !== 'off' && (needsConfirm(a, el) || enterOnPay);
     // a gated step speaks its line once, inside the question
     // narration only on steps that move things forward; reading, scrolling and looking happen quietly
-    const progress = ['navigate', 'click', 'type', 'fill', 'select', 'back', 'readaloud', 'view'].includes(a.type);
+    const progress = ['navigate', 'click', 'type', 'fill', 'select', 'back', 'readaloud', 'view', 'tab', 'key', 'media', 'remember'].includes(a.type);
     if (sayKey && !spoken.has(sayKey) && settings.narrate !== 'off' && !gated && progress) io.say(d.say);
     if (sayKey) spoken.add(sayKey);
 
@@ -470,9 +505,27 @@ export async function run(goal, settings, io) {
         result = { ok: true, did: 'went back' };
       } else if (a.type === 'tab') {
         const all = await chrome.tabs.query({ currentWindow: true });
-        if (a.op === 'new') await chrome.tabs.create({ url: a.url || 'about:blank' }), (result = { ok: true, did: `opened ${a.url || 'a new tab'} in a new tab` });
+        if (a.op === 'new') await chrome.tabs.create(a.url ? { url: a.url } : {}), (result = { ok: true, did: `opened ${a.url || 'an empty tab'} in a new tab` });
         else if (a.op === 'close') await chrome.tabs.remove(tab.id), (result = { ok: true, did: 'closed the tab' });
+        else if (a.op === 'close_others' || a.op === 'close_all') {
+          const gone = all.filter(t => a.op === 'close_all' || t.id !== tab.id).map(t => t.id);
+          if (a.op === 'close_all') await chrome.tabs.create({}); // a window with no tabs would close the browser
+          await chrome.tabs.remove(gone);
+          result = { ok: true, did: `closed ${gone.length} tabs` };
+        }
         else { const t = all[(a.n || 1) - 1]; result = t ? (await chrome.tabs.update(t.id, { active: true }), { ok: true, did: `switched to tab ${a.n}: ${t.title}` }) : { ok: false, error: `there are only ${all.length} tabs` }; }
+      } else if (a.type === 'key') {
+        result = chrome.nova ? await chrome.nova.keys(tab.id, a.keys, a.times) : await send(tab.id, { type: 'act', action: a });
+      } else if (a.type === 'media') {
+        result = a.op === 'fullscreen' && chrome.nova ? await chrome.nova.fullscreen(tab.id, true)
+          : a.op === 'exit_fullscreen' && chrome.nova ? await chrome.nova.fullscreen(tab.id, false)
+          : await send(tab.id, { type: 'act', action: a });
+      } else if (a.type === 'wait') {
+        await sleep(Math.min(15, Math.max(1, +a.seconds || 3)) * 1000);
+        result = { ok: true, did: `waited ${a.seconds || 3} s` };
+      } else if (a.type === 'remember') {
+        result = { ok: true, did: await remember(a.fact) };
+        history.prefs = (await chrome.storage.local.get('prefs')).prefs || [];
       } else if (a.type === 'view') {
         const r = await remodel(tab.id, settings, a);
         result = { ok: r.ok, did: r.say, error: r.say };

@@ -242,6 +242,29 @@
       }
       case 'read':
         return { ok: true, did: 'read the page', text: pageText(9000) };
+      case 'media': {
+        // the page's main player: the biggest video, else any audio
+        const m = [...document.querySelectorAll('video')].sort((x, y) => y.clientWidth * y.clientHeight - x.clientWidth * x.clientHeight)[0] || document.querySelector('audio');
+        if (!m) return { ok: false, error: 'no video or audio on this page' };
+        const v = a.value;
+        if (a.op === 'play') await m.play().catch(() => {});
+        else if (a.op === 'pause') m.pause();
+        else if (a.op === 'mute') m.muted = true;
+        else if (a.op === 'unmute') m.muted = false;
+        else if (a.op === 'volume') { m.muted = false; m.volume = Math.min(1, Math.max(0, v === 'up' ? m.volume + 0.2 : v === 'down' ? m.volume - 0.2 : (+v || 50) / 100)); }
+        else if (a.op === 'seek') m.currentTime = /^[+-]/.test(String(v)) ? m.currentTime + +v : +v || 0;
+        else if (a.op === 'fullscreen') await (m.closest('[class*=player]') || m).requestFullscreen().catch(() => {});
+        else if (a.op === 'exit_fullscreen') await document.exitFullscreen?.().catch(() => {});
+        return { ok: true, did: `${a.op}${v != null ? ' ' + v : ''}: ${m.paused ? 'paused' : 'playing'}, volume ${Math.round(m.volume * 100)}%${m.muted ? ' (muted)' : ''}` };
+      }
+      case 'key': {
+        const target = document.activeElement || document.body;
+        const [mods, key] = (() => { const parts = String(a.keys).split('+'); return [parts.slice(0, -1).map(x => x.toLowerCase()), parts.at(-1)]; })();
+        for (let n = 0; n < Math.min(20, a.times || 1); n++)
+          for (const type of ['keydown', 'keyup'])
+            target.dispatchEvent(new KeyboardEvent(type, { key, code: key.length === 1 ? 'Key' + key.toUpperCase() : key, bubbles: true, ctrlKey: mods.includes('control') || mods.includes('ctrl'), shiftKey: mods.includes('shift'), altKey: mods.includes('alt') }));
+        return { ok: true, did: `pressed ${a.keys}${a.times > 1 ? ' x' + a.times : ''}` };
+      }
       default:
         return { ok: false, error: `unknown action ${a.type}` };
     }

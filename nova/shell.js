@@ -107,6 +107,7 @@ $('scrim').onclick = () => closeSheets();
 $('look').onclick = () => ($('sheet-look').hidden ? openSheet('look') : closeSheets());
 $('gear').onclick = () => ($('sheet-settings').hidden ? openSheet('settings') : closeSheets());
 nova.on('open-sheet', openSheet);
+$('open-dash').onclick = () => { closeSheets(); nova.send('dashboard'); };
 
 // how this page looks
 let view = { presets: [], hide: [] }, host = '';

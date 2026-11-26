@@ -2,7 +2,7 @@
 // Nova's brain is the same code as the extension (extension/background.js + agent.js); this file gives it a
 // `chrome` it can talk to (tabs, storage, messaging, screenshots), her ears (Speko streaming speech-to-text)
 // and her voice (ElevenLabs), and draws the window: Nova's voice line on top, the page below.
-import { app, BaseWindow, WebContentsView, ipcMain, session } from 'electron';
+import { app, BaseWindow, WebContentsView, ipcMain, session, shell as desktop } from 'electron';
 import path from 'node:path';
 import fs from 'node:fs';
 import { fileURLToPath, pathToFileURL } from 'node:url';
@@ -11,6 +11,7 @@ import WebSocket from 'ws';
 const HERE = path.dirname(fileURLToPath(import.meta.url));
 const EXT = path.join(HERE, '..', 'extension');
 const START = pathToFileURL(path.join(HERE, 'start.html')).href;
+const DASH = pathToFileURL(path.join(HERE, 'dashboard.html')).href;
 const UA = `Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/${process.versions.chrome} Safari/537.36`;
 app.userAgentFallback = UA; // sites (WhatsApp, Google) turn away browsers they don't recognise
 app.setName('AccessNull');
@@ -23,7 +24,7 @@ if (process.env.NOVA_FAKE_MIC) {
   app.commandLine.appendSwitch('use-file-for-fake-audio-capture', process.env.NOVA_FAKE_MIC);
 }
 
-let win, shell, shellH = 150, sheetOpen = false;
+let win, shell, shellH = 150, sheetOpen = false, fullTab = null; // fullTab: a page showing a video full screen
 const log = (...a) => process.env.NOVA_DEBUG && console.log('[nova]', ...a);
 
 // ---------- storage: chrome.storage.local in a JSON file, session in memory ----------
@@ -80,8 +81,12 @@ function info(t) {
     favicon: t.favicon, canBack: wc.navigationHistory.canGoBack(), canForward: wc.navigationHistory.canGoForward() };
 }
 function newTab(url = START) {
+  if (/^nova:\/\/dashboard/i.test(url)) url = DASH;
+  const dash = url === DASH;
   const view = new WebContentsView({
-    webPreferences: { preload: path.join(HERE, 'page-preload.cjs'), partition: 'persist:nova', contextIsolation: true, nodeIntegration: false, sandbox: false },
+    webPreferences: dash
+      ? { preload: path.join(HERE, 'dash-preload.cjs'), contextIsolation: true, sandbox: true }
+      : { preload: path.join(HERE, 'page-preload.cjs'), partition: 'persist:nova', contextIsolation: true, nodeIntegration: false, sandbox: false },
   });
   const t = { id: nextId++, view, seen: Date.now() };
   tabs.push(t);
@@ -89,6 +94,9 @@ function newTab(url = START) {
   wc.setWindowOpenHandler(({ url }) => { wc.loadURL(url); return { action: 'deny' }; }); // no surprise windows: one journey, one tab
   for (const ev of ['did-start-loading', 'did-stop-loading', 'page-title-updated', 'did-navigate', 'did-navigate-in-page']) wc.on(ev, () => pushTabs());
   wc.on('page-favicon-updated', (_e, icons) => { t.favicon = icons[0]; pushTabs(); });
+  // a video asking for full screen gets the whole window, not just the page area
+  wc.on('enter-html-full-screen', () => { fullTab = t.id; win.setFullScreen(true); layout(); });
+  wc.on('leave-html-full-screen', () => { fullTab = null; win.setFullScreen(false); layout(); });
   wc.on('did-start-navigation', (_e, _u, inPage, main) => { if (main && !inPage) t.favicon = null; });
   wc.on('before-input-event', (e, input) => keys(e, input));
   win.contentView.addChildView(view);
@@ -104,6 +112,7 @@ function select(id) {
   pushTabs();
 }
 function closeTab(id) {
+  if (fullTab === id) { fullTab = null; win.setFullScreen(false); }
   const i = tabs.findIndex(t => t.id === id);
   if (i < 0) return;
   const [t] = tabs.splice(i, 1);
@@ -116,7 +125,8 @@ function closeTab(id) {
 function layout() {
   if (!win) return;
   const { width, height } = win.getContentBounds();
-  const top = shellH;
+  const top = fullTab === activeId ? 0 : shellH;
+  shell.setVisible(top !== 0);
   for (const t of tabs) {
     t.view.setVisible(t.id === activeId);
     t.view.setBounds({ x: 0, y: top, width, height: Math.max(0, height - top) });
@@ -172,8 +182,8 @@ globalThis.chrome = {
   storage: { local: area('local'), session: area('session'), onChanged: event(storageListeners) },
   tabs: {
     async query(q = {}) { if (q.active) { const t = active(); return t ? [info(t)] : []; } return tabs.map(info); },
-    async create({ url }) { return info(newTab(url)); },
-    async remove(id) { closeTab(id); },
+    async create({ url } = {}) { return info(newTab(url)); },
+    async remove(ids) { for (const id of [].concat(ids)) closeTab(id); },
     async get(id) { const t = tabs.find(x => x.id === id); if (!t) throw new Error('no tab'); return info(t); },
     async update(id, { url, active: on }) { const t = tabs.find(x => x.id === id); if (on) select(id); if (url) { t.pending = url; t.view.webContents.loadURL(url).catch(() => {}); } return info(t); },
     async goBack(id) { tabs.find(x => x.id === id)?.view.webContents.navigationHistory.goBack(); },
@@ -183,6 +193,41 @@ globalThis.chrome = {
   scripting: { executeScript: async () => [] }, // the preload is in every page already
   offscreen: { hasDocument: async () => true, createDocument: async () => {} },
   action: { onClicked: event(clickListeners) },
+  // what only a browser can do for her: real key presses, true full screen, her own dashboard
+  nova: {
+    async keys(tabId, keys = '', times = 1) {
+      const wc = tabs.find(x => x.id === tabId)?.view.webContents;
+      if (!wc) return { ok: false, error: 'no such tab' };
+      wc.focus();
+      const NAMES = { arrowup: 'Up', arrowdown: 'Down', arrowleft: 'Left', arrowright: 'Right', enter: 'Enter', return: 'Enter', escape: 'Escape', esc: 'Escape', tab: 'Tab', space: 'Space', ' ': 'Space', pagedown: 'PageDown', pageup: 'PageUp', home: 'Home', end: 'End', backspace: 'Backspace', delete: 'Delete' };
+      for (const combo of String(keys).split(/\s+/).filter(Boolean)) {
+        const parts = combo.split('+');
+        const key = NAMES[parts.at(-1).toLowerCase()] || parts.at(-1);
+        const modifiers = parts.slice(0, -1).map(m => m.toLowerCase().replace(/^ctrl$/, 'control').replace(/^cmd$/, 'meta'));
+        for (let n = 0; n < Math.min(20, times || 1); n++) {
+          wc.sendInputEvent({ type: 'keyDown', keyCode: key, modifiers });
+          if (key.length === 1 && !modifiers.length) wc.sendInputEvent({ type: 'char', keyCode: key });
+          wc.sendInputEvent({ type: 'keyUp', keyCode: key, modifiers });
+          await new Promise(r => setTimeout(r, 60));
+        }
+      }
+      return { ok: true, did: `pressed ${keys}${times > 1 ? ' x' + times : ''}` };
+    },
+    async fullscreen(tabId, on) {
+      const wc = tabs.find(x => x.id === tabId)?.view.webContents;
+      const js = on
+        ? `(() => { const v = [...document.querySelectorAll('video')].sort((a, b) => b.clientWidth * b.clientHeight - a.clientWidth * a.clientHeight)[0];
+             const el = v ? (v.closest('.html5-video-player,[class*=player]') || v) : document.documentElement;
+             return el.requestFullscreen().then(() => true, () => false); })()`
+        : 'document.fullscreenElement ? document.exitFullscreen().then(() => true) : true';
+      const ok = await wc.executeJavaScript(js, true).catch(() => false); // true = as if the user clicked
+      return ok ? { ok: true, did: on ? 'full screen' : 'left full screen' } : { ok: false, error: 'the page refused full screen' };
+    },
+    async openDashboard() {
+      const t = tabs.find(x => x.view.webContents.getURL() === DASH);
+      if (t) select(t.id); else newTab(DASH);
+    },
+  },
   commands: { onCommand: event(commandListeners) },
 };
 // keys.local.json and friends are read with fetch(chrome.runtime.getURL(...)) by the brain
@@ -315,7 +360,8 @@ ipcMain.on('shell', async (_e, m) => {
   if (m.type === 'navigate') {
     const q = m.text.trim();
     // an address goes straight there; anything else is a request for Nova
-    if (/^(https?:\/\/|www\.)|^[\w-]+(\.[\w-]+)+(\/\S*)?$/i.test(q)) t.view.webContents.loadURL(/^https?:/.test(q) ? q : 'https://' + q);
+    if (/^nova:\/\/dashboard/i.test(q)) chrome.nova.openDashboard();
+    else if (/^(https?:\/\/|www\.)|^[\w-]+(\.[\w-]+)+(\/\S*)?$/i.test(q)) t.view.webContents.loadURL(/^https?:/.test(q) ? q : 'https://' + q);
     else toBrain({ type: 'heard', text: q, typed: true });
   }
   else if (m.type === 'say') toBrain({ type: 'heard', text: m.text, typed: true });
@@ -324,6 +370,7 @@ ipcMain.on('shell', async (_e, m) => {
   else if (m.type === 'reload') t?.view.webContents.reload();
   else if (m.type === 'home') t?.view.webContents.loadURL(START);
   else if (m.type === 'newTab') newTab();
+  else if (m.type === 'dashboard') chrome.nova.openDashboard();
   else if (m.type === 'select') select(m.id);
   else if (m.type === 'close') closeTab(m.id);
   else if (m.type === 'toggle') commandListeners.forEach(f => f('toggle-listen'));
@@ -348,6 +395,30 @@ async function pushView() {
   shell.webContents.send('view', { host, view: cur, saved: !!views[host] });
 }
 ipcMain.on('want-view', pushView);
+
+// ---------- dashboard ----------
+const keysFile = () => JSON.parse(fs.readFileSync(path.join(EXT, 'keys.local.json'), 'utf8'));
+ipcMain.handle('dash', async (_e, m) => {
+  if (m.op === 'balance') {
+    // Speko's own account numbers: balance and what this key has spent
+    const r = await netFetch('https://api.speko.dev/v1/usage', { headers: { Authorization: `Bearer ${keysFile().spekoKey}` } }).catch(() => null);
+    return r?.ok ? r.json() : null;
+  }
+  if (m.op === 'sites') {
+    // sites that keep you signed in here: cookies in the browser profile, grouped by site
+    const all = await session.fromPartition('persist:nova').cookies.get({});
+    const by = {};
+    for (const c of all) { const d = c.domain.replace(/^\./, '').split('.').slice(-2).join('.'); (by[d] ||= { site: d, cookies: 0, session: false }).cookies++; if (/sess|auth|token|login|sid|user/i.test(c.name)) by[d].session = true; }
+    return Object.values(by).sort((a, b) => b.session - a.session || b.cookies - a.cookies);
+  }
+  if (m.op === 'signout') {
+    const ses = session.fromPartition('persist:nova');
+    for (const c of await ses.cookies.get({})) if (c.domain.replace(/^\./, '').endsWith(m.site)) await ses.cookies.remove(`http${c.secure ? 's' : ''}://${c.domain.replace(/^\./, '')}${c.path}`, c.name);
+    return true;
+  }
+  if (m.op === 'transcripts') return desktop.openPath(path.join(app.getPath('userData'), 'transcripts'));
+  if (m.op === 'models') { const k = keysFile(); return { quick: k.model, careful: k.smartModel, vision: k.visionModel, voice: 'ElevenLabs Sarah', ears: 'Speko streaming (Soniox)' }; }
+});
 function openSheet(which) { shell?.webContents.send('open-sheet', which); }
 
 // ---------- keys: Alt+Shift+A talk, Esc stop, Ctrl+L address, Ctrl+T/W tabs ----------
@@ -365,9 +436,10 @@ function keys(e, input) {
 let getSettings;
 app.whenReady().then(async () => {
   try { Object.assign(areas.local, JSON.parse(fs.readFileSync(STORE(), 'utf8'))); } catch {}
-  areas.local.wake ??= 'on'; // in the browser she waits for her name
+  // everyday use: she acts on everything she hears; `npm run demo` (pitch, people talking) makes her wait for her name
+  if (!areas.local.wakeChosen) areas.local.wake = 'off';
   // `npm run demo`: back to the settings the demo expects, keeping logins (they live in the browser profile, not here)
-  if (process.argv.includes('--demo-reset')) Object.assign(areas.local, { lang: 'en-IN', narrate: 'on', tier: 'cheap', rate: '1', wake: 'on', views: {} }), persist();
+  if (process.argv.includes('--demo-reset')) Object.assign(areas.local, { lang: 'en-IN', narrate: 'on', tier: 'cheap', rate: '1', wake: 'on', wakeChosen: false, views: {} }), persist();
   for (const s of [session.defaultSession, session.fromPartition('persist:nova')]) {
     s.setUserAgent(UA);
     s.setPermissionRequestHandler((_wc, perm, cb) => cb(['media', 'fullscreen', 'clipboard-sanitized-write', 'clipboard-read'].includes(perm)));
@@ -398,6 +470,7 @@ globalThis.__nova = {
     fs.writeFileSync(path.join(dir, 'page.png'), (await active().view.webContents.capturePage()).toPNG());
   },
   heard: text => toBrain({ type: 'heard', text }),
+  shotTab: async (dir, name) => fs.writeFileSync(path.join(dir, name), (await active().view.webContents.capturePage()).toPNG()),
   exec: js => active().view.webContents.executeJavaScript(js),
   userData: () => app.getPath('userData'),
 };

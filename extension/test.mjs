@@ -57,6 +57,8 @@ assert.equal(STOP.test('bastille day facts'), false, 'stop needs a whole word');
 console.log('stop words ok');
 assert.equal(isEcho('what is on the screen right now', 'checking reddit discussions about the results now.', true, 0, false), false, 'a real question while we talk is not echo');
 assert.equal(isEcho('checking reddit discussions about the results', 'checking reddit discussions about the results now.', true, 0, false), true, 'our own line is echo');
+assert.equal(isEcho('yes always skip them', 'should i always skip ads for you from now on?', false, 8000, false), false, 'the user reusing her words later is the user');
+assert.equal(isEcho('exit full screen', 'the video is now in full screen.', false, 5000, false), false);
 console.log('echo words ok');
 
 import { goalLang } from './agent.js';
@@ -91,3 +93,4 @@ assert.equal(addressed('Jar vis play music', 'Jarvis'), 'play music', 'a name he
 assert.equal(addressed('area of a circle', 'Aria'), null, 'a word close to the name, not addressed to her');
 assert.equal(addressed('Nova play music', 'Aria'), null, 'the old name stops working');
 console.log('renamed gate ok');
+
