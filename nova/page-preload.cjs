@@ -33,7 +33,7 @@ require('electron').webFrame.executeJavaScript(`(() => {
   const tell = (title, o) => window.postMessage({ __novaNote: { title: String(title), body: String(o?.body || '') } }, location.origin);
   if (window.Notification) {
     const N = window.Notification;
-    window.Notification = class extends N { constructor(title, o) { super(title, o); tell(title, o); } };
+    window.Notification = class extends N { constructor(title, o) { super(title, o); if (N.permission === 'granted') tell(title, o); } };
   }
   const show = window.ServiceWorkerRegistration?.prototype.showNotification;
   if (show) ServiceWorkerRegistration.prototype.showNotification = function (title, o) { tell(title, o); return show.call(this, title, o); };

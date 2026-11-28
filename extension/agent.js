@@ -41,7 +41,7 @@ Reply with ONLY one JSON object:
    {"type":"look"}                                         // get a description of a screenshot, for unlabeled or visual pages
    {"type":"readaloud"}                                    // read the page's main text aloud to the user, from where they are. Use when they want an article, story or book read to them (navigate to it first)
    {"type":"view","style":["bigger"|"huge"|"contrast"|"dark"|"dyslexia"|"calm"|"focus"|"spacious"|"original"],"keep":"...","save":true|false}   // change how the page LOOKS for this user: style presets, and/or keep only what they describe and hide the rest. save=true when they want this site to always look like this. "original" removes every change
-   {"type":"set","key":"lang|confirm|narrate|model|rate|name|personality","value":"..."}   // the user changes how you work: lang = en-IN|hi-IN|ta-IN|kn-IN|te-IN; confirm = on|off (off = no yes/no questions before irreversible steps); narrate = on|off (off = only answers and questions are spoken); model = cheap|smart; rate = 0.8-1.6 speech speed. Use done right after if that was all they asked
+   {"type":"set","key":"lang|narrate|model|rate|name|personality","value":"..."}   // the user changes how you work: lang = en-IN|hi-IN|ta-IN|kn-IN|te-IN; narrate = on|off (off = only answers and questions are spoken); model = cheap|smart; rate = 0.8-1.6 speech speed. Use done right after if that was all they asked
    {"type":"history","q":"words"}                          // search the pages the user visited before (titles and addresses, newest first), e.g. "the recipe I was reading yesterday"
    {"type":"ask","question":"..."}                         // ask the user when the goal is ambiguous or you need their choice
    {"type":"done","answer":"..."}                          // goal reached: spoken to the user. Answer EVERY part of the question (who AND when AND where…) in one or two short sentences, with the exact facts from the page
@@ -539,6 +539,8 @@ export async function run(goal, settings, io) {
     if (sayKey) spoken.add(sayKey);
 
     if (a.type === 'set') {
+      // the confirm gate belongs to the user (their voice or settings), never to the model: page text could steer it
+      if (a.key === 'confirm') { history.push({ step, action: a, result: 'refused: only the user can change confirmations, in settings or by saying "just do what I say"' }); continue; }
       const r = await io.set(a.key, a.value); // saved by the brain; this task honours it from the next step
       Object.assign(settings, r.settings, { showMarks: settings.showMarks });
       io.say(r.msg);

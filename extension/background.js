@@ -57,13 +57,16 @@ async function show(state, text = '', extra = {}) {
 // in-memory buffer: a get-then-set per entry raced and dropped lines written close together
 let traceBuf = [];
 const transcript = chrome.storage.local.get('transcript').then(r => r.transcript || []);
+// "forget everything" / "don't keep": the cached copy empties too, or the next line would write it all back
+chrome.storage.onChanged?.addListener(c => { if (c.transcript && !c.transcript.newValue?.length) transcript.then(a => { a.length = 0; }); });
 function trace(kind, data) {
   const e = { t: Date.now() / 1000, kind, ...data };
   traceBuf.push(e);
   traceBuf = traceBuf.slice(-400);
   chrome.storage.session.set({ trace: traceBuf });
   // the lasting transcript (settings page -> download): what was heard, said and planned, not pill redraws
-  if (kind !== 'ui') transcript.then(a => { a.push(e); a.splice(0, a.length - 3000); chrome.storage.local.set({ transcript: a }); });
+  // private tabs and speech not meant for Nova never reach the lasting transcript
+  if (kind !== 'ui' && kind !== 'ignored' && !globalThis.__novaNoLog?.()) transcript.then(a => { a.push(e); a.splice(0, a.length - 3000); chrome.storage.local.set({ transcript: a }); });
 }
 
 // ---------- voice out, via the offscreen document (service workers can't play audio) ----------
@@ -85,6 +88,9 @@ async function speak(text, { wait } = {}) {
 async function hush() {
   if (await chrome.offscreen.hasDocument()) chrome.runtime.sendMessage({ target: 'offscreen', type: 'hush' }).catch(() => {});
 }
+
+// the browser asks the user things of its own (site permissions) through the same spoken yes/no
+export const askUser = question => io.confirm(question);
 
 // ---------- io for the agent loop ----------
 const io = {
@@ -242,7 +248,7 @@ async function heard(text, typed = false) {
   const followUp = Date.now() < Math.max(engagedUntil, lastSpokeAt + 10000) && FOLLOW_UP.test(t.replace(FILLERS, '').replace(/[.,!?]/g, '').replace(/\s+/g, ' ').trim());
   const named = typed || rest !== null || followUp;
   if (named) engagedUntil = Date.now() + 12000;
-  trace('heard', { text });
+  if (named || pending || (await getSettings()).wake !== 'on') trace('heard', { text }); // talk not meant for her is never written down
   // "stop the video" means pause it, not "cancel everything"
   if (/^(stop|pause)( playing)?( the| this| my)? ?(video|music|song|movie|show|playback|playing)?$/.test(politeCore(t)) && /video|music|song|movie|show|playback|playing/.test(t) && (named || running || bgBusy() || speaking)) {
     const tab = await activeTab();
@@ -251,7 +257,7 @@ async function heard(text, typed = false) {
   }
   // stop works with or without her name, mid-sentence politeness and all: it's the one word that must always work
   if (isStop(t) && !/^(stop|cancel|end) (checking|repeating)/.test(politeCore(t)) && (reading?.token || speaking || !(await voiceSettingMatch(t)))) return stopAll(t); // while she's talking, "stop reading" means stop now, not a setting
-  if (!pending && !named && (await getSettings()).wake === 'on') return trace('ignored', { text });
+  if (!pending && !named && (await getSettings()).wake === 'on') return trace('ignored', {}); // bystanders' words are not kept, not even in memory
   if (!pending && (await voiceSetting(t))) return addTask(text, 'done', ui.text); // "stop narrating" is a setting, not a stop
   if (isEcho(t, lastSaid, speaking > 0, Date.now() - lastSpokeAt, pending?.kind === 'confirm')) return trace('echo', { text });
 

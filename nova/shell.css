@@ -49,6 +49,8 @@ button, input, select { font: inherit; color: inherit; }
 .look.on { background: var(--ink); color: var(--paper); }
 .addr { flex: 1; position: relative; margin: 0 8px; }
 .addr .lock { position: absolute; left: 13px; top: 10px; width: 16px; height: 16px; fill: none; stroke: var(--muted); stroke-width: 1.6; }
+.addr.insecure .lock { stroke: #C62828; }
+.addr.insecure .lock path { transform: translate(3.2px, -1.6px) rotate(18deg); transform-origin: 12.7px 9px; }
 .addr input { width: 100%; height: 36px; border: 1px solid transparent; border-radius: 18px; padding: 0 16px 0 36px; background: var(--wash); font-size: 15px; }
 .addr input:focus { background: #fff; border-color: var(--focus); outline: none; box-shadow: 0 0 0 3px rgba(10, 132, 255, .25); }
 

@@ -66,6 +66,10 @@ nova.on('focus-address', () => $('address').focus());
 nova.on('tabs', ({ tabs, activeId }) => {
   const cur = tabs.find(t => t.id === activeId);
   pageUrl = cur?.url || '';
+  // the lock is the truth: closed only for https (bad certificates never load), open and red for plain http
+  const insecure = /^http:/.test(pageUrl);
+  $('addr').classList.toggle('insecure', insecure);
+  $('addr').title = insecure ? 'Not secure: this site does not encrypt what you send' : /^https:/.test(pageUrl) ? 'Connection is secure' : '';
   if (document.activeElement !== $('address')) $('address').placeholder = /^https?:/.test(pageUrl) ? pageUrl.replace(/^https:\/\/(www\.)?/, '').replace(/\/$/, '') : 'Ask Nova, or type an address';
   $('back').disabled = !cur?.canBack;
   $('fwd').disabled = !cur?.canForward;

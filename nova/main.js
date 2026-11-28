@@ -2,7 +2,7 @@
 // Nova's brain is the same code as the extension (extension/background.js + agent.js); this file gives it a
 // `chrome` it can talk to (tabs, storage, messaging, screenshots), her ears (Speko streaming speech-to-text)
 // and her voice (ElevenLabs), and draws the window: Nova's voice line on top, the page below.
-import { app, BaseWindow, WebContentsView, ipcMain, session, shell as desktop, Notification } from 'electron';
+import { app, BaseWindow, WebContentsView, ipcMain, session, shell as desktop, Notification, safeStorage } from 'electron';
 import path from 'node:path';
 import fs from 'node:fs';
 import { fileURLToPath, pathToFileURL } from 'node:url';
@@ -29,7 +29,13 @@ const SIDE_W = 340; // the floating task pills, top right over the page // fullT
 const log = (...a) => process.env.NOVA_DEBUG && console.log('[nova]', ...a);
 
 // ---------- storage: chrome.storage.local in a JSON file, session in memory ----------
-const STORE = () => path.join(app.getPath('userData'), 'nova-storage.json');
+// encrypted at rest with the Windows login (DPAPI via safeStorage): memory, history and settings are unreadable to other accounts
+const STORE = () => path.join(app.getPath('userData'), 'nova-storage.bin');
+const OLD_STORE = () => path.join(app.getPath('userData'), 'nova-storage.json');
+function loadStore() {
+  try { return JSON.parse(safeStorage.decryptString(fs.readFileSync(STORE()))); } catch {}
+  try { const d = JSON.parse(fs.readFileSync(OLD_STORE(), 'utf8')); fs.rmSync(OLD_STORE()); return d; } catch { return {}; } // one-time move from the plaintext file
+}
 const areas = { local: {}, session: {} };
 const storageListeners = [];
 function area(name) {
@@ -56,11 +62,12 @@ function area(name) {
   };
 }
 let persistTimer;
-function persist() { clearTimeout(persistTimer); persistTimer = setTimeout(() => fs.writeFileSync(STORE(), JSON.stringify(areas.local)), 300); }
+function persist() { clearTimeout(persistTimer); persistTimer = setTimeout(() => fs.writeFileSync(STORE(), safeStorage.encryptString(JSON.stringify(areas.local))), 300); }
 
-// the transcript also lands on disk as plain text, one file per day, for debugging
+// the transcript lands on disk as plain text only for test runs or when the user turns on "keep debug logs"
 let txWritten = 0;
 function transcriptToDisk(change) {
+  if (!(process.env.NOVA_DEBUG || process.env.NOVA_QUIET || areas.local.debugLogs === 'on')) return;
   const all = change?.newValue || [];
   const fresh = all.filter(e => e.t > txWritten);
   if (!fresh.length) return;
@@ -548,6 +555,11 @@ ipcMain.handle('dash', async (_e, m) => {
     for (const c of await ses.cookies.get({})) if (c.domain.replace(/^\./, '').endsWith(m.site)) await ses.cookies.remove(`http${c.secure ? 's' : ''}://${c.domain.replace(/^\./, '')}${c.path}`, c.name);
     return true;
   }
+  if (m.op === 'forget') {
+    await area('local').set({ prefs: [], views: {}, history: [], transcript: [], sitePerms: {}, usage: {} });
+    fs.rmSync(path.join(app.getPath('userData'), 'transcripts'), { recursive: true, force: true });
+    return true;
+  }
   if (m.op === 'transcripts') return desktop.openPath(path.join(app.getPath('userData'), 'transcripts'));
   if (m.op === 'models') { const k = keysFile(); return { quick: k.model, careful: k.smartModel, vision: k.visionModel, voice: 'ElevenLabs Sarah', ears: 'Speko streaming (Soniox)' }; }
 });
@@ -586,9 +598,30 @@ function watchDownloads(ses) {
   });
 }
 
-let getSettings;
+let getSettings, askUser;
+// site permissions: camera, mic, location and notifications are asked once per site, by voice or the Yes/No buttons,
+// and remembered (settings → Site permissions to change). Full screen and copy are harmless; everything else is refused.
+const ASKED = { media: 'use your microphone or camera', geolocation: 'know your location', notifications: 'show you notifications' };
+const permKey = (perm, d) => perm === 'media' ? `media:${[...(d?.mediaTypes || ['audio'])].sort().join('+')}` : perm;
+function permissions(s, priv) {
+  s.setPermissionCheckHandler((_wc, perm, origin) => ['fullscreen', 'clipboard-sanitized-write'].includes(perm) || (!priv && areas.local.sitePerms?.[origin]?.[perm] === true));
+  s.setPermissionRequestHandler(async (_wc, perm, cb, d) => {
+    if (['fullscreen', 'clipboard-sanitized-write'].includes(perm)) return cb(true);
+    if (!ASKED[perm] || !askUser) return cb(false);
+    const origin = new URL(d?.requestingUrl || 'about:blank').origin, key = permKey(perm, d);
+    const saved = areas.local.sitePerms?.[origin]?.[key];
+    if (saved != null) return cb(saved);
+    const ok = await askUser(`${new URL(origin).hostname.replace(/^www\./, '')} wants to ${ASKED[perm]}. Allow it?`);
+    if (!priv) { const all = areas.local.sitePerms || {}; all[origin] = { ...all[origin], [key]: ok, ...(perm !== 'media' && { [perm]: ok }) }; areas.local.sitePerms = all; persist(); }
+    cb(ok);
+  });
+}
 app.whenReady().then(async () => {
-  try { Object.assign(areas.local, JSON.parse(fs.readFileSync(STORE(), 'utf8'))); } catch {}
+  Object.assign(areas.local, loadStore());
+  // retention: the in-app transcript keeps 1 day unless the user chose otherwise (0 = keep nothing)
+  const keepDays = +(areas.local.keepDays ?? 1);
+  if (areas.local.transcript) areas.local.transcript = areas.local.transcript.filter(e => e.t > Date.now() / 1000 - keepDays * 86400);
+  globalThis.__novaNoLog = () => !!active()?.private || +(areas.local.keepDays ?? 1) === 0; // the brain asks before writing anything lasting
   txWritten = areas.local.transcript?.at(-1)?.t || 0; // already on disk from last time
   // she waits for her name unless the user said "stay on": people talk near her, and everything she hears could become a task
   if (!areas.local.wakeChosen) areas.local.wake = 'on';
@@ -598,11 +631,11 @@ app.whenReady().then(async () => {
   spend(); // the session's starting balance
   for (const s of [session.defaultSession, session.fromPartition('persist:nova')]) {
     s.setUserAgent(UA);
-    s.setPermissionRequestHandler((_wc, perm, cb) => cb(['media', 'fullscreen', 'clipboard-sanitized-write', 'clipboard-read', 'notifications'].includes(perm)));
+    permissions(s, false);
   }
   const priv = session.fromPartition('nova-private');
   priv.setUserAgent(UA);
-  priv.setPermissionRequestHandler((_wc, perm, cb) => cb(['media', 'fullscreen', 'clipboard-sanitized-write'].includes(perm)));
+  permissions(priv, true); // private tabs ask every time and remember nothing
   watchDownloads(priv);
   win = new BaseWindow({ width: 1440, height: 900, minWidth: 720, minHeight: 480, title: 'AccessNull', icon: path.join(HERE, 'icon.ico'),
     titleBarStyle: 'hidden', titleBarOverlay: { color: '#F1F0F6', symbolColor: '#1C1B22', height: 40 }, backgroundColor: '#FBFBFD' });
@@ -621,7 +654,7 @@ app.whenReady().then(async () => {
   win.on('closed', () => app.quit());
 
   // Nova's brain: the extension's own service worker code, unchanged
-  ({ getSettings } = await import(pathToFileURL(path.join(EXT, 'background.js')).href));
+  ({ getSettings, askUser } = await import(pathToFileURL(path.join(EXT, 'background.js')).href));
   const asked = process.argv.find(a => /^https?:\/\//.test(a));
   const restore = !asked && !process.env.NOVA_QUIET && !process.argv.includes('--demo-reset') ? (areas.local.openTabs || []).slice(0, 12) : [];
   if (restore.length) { restore.forEach((u, k) => newTab(u, { activate: k === 0 })); select(tabs[0].id); }

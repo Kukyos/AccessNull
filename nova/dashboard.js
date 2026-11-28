@@ -15,7 +15,7 @@ const pretty = m => m.split('/').pop().replace(/-(\d+)-(\d+)$/, ' $1.$2').split(
 const empty = t => Object.assign(document.createElement('li'), { className: 'empty', textContent: t });
 
 async function settings() {
-  const s = await nova.get('local', ['personality', 'name', 'lang', 'narrate', 'tier', 'rate', 'wake', 'prefs', 'views', 'usage']);
+  const s = await nova.get('local', ['personality', 'name', 'lang', 'narrate', 'tier', 'rate', 'wake', 'prefs', 'views', 'usage', 'sitePerms', 'keepDays', 'debugLogs']);
   const { confirm } = await nova.get('session', ['confirm']);
   const name = s.name || 'Nova';
   document.title = name;
@@ -39,6 +39,14 @@ async function settings() {
   const hosts = Object.keys(views);
   $('views').replaceChildren(...(hosts.length ? hosts.map(h => li(h.replace(/^www\./, ''), [views[h].keep && `keeps only ${views[h].keep}`, ...(views[h].presets || [])].filter(Boolean).join(' · ') || 'saved look',
     'Show original', () => { const v = { ...views }; delete v[h]; nova.set('local', { views: v }); })) : [empty('None yet.')]));
+  // site permissions
+  const perms = Object.entries(s.sitePerms || {}).flatMap(([o, p]) => Object.entries(p).filter(([k]) => k.includes(':') || k !== 'media').map(([k, v]) => [o, k, v]));
+  const what = k => ({ 'media:audio': 'microphone', 'media:video': 'camera', 'media:audio+video': 'microphone and camera', geolocation: 'location', notifications: 'notifications' })[k] || k;
+  $('perms').replaceChildren(...(perms.length ? perms.map(([o, k, v]) => li(new URL(o).hostname.replace(/^www\./, ''), `${what(k)}: ${v ? 'allowed' : 'blocked'}`, 'Reset', () => {
+    const all = structuredClone(s.sitePerms); delete all[o][k]; if (k.startsWith('media')) delete all[o].media; if (!Object.keys(all[o]).length) delete all[o]; nova.set('local', { sitePerms: all });
+  })) : [empty('No site has asked yet.')]));
+  $('keep').value = String(s.keepDays ?? 1);
+  $('debug').checked = s.debugLogs === 'on';
   // use by model
   const models = Object.entries(s.usage?.models || {});
   let calls = 0, tokens = 0;
@@ -86,6 +94,9 @@ $('add-pref').onsubmit = async e => {
   $('pref').value = '';
 };
 $('tx').onclick = () => nova.dash('transcripts');
+$('keep').onchange = e => nova.set('local', { keepDays: +e.target.value, ...(+e.target.value === 0 && { transcript: [] }) });
+$('debug').onchange = e => nova.set('local', { debugLogs: e.target.checked ? 'on' : 'off' });
+$('forget').onclick = async () => { if (confirm('Forget everything Nova keeps on this computer?')) await nova.dash('forget'); };
 nova.onChange(() => settings());
 settings();
 live();

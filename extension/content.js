@@ -41,7 +41,8 @@
     if (role) d.role = role;
     if (tag === 'input') d.type = el.type;
     if (tag === 'a') d.href = (el.getAttribute('href') || '').slice(0, 80);
-    if ('value' in el && tag !== 'button' && el.type !== 'submit' && el.value) d.value = String(el.value).slice(0, 60);
+    // secrets never leave the page: the planner only learns that the field is filled
+    if ('value' in el && tag !== 'button' && el.type !== 'submit' && el.value) d.value = isSecret(el) ? '(filled, hidden)' : String(el.value).slice(0, 60);
     if (tag === 'select') d.options = [...el.options].slice(0, 15).map(o => clean(o.text));
     if (el.checked) d.checked = true;
     if (el.disabled) d.disabled = true;
@@ -174,8 +175,8 @@
   }
 
   function isSecret(el) {
-    const ac = (el.autocomplete || '') + ' ' + (el.name || '') + ' ' + (el.id || '');
-    return el.type === 'password' || /cc-|card|cvv|cvc|otp|one-time/i.test(ac);
+    const ac = [el.autocomplete, el.name, el.id, el.placeholder, el.getAttribute?.('aria-label'), el.dataset?.novaWallet].join(' ');
+    return el.type === 'password' || /cc-|card|cvv|cvc|otp|one-time|passcode|m?pin|upi.?pin|wallet/i.test(ac);
   }
 
   async function act(a) {
