@@ -34,7 +34,7 @@ export async function getSettings() {
 // ---------- tasks: every instruction, what she's doing on it, how it ended (the browser shows these on the right) ----------
 let tasks = [], current = null, queue = [], tseq = 0;
 // plain copies: a repeating task carries its timer, which can't cross to the pills
-const shown = () => tasks.slice(-20).map(({ repeat, extra, ...t }) => ({ ...t, repeat: !!repeat }));
+const shown = () => tasks.slice(-20).map(({ repeat, extra, timer, ...t }) => ({ ...t, repeat: !!repeat }));
 function publish() { chrome.runtime.sendMessage({ type: 'tasks', tasks: shown() }).catch(() => {}); }
 function addTask(goal, state = 'working', step = '') {
   const t = { id: ++tseq, goal, state, step, t: Date.now() };
@@ -293,7 +293,7 @@ async function heard(text, typed = false) {
     if (r?.ok) return trace('heard', { text }), show('done', r.did);
   }
   // stop works with or without her name, mid-sentence politeness and all: it's the one word that must always work
-  if (isStop(t) && !/^(stop|cancel|end) (checking|repeating)/.test(politeCore(t)) && (reading?.token || speaking || !(await voiceSettingMatch(t)))) return stopAll(t); // while she's talking, "stop reading" means stop now, not a setting
+  if (isStop(t) && !/^(stop|cancel|end) (checking|repeating)/.test(politeCore(t)) && !TIMER_OFF.test(politeCore(t)) && (reading?.token || speaking || !(await voiceSettingMatch(t)))) return stopAll(t); // while she's talking, "stop reading" means stop now, not a setting
   if (!pending && !named && (await getSettings()).wake === 'on') return trace('ignored', {}); // bystanders' words are not kept, not even in memory
   if (!pending && (await voiceSetting(t))) return addTask(text, 'done', ui.text); // "stop narrating" is a setting, not a stop
   if (isEcho(t, lastSaid, speaking > 0, Date.now() - lastSpokeAt, pending?.kind === 'confirm')) return trace('echo', { text });
@@ -559,6 +559,7 @@ async function startTask(goal, task = null) {
     trace('end', {});
     if (ui.state === 'working') show('done', ui.text); // the last thing she said stays readable
     current.state = abort ? 'stopped' : current.failed ? 'error' : 'done';
+    current.ended = Date.now();
     current.step = abort ? 'Stopped.' : ui.text;
     current.ended = Date.now();
     current = null;
@@ -679,6 +680,7 @@ async function startBackground(goal, rec = null, extra = '') {
     clearInterval(alive);
     chrome.nova?.busy?.(job.tab, false);
     rec.state = job.abort ? 'stopped' : rec.failed ? 'error' : 'done';
+    rec.ended = Date.now();
     if (job.abort) rec.step = 'Stopped.';
     rec.ended = Date.now();
     publish();
@@ -717,6 +719,47 @@ function repeatEvery(n, unit, goal) {
   return mins;
 }
 
+// ---------- what the planner sees of her task list, and what she can do to it ----------
+// on now (running, waiting, asking, timers, repeating checks) and a short history: what finished in the last 15 minutes
+const LIVE = ['working', 'asking', 'queued', 'scheduled'];
+const TIMER_OFF = /^(?:cancel|stop|delete|remove|turn off|end)((?: the| that| this| my| all| all the| all my)? (?:timers?|reminders?|alarms?))\b/;
+let cleared = []; // finished tasks the user cleared from view: gone from the pills, still in her 15-minute memory
+function clearFinished() {
+  cleared = [...cleared, ...tasks.filter(t => !LIVE.includes(t.state))].filter(t => Date.now() - (t.ended || t.t) < 15 * 60000);
+  tasks = tasks.filter(t => LIVE.includes(t.state));
+  publish();
+}
+function taskView() {
+  const now = Date.now();
+  // the request the planner is answering right now isn't a task to report on
+  const live = t => ({ id: t.id, task: t.goal, state: t.state === 'scheduled' ? 'timer waiting to go off' : t.state, status: t.step, ...(t.bg && { background: true }) });
+  const past = t => ({ id: t.id, request: t.goal, outcome: t.step, ended_as: t.state, minutes_ago: Math.round((now - (t.ended || t.t)) / 60000) });
+  return {
+    now: tasks.filter(t => LIVE.includes(t.state) && t !== current).map(live),
+    recent: [...cleared, ...tasks].filter(t => !LIVE.includes(t.state) && t !== current && now - (t.ended || t.t) < 15 * 60000).slice(-8).map(past),
+    repeating: repeats.map(r => ({ id: tasks.findLast(t => t.repeat === r)?.id, goal: r.goal, every_min: r.mins })),
+  };
+}
+function cancelTask(id) {
+  const rec = tasks.find(t => t.id === +id);
+  if (!rec) return 'There is no task with that id.';
+  if (rec === current) return 'That is the task running now; it ends when you finish with done.';
+  clearTimeout(rec.timer);
+  if (rec.repeat) { clearInterval(rec.repeat.timer); const i = repeats.indexOf(rec.repeat); if (i >= 0) repeats.splice(i, 1); }
+  const job = [...bgJobs.values()].find(j => j.rec === rec && !j.ended);
+  if (job) job.abort = true;
+  for (const list of [bgQueue, queue]) { const i = list.indexOf(rec); if (i >= 0) list.splice(i, 1); }
+  if (LIVE.includes(rec.state) || rec.repeat) Object.assign(rec, { state: 'stopped', step: 'Cancelled.', ended: Date.now() });
+  publish();
+  return `Cancelled: ${shortGoal(rec.goal)}.`;
+}
+io.tasks = taskView;
+io.taskOp = (op, id) => {
+  if (op === 'cancel') return cancelTask(id);
+  clearFinished(); // running ones stay
+  return 'Cleared the finished tasks.';
+};
+
 // a site's own notification (a new message, a reply): read out when nothing more important is happening
 let lastNote = {};
 async function siteNote({ title = '', body = '', host = '' }) {
@@ -736,7 +779,7 @@ async function siteNote({ title = '', body = '', host = '' }) {
 function remindIn(n, unit, what) {
   const mins = (+n || NUMWORD[n] || 1) * (/hour/.test(unit) ? 60 : /sec/.test(unit) ? 1 / 60 : 1);
   const rec = addTask(what ? `Remind me to ${what}` : `Timer: ${n} ${unit}`, 'scheduled', `In ${n} ${unit}`); // not a pill until it goes off
-  setTimeout(() => {
+  rec.timer = setTimeout(() => { // kept so "cancel the timer" really stops it
     const line = what ? `Reminder: ${what}.` : `Your ${n} ${unit} timer is done.`;
     Object.assign(rec, { state: 'done', step: line, ended: Date.now() });
     publish();
@@ -756,8 +799,7 @@ async function browserQuick(t, tab, reply) {
 
   }
   if (/^(clear|hide|dismiss|remove)( all)?( the| my)? (tasks|task list|list|pills|finished tasks)$/.test(t)) {
-    tasks = tasks.filter(x => ['working', 'asking', 'queued'].includes(x.state));
-    publish();
+    clearFinished();
     return show('done', 'Cleared.'), true;
   }
   // back to what they were watching
@@ -782,6 +824,15 @@ async function browserQuick(t, tab, reply) {
     const [n, unit, goal] = /^(every|each) /.test(t) ? [ev[1].replace(/ an?$/, ''), ev[2], ev[3]] : [ev[2], ev[3], ev[1]];
     const mins = repeatEvery(n, unit, goal);
     return reply(`Okay. I'll check every ${mins === 1 ? 'minute' : mins + ' minutes'}, in the background, and only tell you when something changes. Say "stop checking" to end it.`);
+  }
+  // "cancel that timer", "stop the reminders": a timer isn't a task to stop, it's one to call off
+  const toff = t.match(TIMER_OFF);
+  if (toff) {
+    const live = tasks.filter(x => x.state === 'scheduled');
+    if (!live.length) return reply("There's no timer or reminder running.");
+    const off = /\ball\b|s$/.test(toff[1]) ? live : live.slice(-1);
+    for (const x of off) cancelTask(x.id);
+    return reply(off.length === 1 ? `Cancelled: ${shortGoal(off[0].goal)}.` : `Cancelled ${off.length} timers and reminders.`);
   }
   if (/^(stop|cancel|end) (checking|repeating|the (repeat|repeating|checks?|schedule))\b/.test(t)) {
     const n = repeats.length;
@@ -858,7 +909,7 @@ chrome.runtime.onMessage.addListener((msg, sender, reply) => {
   else if (msg.type === 'downloaded') { addTask(`Download: ${msg.name}`, msg.ok ? 'done' : 'error', msg.ok ? `Saved to Downloads (${msg.size})` : 'The download failed.'); if (!running) speak(msg.ok ? `Downloaded ${msg.name}. It's in your Downloads folder.` : `The download of ${msg.name} failed.`); } // during a task, its answer says it
   else if (msg.type === 'siteNote') siteNote(msg);
   else if (msg.type === 'switchTo') switchTo(msg.tab);
-  else if (msg.type === 'clearTasks') { tasks = tasks.filter(t => t.state === 'working' || t.state === 'asking' || t.state === 'queued'); publish(); }
+  else if (msg.type === 'clearTasks') clearFinished();
   else if (msg.type === 'reapplyView' && sender.tab?.id != null) getSettings().then(st => remodel(sender.tab.id, st, { keep: msg.keep }).catch(() => {}));
   else if (msg.type === 'hello') {
     // a page just loaded: should it show the pill, and in what state?

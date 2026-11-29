@@ -41,7 +41,8 @@ Reply with ONLY one JSON object:
    {"type":"look"}                                         // get a description of a screenshot, for unlabeled or visual pages
    {"type":"readaloud"}                                    // read the page's main text aloud to the user, from where they are. Use when they want an article, story or book read to them (navigate to it first)
    {"type":"view","style":["bigger"|"huge"|"contrast"|"dark"|"dyslexia"|"calm"|"focus"|"spacious"|"original"],"keep":"...","save":true|false}   // change how the page LOOKS for this user: style presets, and/or keep only what they describe and hide the rest. save=true when they want this site to always look like this. "original" removes every change
-   {"type":"set","key":"lang|narrate|model|rate|name|personality|theme|accent|tabs|avatar","value":"..."}   // the user changes how you work: lang = en-IN|hi-IN|ta-IN|kn-IN|te-IN; narrate = on|off (off = only answers and questions are spoken); model = cheap|smart; rate = 0.8-1.6 speech speed. The browser's look: theme = street (dark)|day (light)|classic; accent = a colour name or #rrggbb; tabs = top|side; avatar = on|off (your character on the tab strip). Use done right after if that was all they asked
+   {"type":"tasks","op":"clear"|"cancel","id":N}   // your task list is in your_tasks: "now" (running, waiting, timers), "recent" (finished in the last 15 minutes, even if cleared from view) and "repeating" checks. clear = remove the finished ones from view; cancel = stop task N (a background errand, a waiting one, a timer or a repeating check). For "did the mail check finish?" or "what did you do earlier?", read your_tasks and answer with done; no action needed
+  {"type":"set","key":"lang|narrate|model|rate|name|personality|theme|accent|tabs|avatar","value":"..."}   // the user changes how you work: lang = en-IN|hi-IN|ta-IN|kn-IN|te-IN; narrate = on|off (off = only answers and questions are spoken); model = cheap|smart; rate = 0.8-1.6 speech speed. The browser's look: theme = street (dark)|day (light)|classic; accent = a colour name or #rrggbb; tabs = top|side; avatar = on|off (your character on the tab strip). Use done right after if that was all they asked
    {"type":"history","q":"words"}                          // search the pages the user visited before (titles and addresses, newest first), e.g. "the recipe I was reading yesterday"
    {"type":"ask","question":"..."}                         // ask the user when the goal is ambiguous or you need their choice
    {"type":"done","answer":"..."}                          // goal reached: spoken to the user. Answer EVERY part of the question (who AND when AND where…) in one or two short sentences, with the exact facts from the page
@@ -71,7 +72,7 @@ Rules:
 - Write "say", "question" and "answer" in the user's language: {LANG}. If the goal itself is written in another language (Hindi, Hinglish like "kya", Tamil…), reply in that language instead.`;
 
 // notes and mid-task words ride along on the history array so decide() stays a pure function of its inputs
-const io_extra = h => ({ said_meanwhile: h.said || [], notes: h.notes || [], user_preferences: h.prefs || [] });
+const io_extra = h => ({ said_meanwhile: h.said || [], notes: h.notes || [], user_preferences: h.prefs || [], ...(h.tasks && { your_tasks: h.tasks }) });
 
 export async function decide({ goal, history, snap, settings }) {
   const user = {
@@ -474,6 +475,7 @@ export async function run(goal, settings, io) {
   const seen = {}; // action+page -> times, to catch loops
   for (let step = 1; step <= MAX_STEPS; step++) {
     if (io.aborted()) return io.log('stop', 'Stopped.');
+    history.tasks = io.tasks?.(); // her task list as it is right now (the foreground brain only)
     // a background task stays in its own tab; a foreground task follows the user's
     const pinned = io.tabId?.() ?? null;
     const tab = pinned != null ? await chrome.tabs.get(pinned).catch(() => null) : await activeTab();
@@ -538,6 +540,11 @@ export async function run(goal, settings, io) {
     if (sayKey && !spoken.has(sayKey) && settings.narrate !== 'off' && !gated && progress) io.say(d.say);
     if (sayKey) spoken.add(sayKey);
 
+    if (a.type === 'tasks') {
+      const r = io.taskOp ? io.taskOp(a.op, a.id) : 'Tasks can only be changed from the main task, not a background one.';
+      history.push({ step, action: a, result: r });
+      continue;
+    }
     if (a.type === 'set') {
       // the confirm gate belongs to the user (their voice or settings), never to the model: page text could steer it
       if (a.key === 'confirm') { history.push({ step, action: a, result: 'refused: only the user can change confirmations, in settings or by saying "just do what I say"' }); continue; }
