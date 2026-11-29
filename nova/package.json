@@ -6,7 +6,16 @@
   "main": "main.js",
   "type": "module",
   "private": true,
-  "scripts": { "start": "electron .", "demo": "electron . --demo-reset" },
-  "dependencies": { "ws": "8.18.0" },
-  "devDependencies": { "electron": "45.4.1" }
+  "scripts": {
+    "start": "electron .",
+    "demo": "electron . --demo-reset",
+    "fetch-model": "curl -fL -o models/kws.tar.bz2 https://github.com/k2-fsa/sherpa-onnx/releases/download/kws-models/sherpa-onnx-kws-zipformer-gigaspeech-3.3M-2024-01-01.tar.bz2 && tar -xjf models/kws.tar.bz2 -C models"
+  },
+  "dependencies": {
+    "sherpa-onnx-node": "2.0.3",
+    "ws": "8.18.0"
+  },
+  "devDependencies": {
+    "electron": "45.4.1"
+  }
 }

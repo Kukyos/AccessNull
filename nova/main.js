@@ -7,12 +7,18 @@ import path from 'node:path';
 import fs from 'node:fs';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 import WebSocket from 'ws';
+import { createWake } from './wake.js';
 
 const HERE = path.dirname(fileURLToPath(import.meta.url));
 const EXT = path.join(HERE, '..', 'extension');
 const START = pathToFileURL(path.join(HERE, 'start.html')).href;
 const DASH = pathToFileURL(path.join(HERE, 'dashboard.html')).href;
 const UA = `Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/${process.versions.chrome} Safari/537.36`;
+// Google sign-in is the exception: it rejects a Chromium-looking UA from Electron but accepts Electron's honest one
+// (freedom-browser#1326, orca#11518). ponytail: host list + UA swap; if Google tightens again, hand sign-in to the system browser.
+const STOCK_UA = app.userAgentFallback;
+const GOOGLE_AUTH = /^https:\/\/accounts\.(google|youtube)\.com\//i;
+const uaFor = url => GOOGLE_AUTH.test(url) ? STOCK_UA : UA;
 app.userAgentFallback = UA; // sites (WhatsApp, Google) turn away browsers they don't recognise
 app.setName('AccessNull');
 app.setAppUserModelId?.('AccessNull.Nova');
@@ -116,7 +122,7 @@ function newTab(url = START, { activate = true, private: priv = false } = {}) {
   // a video asking for full screen gets the whole window, not just the page area
   wc.on('enter-html-full-screen', () => { fullTab = t.id; win.setFullScreen(true); layout(); });
   wc.on('leave-html-full-screen', () => { fullTab = null; win.setFullScreen(false); layout(); });
-  wc.on('did-start-navigation', (_e, _u, inPage, main) => { if (main && !inPage) t.favicon = null; });
+  wc.on('did-start-navigation', (_e, u, inPage, main) => { if (main && !inPage) { t.favicon = null; if (wc.getUserAgent() !== uaFor(u)) wc.setUserAgent(uaFor(u)); } });
   wc.on('before-input-event', (e, input) => keys(e, input));
   win.contentView.addChildView(view);
   view.webContents.loadURL(url);
@@ -412,7 +418,7 @@ const ears = {
     shell?.webContents.send('mic', on);
     if (!on) return this.close();
     this.lang = SPEKO_LANG[(await area('local').get('lang')).lang || 'en-IN'] || 'en';
-    this.open();
+    if (gateOpen()) this.open();
   },
   async open() {
     if (this.ws) return;
@@ -434,7 +440,7 @@ const ears = {
       else if (m.type === 'transcript.final') this.final(m.text);
       else if (m.type === 'error') log('ears error', JSON.stringify(m).slice(0, 200));
     });
-    ws.on('close', () => { this.ws = null; this.ready = false; if (this.on) setTimeout(() => this.on && this.open(), 400); }); // leases expire: reconnect
+    ws.on('close', () => { this.ws = null; this.ready = false; if (this.on && gateOpen()) setTimeout(() => this.on && gateOpen() && this.open(), 400); }); // leases expire: reconnect
     ws.on('error', e => log('ears socket', e.message));
   },
   // providers send finals in pieces; one utterance = everything final until the voice line says the user stopped
@@ -454,9 +460,38 @@ const ears = {
   },
   close() { const ws = this.ws; this.ws = null; try { ws?.send(JSON.stringify({ type: 'session.close' })); ws?.close(); } catch {} },
 };
+// ---------- the mic gate: with the name gate on, audio stays on this computer until the local wake word hears her name ----------
+// It stays open while she talks, works, waits for a yes/no, and for 10 s after (follow-ups need no name), then hangs up.
+// ponytail: if the wake model fails to load she streams as before (logged); fail-closed would leave a blind user with no assistant
+let wake = null;
+const gate = { until: 0, ring: [] };
+function gateOpen() {
+  if (!wake || (areas.local.wake || 'on') !== 'on') return true;
+  const a = globalThis.__accessnull, s = a?.state();
+  if (a?.busy() || s?.running || s?.pending) { if (process.env.NOVA_DEBUG && Date.now() >= gate.until) log('gate held open', JSON.stringify({ busy: a.busy(), running: s.running, pending: s.pending })); gate.until = Math.max(gate.until, Date.now() + 10000); }
+  return Date.now() < gate.until;
+}
+function startWake() {
+  try {
+    wake = createWake({ name: areas.local.name || 'Nova', userData: app.getPath('userData'), log, onHit: k => {
+      log('wake word heard', k);
+      gate.until = Date.now() + 12000;
+      ears.backlog = gate.ring.splice(0); // the name itself (last 2 s) goes first, so the brain hears "Nova, …"
+      if (ears.on) ears.open();
+    } });
+  } catch (e) { wake = null; log('wake word unavailable, streaming as before:', e.message); }
+}
+storageListeners.push(c => { if (c.name && wake) wake.setName(c.name.newValue || 'Nova'); });
 ipcMain.on('pcm', (_e, buf) => {
   if (!ears.on) return;
   const b = Buffer.from(buf);
+  if (!gateOpen()) {
+    if (gate.wasOpen) { gate.wasOpen = false; log('mic gate closed'); }
+    if (ears.ws) ears.close(); // nothing more leaves
+    gate.ring.push(b); gate.ring.splice(0, gate.ring.length - 20);
+    return wake.feed(new Int16Array(b.buffer.slice(b.byteOffset, b.byteOffset + b.length)));
+  }
+  gate.wasOpen = true;
   if (ears.ready && ears.ws?.readyState === 1) ears.ws.send(b);
   else { ears.backlog.push(b); ears.backlog.splice(0, ears.backlog.length - 40); if (!ears.ws) ears.open(); }
 });
@@ -630,6 +665,7 @@ app.whenReady().then(async () => {
   txWritten = areas.local.transcript?.at(-1)?.t || 0; // already on disk from last time
   // she waits for her name unless the user said "stay on": people talk near her, and everything she hears could become a task
   if (!areas.local.wakeChosen) areas.local.wake = 'on';
+  startWake();
   // `npm run demo`: back to the settings the demo expects, keeping logins (they live in the browser profile, not here)
   if (process.argv.includes('--demo-reset')) Object.assign(areas.local, { lang: 'en-IN', narrate: 'on', tier: 'cheap', rate: '1', wake: 'on', wakeChosen: false, views: {} }), persist();
   watchDownloads(session.fromPartition('persist:nova'));
@@ -640,6 +676,9 @@ app.whenReady().then(async () => {
   }
   const priv = session.fromPartition('nova-private');
   priv.setUserAgent(UA);
+  // the request header too (the page's navigator.userAgent follows from the tab's did-start-navigation swap)
+  for (const s of [session.fromPartition('persist:nova'), priv])
+    s.webRequest.onBeforeSendHeaders({ urls: ['https://accounts.google.com/*', 'https://accounts.youtube.com/*'] }, (d, cb) => cb({ requestHeaders: { ...d.requestHeaders, 'User-Agent': STOCK_UA } }));
   permissions(priv, true); // private tabs ask every time and remember nothing
   watchDownloads(priv);
   win = new BaseWindow({ width: 1440, height: 900, minWidth: 720, minHeight: 480, title: 'AccessNull', icon: path.join(HERE, 'icon.ico'),
