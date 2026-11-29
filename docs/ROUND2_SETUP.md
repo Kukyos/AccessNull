@@ -1,0 +1,45 @@
+# Round 2: getting set up
+
+AccessNull is a browser built around Nova, a voice assistant. Round 2 work is on the **`round2`** branch.
+- `nova/` is the Electron browser.
+- `extension/` is the brain (`background.js`, `agent.js`, `content.js`), shared with the Chrome extension.
+
+## Just try it (Windows)
+1. Download `AccessNull-win-x64.zip` from the latest pre-release on GitHub and unzip it anywhere.
+2. Put the keys file Armaan sends you at `resources\app\extension\keys.local.json`. Without it she can't hear, think or speak.
+3. Run `AccessNull.exe`. Press **Alt+Shift+A** to turn the mic on, then say "Nova, …".
+
+Windows SmartScreen may warn that the publisher is unknown (the build isn't signed yet): click "More info", then "Run anyway".
+
+## Build from source
+```
+git clone https://github.com/Kukyos/AccessNULL
+cd AccessNULL
+git checkout round2
+git checkout -b <your-branch>
+cd nova
+npm install
+npm run fetch-model
+npm start
+```
+- `npm run fetch-model` downloads the on-device wake-word model (17 MB) into `nova/models/`, which git ignores.
+- Put Armaan's keys file at `extension/keys.local.json`. `extension/keys.example.json` lists the fields.
+- **Never commit `keys.local.json`.** It's git-ignored; keep it that way. The keys spend Armaan's credit.
+- Settings, history and logins live in `%APPDATA%\AccessNull`.
+
+## Where things are
+| Area | Files |
+|---|---|
+| Window, tabs, layout, ears (Speko), voice (ElevenLabs), wake-word gate | `nova/main.js`, `nova/wake.js` |
+| Tabs, toolbar, style sheet | `nova/shell.html/.css/.js` |
+| Transcript ticker over the page | `nova/ticker.html/.css/.js` |
+| Task pills on the right edge | `nova/tasks.html/.css/.js` |
+| Voice commands, tasks, settings | `extension/background.js` |
+| The planner (what Nova does on a page) | `extension/agent.js` |
+| Reading and acting on pages | `extension/content.js` |
+| Website (access-null.vercel.app) | `site/` |
+
+## Working in parallel
+- Work on your own branch from `round2`, and open a pull request into `round2`.
+- Say which area you're taking, so two people don't rewrite the same file at once. `main.js` and `background.js` are the hot spots.
+- Open threads: the in-page guide (Nova pointing at things), Chrome Web Store extensions, the chibi in Rive, and the parked problems in the workspace's `docs/redesign/PROBLEMS.md` (ask Armaan).

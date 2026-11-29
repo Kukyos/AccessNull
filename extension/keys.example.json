@@ -1,0 +1,19 @@
+{
+  "apiBase": "",
+  "apiKey": "",
+  "model": "",
+  "visionModel": "",
+  "elevenKey": "",
+  "voiceId": "",
+  "fallbackBase": "",
+  "fallbackKey": "",
+  "fallbackModel": "",
+  "visionBase": "",
+  "visionKey": "",
+  "smartModel": "",
+  "spekoKey": "",
+  "razorpayKeyId": "",
+  "razorpayKeySecret": "",
+  "stripePublishableKey": "",
+  "stripeSecretKey": ""
+}
