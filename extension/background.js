@@ -542,6 +542,7 @@ async function startTask(goal, task = null) {
   if (spoken) settings.langName = spoken;
   settings.showMarks = numbersOn;
   taskTab = (await activeTab())?.id;
+  if (current) current.tab ??= taskTab; // its pill opens up whenever this tab is in front
   // keep the worker alive through slow model calls and long confirmations
   const alive = setInterval(() => chrome.runtime.getPlatformInfo(), 20000);
   trace('task', { goal });

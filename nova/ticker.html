@@ -1,0 +1,21 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Transcript</title>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Atkinson+Hyperlegible:wght@400;700&display=swap">
+<link rel="stylesheet" href="ticker.css">
+</head>
+<body data-theme="street">
+<!-- the moving words are for eyes only: screen readers get each finished sentence once, from the shell's live region -->
+<div id="drawer">
+  <div id="lane" aria-hidden="true"><div id="strip"></div></div>
+  <div id="ask" hidden>
+    <p id="q"></p>
+    <button id="yes">Yes, go ahead</button>
+    <button id="no">No</button>
+  </div>
+</div>
+<script src="ticker.js"></script>
+</body>
+</html>

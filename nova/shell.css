@@ -93,7 +93,15 @@ body[data-tabs=side] .newtab::after { content: " New tab"; white-space: pre; }
 .addr input::placeholder { color: var(--muted); }
 .addr input:focus { border-color: var(--accent); outline: none; box-shadow: 3px 3px 0 var(--outline); }
 
-/* ---------- Nova's line: what you said, what she's doing, and her questions, big enough to read from the back of a room ---------- */
+/* ---------- the mic button in the toolbar: always visible, lit while she listens; it swells with your voice ---------- */
+.bar .orb { width: 32px; height: 32px; margin: 0 4px 0 8px; }
+.bar .orb i { inset: 8px; }
+.bar .orb[aria-pressed=true] i { inset: calc(10px - var(--level) * 4px); }
+.bar .orb[aria-pressed=false] { background: var(--wash); box-shadow: 0 0 0 2px var(--line); }
+body.working .bar .orb i { inset: 9px; }
+
+/* ---------- Nova's line: now only for screen readers (the ticker view shows the words); kept so the live region works ---------- */
+.line.vh { position: absolute; width: 1px; height: 1px; min-height: 0; padding: 0; border: 0; overflow: hidden; clip-path: inset(50%); }
 .line { position: relative; display: flex; align-items: center; gap: 14px; min-height: 58px; padding: 8px 18px 12px; background: var(--bar); border-top: 2px solid var(--line); }
 .orb { all: unset; flex: none; width: 40px; height: 40px; border-radius: 50%; position: relative; cursor: pointer; background: var(--accent); box-shadow: 0 0 0 2px var(--outline);
   transition: transform .35s cubic-bezier(.2, .9, .3, 1.2); }

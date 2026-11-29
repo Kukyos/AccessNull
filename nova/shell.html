@@ -16,6 +16,7 @@
     <button id="back" class="icon" aria-label="Back" title="Back (Alt+Left)"><svg viewBox="0 0 20 20"><path d="M12.5 4 6.5 10l6 6"/></svg></button>
     <button id="fwd" class="icon" aria-label="Forward" title="Forward"><svg viewBox="0 0 20 20"><path d="M7.5 4l6 6-6 6"/></svg></button>
     <button id="reload" class="icon" aria-label="Reload" title="Reload (F5)"><svg viewBox="0 0 20 20"><path d="M15.5 10a5.5 5.5 0 1 1-1.6-3.9M15.5 3.5v3.2h-3.2"/></svg></button>
+    <button id="orb" class="orb" aria-label="Talk to Nova (Alt+Shift+A)" aria-pressed="false" title="Nova is listening when this is lit (Alt+Shift+A)"><i></i></button>
     <form id="addr" class="addr" role="search">
       <label for="address" class="vh">Address, or ask Nova</label>
       <svg class="lock" viewBox="0 0 20 20" aria-hidden="true"><rect x="5" y="9" width="10" height="7.5" rx="1.6"/><path d="M7.3 9V6.8a2.7 2.7 0 0 1 5.4 0V9"/></svg>
@@ -26,8 +27,8 @@
     <button id="paint" class="icon" aria-label="Browser style: theme, colour, tabs" title="Browser style (say “make the browser purple”, “tabs on the side”)"><svg viewBox="0 0 20 20"><path d="M10 3a7 7 0 1 0 0 14c1.2 0 1.8-.8 1.4-1.9-.5-1.3.3-2.6 1.7-2.6H15a2.5 2.5 0 0 0 2-2.5C17 5.9 13.9 3 10 3Z"/><circle cx="6.6" cy="9" r="1"/><circle cx="9" cy="6.2" r="1"/><circle cx="12.6" cy="6.8" r="1"/></svg></button>
     <button id="gear" class="icon" aria-label="Nova settings" title="Nova settings"><svg viewBox="0 0 20 20"><path d="M3.5 6h8M15 6h1.5M3.5 14h2M9 14h7.5"/><circle cx="13" cy="6" r="1.9"/><circle cx="7" cy="14" r="1.9"/></svg></button>
   </div>
-  <div id="line" class="line">
-    <button id="orb" class="orb" aria-label="Talk to Nova (Alt+Shift+A)" aria-pressed="false"><i></i></button>
+  <!-- what she hears and says, for screen readers (the ticker shows it to eyes); her questions are answered in the ticker -->
+  <div id="line" class="line vh">
     <div id="caption" role="status" aria-live="polite">
       <p id="said" class="said"></p>
       <p id="nova" class="nova">Press Alt Shift A and say what you want done.</p>

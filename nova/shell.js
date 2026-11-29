@@ -6,7 +6,7 @@ const said = $('said'), novaLine = $('nova'), body = document.body;
 // with the tabs down the side the shell fills the window: the page sits right of the sidebar and under the line
 function reportHeight() {
   const side = body.dataset.tabs === 'side';
-  const h = Math.ceil(side ? $('line').getBoundingClientRect().bottom : $('chrome').getBoundingClientRect().height);
+  const h = Math.ceil(side ? document.querySelector('.bar').getBoundingClientRect().bottom : $('chrome').getBoundingClientRect().height);
   document.documentElement.style.setProperty('--chrome-h', h + 'px');
   nova.send('height', { h, side: side ? Math.ceil($('tabs').getBoundingClientRect().width) : 0 });
   placeChibi();
@@ -23,8 +23,7 @@ function showUi(ui = {}) {
   body.classList.toggle('working', st === 'working');
   body.classList.toggle('asking', st === 'confirm');
   body.classList.toggle('listening', listening);
-  $('ask').hidden = st !== 'confirm';
-  if (st === 'confirm') $('yes').focus();
+  // the Yes/No live in the ticker now (main focuses it); this row is only the screen-reader live region
   if (st === 'heard') { said.className = 'said'; said.textContent = ui.text; novaLine.className = 'nova quiet'; novaLine.textContent = 'On it…'; return; }
   if (st === 'idle' && !ui.text) {
     novaLine.className = 'nova quiet';
@@ -244,10 +243,12 @@ nova.on('play', ({ id, audio: bytes, text, rate, lang }) => {
     audio.playbackRate = rate;
     audio.volume = userTalking ? 0.35 : 1;
     audio.onended = audio.onerror = audio.onpause = () => { URL.revokeObjectURL(url); done(); };
+    audio.onplaying = () => { audio.onplaying = null; nova.send('voice-start', { id, text }); }; // the ticker starts her words now
     audio.play().catch(done);
   } else {
     const u = new SpeechSynthesisUtterance(text); // no ElevenLabs key or no network: the system voice
     u.lang = lang; u.rate = rate;
+    u.onstart = () => nova.send('voice-start', { id, text });
     u.onend = u.onerror = done;
     speechSynthesis.speak(u);
   }

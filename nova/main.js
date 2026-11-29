@@ -30,7 +30,7 @@ if (process.env.NOVA_FAKE_MIC) {
   app.commandLine.appendSwitch('use-file-for-fake-audio-capture', process.env.NOVA_FAKE_MIC);
 }
 
-let win, shell, side, shellH = 150, shellSide = 0, sheetOpen = false, fullTab = null, sideH = 0; // shellSide: width of the tab sidebar (0 = tabs on top)
+let win, shell, side, ticker, shellH = 150, shellSide = 0, sheetOpen = false, fullTab = null, sideH = 0, sideW = 0, tickerH = 0; // shellSide: width of the tab sidebar (0 = tabs on top); tickerH: the transcript drawer, 0 when hidden
 const SIDE_W = 340; // the floating task pills, top right over the page // fullTab: a page showing a video full screen
 const log = (...a) => process.env.NOVA_DEBUG && console.log('[nova]', ...a);
 
@@ -164,11 +164,19 @@ function layout() {
     t.view.setBounds({ x: left, y: top, width: Math.max(0, width - left), height: Math.max(0, height - top) });
     if (left && t.id === activeId) win.contentView.addChildView(t.view);
   }
-  // task pills float over the top-right of the page; the view is only as tall as the pills, so the rest of the page stays clickable
-  const showSide = side && top !== 0 && areas.local.panel !== 'off' && sideH > 0 && width > 700;
+  // the transcript drawer slides over the top of the page (never pushing it down), only while someone is talking
+  const showTicker = ticker && top !== 0 && tickerH > 0;
+  ticker?.setVisible(!!showTicker);
+  if (showTicker) {
+    ticker.setBounds({ x: left, y: top, width: Math.max(0, width - left), height: tickerH });
+    win.contentView.addChildView(ticker);
+  }
+  // task pills dock on the right edge of the page; the view is exactly the pills' size, so the rest of the page stays clickable
+  const showSide = side && top !== 0 && areas.local.panel !== 'off' && sideH > 0 && width > 500;
   side?.setVisible(!!showSide);
   if (side) {
-    side.setBounds({ x: width - SIDE_W - 22, y: top + 14, width: SIDE_W, height: Math.min(sideH, Math.max(0, height - top - 28)) });
+    const w = Math.min(sideW || SIDE_W, width - left);
+    side.setBounds({ x: width - w, y: top + 64, width: w, height: Math.min(sideH, Math.max(0, height - top - 80)) });
     win.contentView.addChildView(side); // above the page, below the voice line
   }
   // the voice line covers the whole window only while a sheet is open (with side tabs it always does, under the page)
@@ -179,6 +187,7 @@ function layout() {
 }
 function pushTabs() {
   shell?.webContents.send('tabs', { tabs: tabs.map(info), activeId });
+  side?.webContents.send('tabs', { tabs: [], activeId }); // the pill of a task working in this tab opens up
   clearTimeout(pushTabs.timer);
   pushTabs.timer = setTimeout(() => {
     // session restore: the open tabs come back next time (not private ones, not the test profile's)
@@ -251,6 +260,10 @@ globalThis.chrome = {
       if (msg.target === 'offscreen') return msg.type === 'speak' ? speak(msg.text, msg.settings) : hush();
       if (msg.type === 'listen') ears.listen(msg.on);
       shell?.webContents.send('brain', msg); // 'ui' and 'listen' are for the voice line
+      if (msg.type === 'ui') {
+        ticker?.webContents.send('ticker', { kind: 'ui', ui: msg.ui }); // her questions wait in the ticker
+        if (msg.ui?.state === 'confirm') ticker?.webContents.focus(); // so Tab and Enter reach its Yes/No
+      }
       if (msg.type === 'tasks') side?.webContents.send('brain', msg);
     },
   },
@@ -360,24 +373,42 @@ ipcMain.handle('storage-set', (_e, name, obj) => areas[name] && area(name).set(o
 // ---------- voice out: ElevenLabs (key stays here), played by the voice line so the mic's echo cancelling hears it ----------
 let voiceQueue = Promise.resolve(), playId = 0, hushed = 0;
 const played = new Map();
-ipcMain.on('played', (_e, id) => { played.get(id)?.(); played.delete(id); });
+ipcMain.on('played', (_e, id) => { played.get(id)?.(); played.delete(id); ticker?.webContents.send('ticker', { kind: 'nova-end', id }); });
+// ElevenLabs gives a start time per character; the ticker wants one per word
+function wordTimes(a) {
+  if (!a?.characters?.length) return null;
+  const out = [];
+  let w = '', t = 0;
+  a.characters.forEach((ch, i) => {
+    if (/\s/.test(ch)) { if (w) out.push({ w, t }); w = ''; return; }
+    if (!w) t = a.character_start_times_seconds[i];
+    w += ch;
+  });
+  if (w) out.push({ w, t });
+  return out;
+}
 function speak(text, settings = {}) {
   const gen = hushed;
   voiceQueue = voiceQueue.then(async () => {
     if (gen !== hushed || !text) return;
-    let audio = null;
+    let audio = null, words = null;
     if (settings.elevenKey) {
       try {
-        const res = await netFetch(`https://api.elevenlabs.io/v1/text-to-speech/${settings.voiceId || 'EXAVITQu4vr4xnSDxMaL'}?output_format=mp3_44100_128`, {
+        // with-timestamps: the same voice, plus when each character is spoken, so the ticker shows each word as she says it
+        const res = await netFetch(`https://api.elevenlabs.io/v1/text-to-speech/${settings.voiceId || 'EXAVITQu4vr4xnSDxMaL'}/with-timestamps?output_format=mp3_44100_128`, {
           method: 'POST', headers: { 'Content-Type': 'application/json', 'xi-api-key': settings.elevenKey },
           body: JSON.stringify({ text, model_id: 'eleven_flash_v2_5' }),
         });
-        if (res.ok) audio = Buffer.from(await res.arrayBuffer());
-        else log('elevenlabs', res.status);
+        if (res.ok) {
+          const j = await res.json();
+          audio = Buffer.from(j.audio_base64, 'base64');
+          words = wordTimes(j.alignment);
+        } else log('elevenlabs', res.status);
       } catch (e) { log('elevenlabs', e.message); }
     }
     if (gen !== hushed) return;
     const id = ++playId;
+    ticker?.webContents.send('ticker', { kind: 'nova', id, text, words, rate: settings.rate || 1 });
     duck(true);
     await new Promise(resolve => {
       played.set(id, resolve);
@@ -397,10 +428,16 @@ function duck(on) {
   for (const t of ducked) t.view.webContents.executeJavaScript(DUCK(on)).catch(() => {});
   if (!on) ducked = [];
 }
+// what was heard and said goes to the shell (its hidden live region, for screen readers) and to the ticker (for eyes)
+function caption(c) {
+  shell?.webContents.send('caption', c);
+  ticker?.webContents.send('ticker', { kind: 'caption', kind2: c.kind, text: c.text });
+}
 function hush() {
   duck(false);
   hushed++;
   shell?.webContents.send('hush');
+  ticker?.webContents.send('ticker', { kind: 'hush' });
   for (const r of played.values()) r();
   played.clear();
 }
@@ -424,13 +461,13 @@ const ears = {
     shell?.webContents.send('mic', on);
     if (!on) return this.close();
     this.lang = SPEKO_LANG[(await area('local').get('lang')).lang || 'en-IN'] || 'en';
-    if (wakeMissing) shell?.webContents.send('caption', { kind: 'error', text: 'Her name is being listened for online: the on-device wake word isn\'t installed (run npm run fetch-model in nova).' });
+    if (wakeMissing) caption({ kind: 'error', text: 'Her name is being listened for online: the on-device wake word isn\'t installed (run npm run fetch-model in nova).' });
     if (gateOpen()) this.open();
   },
   async open() {
     if (this.ws) return;
     const key = await this.key();
-    if (!key) return shell.webContents.send('caption', { kind: 'error', text: 'Add a Speko key to hear you.' });
+    if (!key) return caption({ kind: 'error', text: 'Add a Speko key to hear you.' });
     const ws = (this.ws = new WebSocket('wss://router.speko.dev/v1/stt/stream', { headers: { Authorization: `Bearer ${key}`, 'Idempotency-Key': `nova-${Date.now()}-${Math.random().toString(36).slice(2)}` } }));
     this.ready = false;
     ws.on('open', () => ws.send(JSON.stringify({
@@ -443,7 +480,7 @@ const ears = {
       const m = JSON.parse(d);
       if (m.type !== 'usage.updated') log('ears <-', m.type, (m.text || '').slice(0, 80));
       if (m.type === 'session.ready') { this.ready = true; log('ears ready', JSON.stringify(m.route)); for (const b of this.backlog.splice(0)) ws.send(b); }
-      else if (m.type === 'transcript.delta') { this.partial = (this.partial || '') + ' ' + m.text; shell.webContents.send('caption', { kind: 'partial', text: this.heardSoFar(m.text) }); }
+      else if (m.type === 'transcript.delta') { this.partial = (this.partial || '') + ' ' + m.text; caption({ kind: 'partial', text: this.heardSoFar(m.text) }); }
       else if (m.type === 'transcript.final') this.final(m.text);
       else if (m.type === 'error') log('ears error', JSON.stringify(m).slice(0, 200));
     });
@@ -454,7 +491,7 @@ const ears = {
   utter: '', heardSoFar(delta) { return named((this.utter + ' ' + delta).trim()); },
   final(text) {
     if (text?.trim()) this.utter = (this.utter + ' ' + text.trim()).trim();
-    shell.webContents.send('caption', { kind: 'partial', text: named(this.utter) });
+    caption({ kind: 'partial', text: named(this.utter) });
     if (this.committed && this.utter) this.flush();
   },
   flush() {
@@ -462,7 +499,7 @@ const ears = {
     this.utter = ''; this.committed = false; this.partial = '';
     clearTimeout(this.flushTimer);
     if (!text) return;
-    shell.webContents.send('caption', { kind: 'heard', text: named(text) });
+    caption({ kind: 'heard', text: named(text) });
     toBrain({ type: 'heard', text });
   },
   close() { const ws = this.ws; this.ws = null; try { ws?.send(JSON.stringify({ type: 'session.close' })); ws?.close(); } catch {} },
@@ -542,13 +579,15 @@ ipcMain.on('shell', async (_e, m) => {
   else if (m.type === 'confirm') toBrain({ type: 'confirm', ok: m.ok });
   else if (m.type === 'height') { shellH = m.h; shellSide = m.side || 0; layout(); }
   else if (m.type === 'chrome-colors') { try { win.setTitleBarOverlay({ color: m.color, symbolColor: m.symbol, height: m.height }); } catch {} }
-  else if (m.type === 'sideHeight') { if (m.h !== sideH) { sideH = m.h; layout(); } }
+  else if (m.type === 'sideHeight') { if (m.h !== sideH || (m.w || SIDE_W) !== sideW) { sideH = m.h; sideW = m.w || SIDE_W; layout(); } }
+  else if (m.type === 'voice-start') ticker?.webContents.send('ticker', { kind: 'nova-start', id: m.id, text: m.text });
+  else if (m.type === 'ticker') { tickerH = m.show ? m.h : 0; layout(); }
   else if (m.type === 'sheet') { sheetOpen = m.open; layout(); }
   else if (m.type === 'look') {
     const { remodel } = await import(pathToFileURL(path.join(EXT, 'agent.js')).href);
     const settings = await getSettings();
     const r = await remodel(t.id, settings, m.view).catch(e => ({ say: "That page can't be changed." }));
-    shell.webContents.send('caption', { kind: 'nova', text: r.say });
+    caption({ kind: 'nova', text: r.say });
     pushView();
   }
 });
@@ -703,6 +742,13 @@ app.whenReady().then(async () => {
   side.webContents.on('before-input-event', (e, input) => keys(e, input));
   win.contentView.addChildView(side);
   side.webContents.loadFile(path.join(HERE, 'tasks.html'));
+  ticker = new WebContentsView({ webPreferences: { preload: path.join(HERE, 'shell-preload.cjs'), contextIsolation: true, sandbox: true } });
+  ticker.setBackgroundColor('#00000000'); // the drawer slides in over the page
+  ticker.webContents.on('before-input-event', (e, input) => keys(e, input));
+  ticker.webContents.on('console-message', e => log('ticker:', e.message));
+  ticker.setVisible(false);
+  win.contentView.addChildView(ticker);
+  ticker.webContents.loadFile(path.join(HERE, 'ticker.html'));
   win.on('resize', layout);
   win.on('closed', () => app.quit());
 
@@ -719,6 +765,8 @@ app.on('window-all-closed', () => app.quit());
 // test hooks (Playwright's Electron driver reaches main-process globals)
 globalThis.__nova = {
   tabs: () => tabs.map(info),
+  caption, // tests: what the ears would show, without a microphone
+  views: () => ({ ticker: ticker?.getVisible() ? ticker.getBounds() : null, side: side?.getVisible() ? side.getBounds() : null, page: active()?.view.getBounds() }),
   async shot(dir) {
     fs.writeFileSync(path.join(dir, 'line.png'), (await shell.webContents.capturePage()).toPNG());
     fs.writeFileSync(path.join(dir, 'page.png'), (await active().view.webContents.capturePage()).toPNG());

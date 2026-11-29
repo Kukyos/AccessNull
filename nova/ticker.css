@@ -1,0 +1,27 @@
+/* The transcript drawer: one line that rolls right to left like a news ticker. What you say is in the accent colour,
+   what Nova says in the ink colour. It slides over the top of the page (never pushes it) and only while someone talks. */
+body[data-theme=street] { --bg: #141418; --ink: #F4F4EF; --muted: #A9A9B4; --line: #33333C; --wash: #25252C; --accent: #D4FF2A; --on-accent: #0B0B0D; --outline: #000; --focus: #2AD4FF; --you: var(--accent); }
+body[data-theme=day] { --bg: #F7F5EE; --ink: #111114; --muted: #57555F; --line: #D3CFC1; --wash: #ECE8DC; --accent: #FFD400; --on-accent: #111114; --outline: #111114; --focus: #0057FF; --you: #8A5A00; }
+body[data-theme=classic] { --bg: #FBFBFD; --ink: #1C1B22; --muted: #6B6A75; --line: #E6E5EC; --wash: #F1F0F6; --accent: #5E5CE6; --on-accent: #fff; --outline: transparent; --focus: #0A84FF; --you: #5E5CE6; }
+* { box-sizing: border-box; }
+html, body { margin: 0; height: 100%; overflow: hidden; background: transparent; font-family: "Atkinson Hyperlegible", "Segoe UI", system-ui, sans-serif; color: var(--ink); }
+:focus-visible { outline: 3px solid var(--focus); outline-offset: 2px; }
+#drawer { height: 100%; display: flex; align-items: center; gap: 14px; padding: 0 16px; background: var(--bg); border-bottom: 2px solid var(--line);
+  transform: translateY(-100%); transition: transform .3s cubic-bezier(.2, .9, .3, 1); }
+body.open #drawer { transform: none; }
+#lane { flex: 1; min-width: 0; overflow: hidden; height: 100%; display: flex; align-items: center;
+  -webkit-mask: linear-gradient(90deg, transparent, #000 40px, #000 calc(100% - 24px), transparent); }
+#strip { white-space: nowrap; font-size: 21px; font-weight: 700; line-height: 1; will-change: transform; padding-left: 40px; }
+#strip span { margin-right: 28px; }
+#strip .you { color: var(--you); }
+#strip .nova { color: var(--ink); }
+#strip .cut::after { content: " —"; color: var(--muted); }
+/* when she asks, the line stops and the question waits with its buttons */
+#ask { flex: none; display: flex; align-items: center; gap: 10px; max-width: 70%; }
+#ask[hidden] { display: none; }
+body.asking #lane { flex: 0 1 30%; opacity: .45; }
+#q { margin: 0; font-size: 19px; font-weight: 700; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+#ask button { flex: none; border: 2px solid var(--outline); border-radius: 11px; padding: 8px 18px; font: inherit; font-size: 16px; font-weight: 700; cursor: pointer; }
+#yes { background: var(--accent); color: var(--on-accent); }
+#no { background: var(--wash); color: var(--ink); }
+@media (prefers-reduced-motion: reduce) { #drawer { transition: none; } }

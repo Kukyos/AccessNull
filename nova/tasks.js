@@ -1,47 +1,65 @@
-// Floating task pills: what's running, what's waiting, and what just finished (finished ones fade after a while).
-// Pills are kept and updated in place by task id: rebuilding them replayed the slide-in, so they blinked every update.
+// Task pills, docked on the right edge of the page. They belong to the browser, not to a tab:
+// - small by default: a coloured nub (pulsing = working in front, spinning ring = in the background, red = needs you)
+// - a new task shows itself in full for a moment, then tucks in
+// - the pill of a task working in the tab you're on opens up; × folds it back (until it changes tab or finishes)
+// - finished ones show a check, then leave (Nova keeps them in her 15-minute memory)
 const list = document.getElementById('list');
-const STATE = { working: 'Working…', asking: 'Needs your answer', done: 'Done', queued: 'Up next', stopped: 'Stopped', error: 'Something went wrong' };
-const LINGER = 25000; // a finished task stays this long, then slides away
-const dismissed = new Set(); // ids the user clicked away; survives the brain re-sending the list
+const LABEL = { working: 'Working…', asking: 'Needs your answer', done: 'Done', queued: 'Up next', stopped: 'Stopped', error: 'Something went wrong', scheduled: 'Timer' };
+const LINGER = 12000, PEEK = 3500; // a finished pill stays 12 s; a new one shows itself for 3.5 s
+const RUNNING = ['working', 'asking', 'queued', 'scheduled'];
 const pills = new Map(); // id -> li
-let last = [], lastH = -1;
-const running = t => ['working', 'asking', 'queued'].includes(t.state);
-const live = t => !dismissed.has(t.id) && (running(t) || (t.state in STATE && Date.now() - (t.ended || t.t) < LINGER));
+const folded = new Set(), dismissed = new Set(), born = new Map(); // id -> when first seen
+let last = [], activeId = null, lastSize = '';
+const live = t => !dismissed.has(t.id) && t.state in LABEL && (RUNNING.includes(t.state) || Date.now() - (t.ended || t.t) < LINGER);
 function pill(t) {
   let li = pills.get(t.id);
   if (!li) {
     li = document.createElement('li');
-    li.innerHTML = '<p class="goal"></p><p class="step"></p>';
+    li.innerHTML = '<span class="dot" aria-hidden="true"></span><span class="label"><b></b> <span class="step"></span></span><button class="x" aria-label="Fold">×</button>';
+    li.querySelector('.x').onclick = e => { e.stopPropagation(); folded.add(t.id); render(); };
+    li.tabIndex = 0;
+    li.onkeydown = e => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); li.click(); } };
     pills.set(t.id, li);
+    born.set(t.id, Date.now());
   }
-  li.className = t.state + (t.bg ? ' bg' : '');
-  li.title = t.tab ? 'Click to open its tab' : 'Click to dismiss';
-  const goal = li.firstChild, step = li.lastChild;
-  const tag = t.bg ? (t.repeat ? 'Repeating' : 'Background') : '';
-  if (goal.dataset.v !== tag + t.goal) {
-    goal.dataset.v = tag + t.goal;
-    goal.replaceChildren(...(tag ? [Object.assign(document.createElement('span'), { className: 'tag', textContent: tag })] : []), t.goal);
-  }
-  const s = t.step || STATE[t.state];
-  if (step.textContent !== s) step.textContent = s;
-  // a background errand's pill opens its tab (and, once finished, goes away); any other finished pill just goes away
+  const finished = !RUNNING.includes(t.state);
+  const open = (Date.now() - born.get(t.id) < PEEK) || (finished && Date.now() - (t.ended || t.t) < PEEK) || (!finished && t.tab != null && t.tab === activeId && !folded.has(t.id));
+  li.className = [t.state, t.bg && 'bg', t.repeat && 'repeat', open && 'open'].filter(Boolean).join(' ');
+  li.querySelector('b').textContent = t.goal;
+  li.querySelector('.step').textContent = t.step || LABEL[t.state];
+  li.title = `${t.goal}: ${t.step || LABEL[t.state]}`;
+  li.ariaLabel = li.title;
+  // a closed pill opens on click; an open one takes you to its tab (or goes away once finished)
   li.onclick = () => {
-    if (t.tab) nova.switchTo(t.tab);
-    if (!['working', 'asking'].includes(t.state)) { dismissed.add(t.id); render(); }
+    if (!li.classList.contains('open')) { folded.delete(t.id); born.set(t.id, Date.now()); return render(); }
+    if (t.tab != null && t.tab !== activeId) nova.switchTo(t.tab);
+    else if (finished) { dismissed.add(t.id); render(); }
   };
   return li;
 }
 function render(tasks = last) {
   last = tasks;
-  const shown = tasks.filter(live).slice(-6).reverse(); // newest on top
+  const shown = tasks.filter(live).slice(-6);
   const keep = new Set(shown.map(t => t.id));
   for (const [id, li] of pills) if (!keep.has(id)) { li.remove(); pills.delete(id); }
   shown.forEach((t, k) => { const li = pill(t); if (list.children[k] !== li) list.insertBefore(li, list.children[k] || null); });
-  // the window gives this view exactly the pills' height, so the page below stays clickable
-  const h = shown.length ? Math.ceil(list.getBoundingClientRect().height) : 0;
-  if (h !== lastH) { lastH = h; nova.send('sideHeight', { h }); }
+  // the window gives this view exactly the pills' size, so the page around them stays clickable
+  // (wide enough for an open pill before it slides out, or it would be clipped mid-way)
+  requestAnimationFrame(() => {
+    const anyOpen = [...pills.values()].some(li => li.classList.contains('open'));
+    const size = shown.length ? `${anyOpen ? 364 : 44}x${Math.ceil(list.getBoundingClientRect().height) + 2}` : '0x0';
+    if (size !== lastSize) { lastSize = size; const [w, h] = size.split('x').map(Number); nova.send('sideHeight', { w, h }); }
+  });
 }
+// a task that moves to another tab is unfolded again
+nova.on('tabs', m => { if (m.activeId !== activeId) { activeId = m.activeId; render(); } });
 nova.on('brain', m => m.type === 'tasks' && render(m.tasks));
 nova.getTasks().then(render);
-setInterval(() => render(), 3000); // let finished pills go once they've lingered
+setInterval(() => render(), 1000); // peeks tuck in, finished pills leave
+// ---------- the browser's accent colour, same key as the shell ----------
+nova.get('local', ['accent', 'theme']).then(s => paint(s));
+nova.on('storage-changed', c => { if ('accent' in c || 'theme' in c) nova.get('local', ['accent', 'theme']).then(paint); });
+function paint(s) {
+  document.body.dataset.theme = ['street', 'day', 'classic'].includes(s.theme) ? s.theme : 'street';
+  if (/^#[0-9a-f]{6}$/i.test(s.accent || '')) document.body.style.setProperty('--accent', s.accent); else document.body.style.removeProperty('--accent');
+}
