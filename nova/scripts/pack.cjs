@@ -1,0 +1,24 @@
+// Assemble a portable Windows build of AccessNull: Electron's runtime + only the app files it needs. Never the keys.
+const fs = require('fs'), path = require('path'); // npm run pack  →  dist/AccessNull (then zip it for a release)
+const R = path.resolve(__dirname, '..', '..');
+const B = path.join(R, 'dist'), O = B + '/AccessNull', A = O + '/resources/app';
+fs.rmSync(B, { recursive: true, force: true });
+fs.cpSync(R + '/nova/node_modules/electron/dist', O, { recursive: true });
+fs.renameSync(O + '/electron.exe', O + '/AccessNull.exe');
+const skip = /^(install-shortcut\.ps1|\.gitignore|package-lock\.json)$/;
+fs.mkdirSync(A + '/nova/node_modules', { recursive: true });
+for (const f of fs.readdirSync(R + '/nova', { withFileTypes: true })) if (f.isFile() && !skip.test(f.name)) fs.copyFileSync(`${R}/nova/${f.name}`, `${A}/nova/${f.name}`);
+for (const m of ['ws', 'sherpa-onnx-node', 'sherpa-onnx-win-x64']) fs.cpSync(`${R}/nova/node_modules/${m}`, `${A}/nova/node_modules/${m}`, { recursive: true });
+const M = 'models/sherpa-onnx-kws-zipformer-gigaspeech-3.3M-2024-01-01';
+fs.cpSync(`${R}/nova/${M}`, `${A}/nova/${M}`, { recursive: true, filter: s => !/test_wavs/.test(s) });
+fs.cpSync(R + '/extension', A + '/extension', { recursive: true, filter: s => !/keys\.local\.json$/.test(s) });
+fs.writeFileSync(A + '/package.json', JSON.stringify({ name: 'accessnull', productName: 'AccessNull', version: '0.2.0', main: 'nova/main.js' }, null, 2));
+// checks
+const walk = d => fs.readdirSync(d, { withFileTypes: true }).flatMap(e => e.isDirectory() ? walk(path.join(d, e.name)) : [path.join(d, e.name)]);
+const all = walk(O);
+const leaked = all.filter(f => /keys\.local\.json$/.test(f));
+const mb = all.reduce((s, f) => s + fs.statSync(f).size, 0) / 1048576;
+// any file in the app holding one of the real key values?
+const keys = Object.values((fs.existsSync(R + '/extension/keys.local.json') ? JSON.parse(fs.readFileSync(R + '/extension/keys.local.json', 'utf8')) : {})).filter(v => typeof v === 'string' && v.length > 20);
+const hits = walk(A).filter(f => fs.statSync(f).size < 5e6).filter(f => { const s = fs.readFileSync(f, 'latin1'); return keys.some(k => s.includes(k)); });
+console.log({ files: all.length, mb: Math.round(mb), keysFile: leaked.length, filesContainingAKey: hits.length });

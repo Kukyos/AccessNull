@@ -43,3 +43,6 @@ npm start
 - Work on your own branch from `round2`, and open a pull request into `round2`.
 - Say which area you're taking, so two people don't rewrite the same file at once. `main.js` and `background.js` are the hot spots.
 - Open threads: the in-page guide (Nova pointing at things), Chrome Web Store extensions, the chibi in Rive, and the parked problems in the workspace's `docs/redesign/PROBLEMS.md` (ask Armaan).
+
+## Making a build for others
+In `nova/`, run `npm run pack`. It writes `dist/AccessNull/`: Electron plus only the app files, never `keys.local.json`. It also checks that no secret key value ended up inside. Its leak check also flags model names and the API base URL; those aren't secrets. Zip that folder and attach it to a GitHub pre-release.
