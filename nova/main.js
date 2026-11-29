@@ -766,6 +766,7 @@ app.on('window-all-closed', () => app.quit());
 globalThis.__nova = {
   tabs: () => tabs.map(info),
   caption, // tests: what the ears would show, without a microphone
+  wake: () => (wake ? 'on' : wakeMissing ? 'missing' : 'not started'),
   views: () => ({ ticker: ticker?.getVisible() ? ticker.getBounds() : null, side: side?.getVisible() ? side.getBounds() : null, page: active()?.view.getBounds() }),
   async shot(dir) {
     fs.writeFileSync(path.join(dir, 'line.png'), (await shell.webContents.capturePage()).toPNG());
