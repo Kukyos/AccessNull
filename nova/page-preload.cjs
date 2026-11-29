@@ -27,7 +27,7 @@ ipcRenderer.on('storage-changed', (_e, changes, area) => {
   if (v) window.__accessnull?.applyView(v);
 });
 
-// a site's notifications ("New message from Pooja") also reach Nova, who reads them out.
+// a site's notifications ("New message from Ravi") also reach Nova, who reads them out.
 // The page's own Notification is wrapped in its world; the text comes back here by postMessage.
 require('electron').webFrame.executeJavaScript(`(() => {
   const tell = (title, o) => window.postMessage({ __novaNote: { title: String(title), body: String(o?.body || '') } }, location.origin);

@@ -4,7 +4,7 @@
 
 Say what you want done: *"find me a steel water bottle under 300 rupees and check out"*, *"keep only the products and hide anything sponsored"*, *"what's on the screen?"*. Nova does it on the real website, tells you what's happening in a natural voice, and asks you out loud before anything that can't be undone (paying, ordering, sending, deleting). She can also **reshape any website** for the person using it: keep only what they need, bigger text, high contrast, and she remembers it per site.
 
-Built for **wHACKiest 2026 · Track 2: Beyond the Browser** by Team null (A M Armaan, Pooja Shree Ravichandar, Karunya University).
+Built for **wHACKiest 2026 · Track 2: Beyond the Browser** by Team null (A M Armaan, Karunya University).
 
 ## What Nova does
 
@@ -12,7 +12,7 @@ Built for **wHACKiest 2026 · Track 2: Beyond the Browser** by Team null (A M Ar
 |---|---|
 | **Goal mode** | One sentence becomes a multi-step task on the live site, with narration as she goes. Corrections ("actually, under 200") steer a running task; new requests queue up. |
 | **Background errands** | While you watch or listen to something, a new request runs in its own hidden tab: your video keeps playing (it ducks while she talks) and you hear only the answer. Say "in the background" to ask for it anywhere, "switch to it" to look, "switch back" to return, "what are you doing" for progress. Two at once; questions from the background wait for a quiet moment and name their task. "Every 15 minutes, check my mail for job replies" repeats and speaks only when something changed. |
-| **A real browser, by voice** | Find on the page ("find refund on this page" reads the sentence), reopen a closed tab, private tabs, which tab is playing and "mute the other tabs", timers and reminders, site notifications read out ("WhatsApp: new message from Pooja"), history search ("the recipe I read yesterday"), tabs restored on restart, sleeping tabs after 30 idle minutes. |
+| **A real browser, by voice** | Find on the page ("find refund on this page" reads the sentence), reopen a closed tab, private tabs, which tab is playing and "mute the other tabs", timers and reminders, site notifications read out ("WhatsApp: new message from Ravi"), history search ("the recipe I read yesterday"), tabs restored on restart, sleeping tabs after 30 idle minutes. |
 | **Safety in code** | Pay / order / send / submit / delete need a spoken "yes"; a "no" ends the task. She never types passwords, card numbers or one-time codes. |
 | **Reshapes the web** | "Keep only the search box and the products, hide anything sponsored", "bigger text", "dark mode", "easier to read"; "always show Amazon like this" is remembered per site. |
 | **Does what a person can** | Tabs, real key presses and site shortcuts, video controls (volume, full screen, skip ads), downloads straight to Downloads, reading aloud. |
@@ -58,7 +58,7 @@ docs/        architecture, roadmap, AccessPoint docs
 
 ## Team null
 
-A M Armaan · Pooja Shree Ravichandar
+A M Armaan
 
 
 

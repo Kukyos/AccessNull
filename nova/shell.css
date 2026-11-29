@@ -62,6 +62,33 @@ button, input, select { font: inherit; color: inherit; }
 .orb i { position: absolute; inset: 10px; border-radius: 50%; background: var(--paper); transition: inset .35s; }
 .orb:focus-visible { outline-offset: 4px; border-radius: 50%; }
 .orb[aria-pressed=true] i { inset: calc(13px - var(--level) * 5px); }
+
+/* chibi Nova (placeholder art): idle breathes and blinks; listening tilts in, thinking looks up, speaking talks, asking tilts with a "?" */
+.chibi { --hair: #3B2E5A; --eyes: #2B2440; --outfit: #5E5CE6; flex: none; width: 50px; height: 56px; margin: -8px 0 -10px -6px; }
+.chibi svg { width: 100%; height: 100%; overflow: visible; }
+.cb-hair { fill: var(--hair); } .cb-eyes ellipse { fill: var(--eyes); } .cb-body { fill: var(--outfit); }
+.cb-head { transform-origin: 32px 50px; transition: transform .35s cubic-bezier(.2, .9, .3, 1.2); }
+.cb-eyes { transform-origin: 32px 32px; transition: transform .25s; }
+.cb-eyes > * { transform-origin: 32px 32px; animation: cb-blink 4.6s infinite; }
+.cb-talk, .cb-think, .cb-q { opacity: 0; transition: opacity .2s; }
+.cb-think circle { fill: var(--muted); }
+.cb-q { font: 700 15px "Atkinson Hyperlegible", sans-serif; fill: #FF375F; }
+.chibi svg { animation: cb-breathe 3.4s ease-in-out infinite; transform-origin: 32px 72px; }
+body.listening .cb-head { transform: rotate(-7deg); }
+body.listening .cb-eyes { transform: scale(1.12); }
+body.working .cb-eyes { transform: translateY(-2.5px); }
+body.working .cb-think { opacity: 1; }
+body.working .cb-think circle { animation: cb-dot 1.2s infinite; }
+body.working .cb-think circle:nth-child(2) { animation-delay: .2s; } body.working .cb-think circle:nth-child(3) { animation-delay: .4s; }
+body.speaking .cb-smile { opacity: 0; }
+body.speaking .cb-talk { opacity: 1; animation: cb-talk .28s ease-in-out infinite alternate; transform-origin: 32px 41px; }
+body.asking .cb-head { transform: rotate(7deg); }
+body.asking .cb-q { opacity: 1; }
+@keyframes cb-breathe { 50% { transform: translateY(.8px) scaleY(.985); } }
+@keyframes cb-blink { 0%, 93%, 100% { transform: scaleY(1); } 96% { transform: scaleY(.1); } }
+@keyframes cb-dot { 50% { transform: translateY(-2px); opacity: .4; } }
+@keyframes cb-talk { from { transform: scaleY(.35); } to { transform: scaleY(1.1); } }
+@media (prefers-reduced-motion: reduce) { .chibi *, .chibi svg { animation: none !important; } }
 body.working .orb { animation: turn 1.6s linear infinite; }
 body.working .orb i { inset: 12px; }
 @keyframes turn { to { transform: rotate(360deg); } }

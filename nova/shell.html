@@ -26,6 +26,24 @@
   </div>
   <div id="line" class="line">
     <button id="orb" class="orb" aria-label="Talk to Nova (Alt+Shift+A)" aria-pressed="false"><i></i></button>
+    <!-- ponytail: placeholder chibi Nova (original SVG) until the designer's art lands; states come from body classes -->
+    <div class="chibi" aria-hidden="true"><svg viewBox="0 0 64 72">
+      <path class="cb-body" d="M19 72C19 57 24 50 32 50s13 7 13 22Z"/><path d="M28 50l4 5 4-5" fill="#fff"/>
+      <g class="cb-head">
+        <path class="cb-hair" d="M10 36C8 15 21 6 32 6s24 9 22 30v14c-4-4-6-9-6-14H16c0 5-2 10-6 14Z"/>
+        <circle cx="32" cy="30" r="19" fill="#FFE3D3"/>
+        <path class="cb-hair" d="M13 30c1-14 11-20 19-20 10 0 19 6 19 20-5-6-9-10-13-11-2 5-8 7-14 5-2-2-4-2-6 0s-4 4-5 6Z"/>
+        <rect x="42" y="14" width="9" height="3.4" rx="1.7" transform="rotate(28 46 15)" fill="url(#cb-spec)"/>
+        <g class="cb-eyes"><ellipse cx="25" cy="32" rx="3" ry="4"/><ellipse cx="39" cy="32" rx="3" ry="4"/>
+          <circle cx="26" cy="30.5" r="1.1" fill="#fff"/><circle cx="40" cy="30.5" r="1.1" fill="#fff"/></g>
+        <ellipse cx="20" cy="38" rx="3" ry="1.6" fill="#FF8FA3" opacity=".5"/><ellipse cx="44" cy="38" rx="3" ry="1.6" fill="#FF8FA3" opacity=".5"/>
+        <path class="cb-smile" d="M29 40q3 2.5 6 0" fill="none" stroke="#7A3B3B" stroke-width="1.4" stroke-linecap="round"/>
+        <ellipse class="cb-talk" cx="32" cy="41" rx="2.6" ry="2" fill="#7A3B3B"/>
+      </g>
+      <g class="cb-think"><circle cx="54" cy="10" r="2"/><circle cx="59" cy="6" r="2"/><circle cx="64" cy="2" r="2"/></g>
+      <text class="cb-q" x="54" y="14">?</text>
+      <defs><linearGradient id="cb-spec"><stop offset="0" stop-color="#FFD60A"/><stop offset=".5" stop-color="#FF375F"/><stop offset="1" stop-color="#0A84FF"/></linearGradient></defs>
+    </svg></div>
     <div id="caption" role="status" aria-live="polite">
       <p id="said" class="said"></p>
       <p id="nova" class="nova">Press Alt Shift A and say what you want done.</p>

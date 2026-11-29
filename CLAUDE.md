@@ -2,7 +2,7 @@
 
 Repo has three projects. **`nova/` (the AccessNull browser) + `extension/` (Nova's brain, shared)** are the live work.
 
-- `extension/`: **AccessNull**, the browser agent. wHACKiest 2026 Track 2 entry (Team null: A M Armaan, Pooja Shree Ravichandar). Chrome/Edge MV3, plain JS ES modules, **no build step, no dependencies**. Load unpacked.
+- `extension/`: **AccessNull**, the browser agent. wHACKiest 2026 Track 2 entry (Team null: A M Armaan). Chrome/Edge MV3, plain JS ES modules, **no build step, no dependencies**. Load unpacked.
 - `nova/`: **AccessNull browser**, Electron 45 shell built around Nova. `main.js` gives the extension's `background.js`/`agent.js` a `chrome` shim (tabs, storage, messaging, capture), Speko streaming speech-to-text (ears) and ElevenLabs (voice). `page-preload.cjs` loads `content.js` into every page. `shell.*` = tabs, toolbar, Nova's caption line, sheets. Run `npm start` in `nova/`.
 - `src/` + root Vite config: **AccessPoint**, older head-pointer React app (MediaPipe). Reference for porting the head pointer. Docs in `docs/ACCESSPOINT.md`, `SETUP.md`.
 

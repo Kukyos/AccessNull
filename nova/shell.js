@@ -16,6 +16,8 @@ nova.on('storage-changed', c => { if (c.name) { myName = c.name.newValue || 'Nov
 function showUi(ui = {}) {
   const st = ui.state || 'idle';
   body.classList.toggle('working', st === 'working');
+  body.classList.toggle('asking', st === 'confirm');
+  body.classList.toggle('listening', listening);
   $('ask').hidden = st !== 'confirm';
   if (st === 'confirm') $('yes').focus();
   if (st === 'heard') { said.className = 'said'; said.textContent = ui.text; novaLine.className = 'nova quiet'; novaLine.textContent = 'On it…'; return; }
