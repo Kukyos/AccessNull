@@ -34,7 +34,10 @@ const STORE = () => path.join(app.getPath('userData'), 'nova-storage.bin');
 const OLD_STORE = () => path.join(app.getPath('userData'), 'nova-storage.json');
 function loadStore() {
   try { return JSON.parse(safeStorage.decryptString(fs.readFileSync(STORE()))); } catch {}
-  try { const d = JSON.parse(fs.readFileSync(OLD_STORE(), 'utf8')); fs.rmSync(OLD_STORE()); return d; } catch { return {}; } // one-time move from the plaintext file
+  let d = {};
+  try { d = JSON.parse(fs.readFileSync(OLD_STORE(), 'utf8')); } catch { return d; }
+  try { fs.rmSync(OLD_STORE()); } catch {} // one-time move from the plaintext file; a failed delete must not lose the settings
+  return d;
 }
 const areas = { local: {}, session: {} };
 const storageListeners = [];
