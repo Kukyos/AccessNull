@@ -30,7 +30,7 @@ if (process.env.NOVA_FAKE_MIC) {
   app.commandLine.appendSwitch('use-file-for-fake-audio-capture', process.env.NOVA_FAKE_MIC);
 }
 
-let win, shell, side, shellH = 150, sheetOpen = false, fullTab = null, sideH = 0;
+let win, shell, side, shellH = 150, shellSide = 0, sheetOpen = false, fullTab = null, sideH = 0; // shellSide: width of the tab sidebar (0 = tabs on top)
 const SIDE_W = 340; // the floating task pills, top right over the page // fullTab: a page showing a video full screen
 const log = (...a) => process.env.NOVA_DEBUG && console.log('[nova]', ...a);
 
@@ -155,10 +155,14 @@ function layout() {
   if (!win) return;
   const { width, height } = win.getContentBounds();
   const top = fullTab === activeId ? 0 : shellH;
+  const left = top === 0 ? 0 : shellSide; // tabs down the side: the page sits right of them
   shell.setVisible(top !== 0);
+  // side tabs: the shell fills the window underneath, and the page view goes on top of it at its spot
+  if (left) shell.setBounds({ x: 0, y: 0, width, height }), win.contentView.addChildView(shell);
   for (const t of tabs) {
     t.view.setVisible(t.id === activeId);
-    t.view.setBounds({ x: 0, y: top, width, height: Math.max(0, height - top) });
+    t.view.setBounds({ x: left, y: top, width: Math.max(0, width - left), height: Math.max(0, height - top) });
+    if (left && t.id === activeId) win.contentView.addChildView(t.view);
   }
   // task pills float over the top-right of the page; the view is only as tall as the pills, so the rest of the page stays clickable
   const showSide = side && top !== 0 && areas.local.panel !== 'off' && sideH > 0 && width > 700;
@@ -167,9 +171,11 @@ function layout() {
     side.setBounds({ x: width - SIDE_W - 22, y: top + 14, width: SIDE_W, height: Math.min(sideH, Math.max(0, height - top - 28)) });
     win.contentView.addChildView(side); // above the page, below the voice line
   }
-  // the voice line covers the whole window only while a sheet is open
-  shell.setBounds({ x: 0, y: 0, width, height: sheetOpen ? height : top });
-  win.contentView.addChildView(shell); // keep it on top
+  // the voice line covers the whole window only while a sheet is open (with side tabs it always does, under the page)
+  if (!left || sheetOpen) {
+    shell.setBounds({ x: 0, y: 0, width, height: sheetOpen || left ? height : top });
+    win.contentView.addChildView(shell); // keep it on top
+  }
 }
 function pushTabs() {
   shell?.webContents.send('tabs', { tabs: tabs.map(info), activeId });
@@ -534,7 +540,8 @@ ipcMain.on('shell', async (_e, m) => {
   else if (m.type === 'toggle') commandListeners.forEach(f => f('toggle-listen'));
   else if (m.type === 'stop') toBrain({ type: 'stop' });
   else if (m.type === 'confirm') toBrain({ type: 'confirm', ok: m.ok });
-  else if (m.type === 'height') { shellH = m.h; layout(); }
+  else if (m.type === 'height') { shellH = m.h; shellSide = m.side || 0; layout(); }
+  else if (m.type === 'chrome-colors') { try { win.setTitleBarOverlay({ color: m.color, symbolColor: m.symbol, height: m.height }); } catch {} }
   else if (m.type === 'sideHeight') { if (m.h !== sideH) { sideH = m.h; layout(); } }
   else if (m.type === 'sheet') { sheetOpen = m.open; layout(); }
   else if (m.type === 'look') {
@@ -684,7 +691,7 @@ app.whenReady().then(async () => {
   permissions(priv, true); // private tabs ask every time and remember nothing
   watchDownloads(priv);
   win = new BaseWindow({ width: 1440, height: 900, minWidth: 720, minHeight: 480, title: 'AccessNull', icon: path.join(HERE, 'icon.ico'),
-    titleBarStyle: 'hidden', titleBarOverlay: { color: '#F1F0F6', symbolColor: '#1C1B22', height: 40 }, backgroundColor: '#FBFBFD' });
+    titleBarStyle: 'hidden', titleBarOverlay: { color: '#0B0B0D', symbolColor: '#F4F4EF', height: 44 }, backgroundColor: '#141418' }); // Street colours until the shell sends the theme's
   shell = new WebContentsView({ webPreferences: { preload: path.join(HERE, 'shell-preload.cjs'), contextIsolation: true, sandbox: true } });
   shell.setBackgroundColor('#00000000');
   shell.webContents.on('before-input-event', (e, input) => keys(e, input));

@@ -3,11 +3,16 @@ const $ = id => document.getElementById(id);
 const said = $('said'), novaLine = $('nova'), body = document.body;
 
 // ---------- height: the page sits right under the line, however many lines the caption needs ----------
-new ResizeObserver(() => {
-  const h = Math.ceil($('chrome').getBoundingClientRect().height);
+// with the tabs down the side the shell fills the window: the page sits right of the sidebar and under the line
+function reportHeight() {
+  const side = body.dataset.tabs === 'side';
+  const h = Math.ceil(side ? $('line').getBoundingClientRect().bottom : $('chrome').getBoundingClientRect().height);
   document.documentElement.style.setProperty('--chrome-h', h + 'px');
-  nova.send('height', { h });
-}).observe($('chrome'));
+  nova.send('height', { h, side: side ? Math.ceil($('tabs').getBoundingClientRect().width) : 0 });
+  placeChibi();
+}
+const sizes = new ResizeObserver(reportHeight);
+sizes.observe($('chrome')); sizes.observe($('line'));
 
 // ---------- what the brain shows ----------
 let listening = false, myName = 'Nova';
@@ -100,7 +105,69 @@ nova.on('tabs', ({ tabs, activeId }) => {
     return b;
   }), Object.assign(document.createElement('button'), { className: 'newtab', textContent: '+', ariaLabel: 'New tab (Ctrl+T)', onclick: () => nova.send('newTab') }));
   if (!$('sheet-look').hidden) nova.wantView();
+  placeChibi();
 });
+
+// ---------- chibi Nova: perched just past the last tab, gloves over the strip's edge; in the voice line when the tabs fill the strip ----------
+function placeChibi() {
+  const cb = $('chibi');
+  if (body.dataset.tabs === 'side') { cb.classList.remove('in-line'); if (cb.parentElement !== $('chrome')) $('chrome').append(cb); return; }
+  const strip = $('tabs').getBoundingClientRect(), nt = $('tabs').querySelector('.newtab');
+  const x = Math.round((nt ? nt.getBoundingClientRect().right : strip.left + 12) + 10 - $('chrome').getBoundingClientRect().left);
+  if (x + 58 <= strip.right - 150) {
+    cb.classList.remove('in-line');
+    if (cb.parentElement !== $('chrome')) $('chrome').append(cb);
+    cb.style.setProperty('--cb-x', x + 'px');
+  } else {
+    cb.classList.add('in-line');
+    if (cb.parentElement !== $('line')) $('line').insertBefore(cb, $('caption'));
+  }
+}
+addEventListener('resize', placeChibi);
+
+// ---------- the browser's style: theme, accent colour, tab layout, avatar. Same keys the voice commands change ----------
+const SWATCHES = { lime: '#D4FF2A', yellow: '#FFD400', orange: '#FF7A1A', red: '#FF4545', pink: '#FF3B8D', purple: '#A66BFF', blue: '#4D8BFF', cyan: '#2AD4FF', green: '#3DFF8B' };
+const STYLE_KEYS = ['theme', 'accent', 'tabLayout', 'avatar'];
+let style = {};
+// text on the accent: whichever of near-black or white contrasts more
+function onAccent(hex) {
+  const [r, g, b] = [1, 3, 5].map(i => parseInt(hex.slice(i, i + 2), 16) / 255).map(c => c <= 0.03928 ? c / 12.92 : ((c + 0.055) / 1.055) ** 2.4);
+  const L = 0.2126 * r + 0.7152 * g + 0.0722 * b;
+  return (L + 0.05) / 0.05 >= 1.05 / (L + 0.05) ? '#0B0B0D' : '#FFFFFF';
+}
+function applyStyle(s) {
+  style = { ...style, ...s };
+  const wasSide = body.dataset.tabs === 'side';
+  body.dataset.theme = ['street', 'day', 'classic'].includes(style.theme) ? style.theme : 'street';
+  body.dataset.tabs = style.tabLayout === 'side' ? 'side' : 'top';
+  if (/^#[0-9a-f]{6}$/i.test(style.accent || '')) { body.style.setProperty('--accent', style.accent); body.style.setProperty('--on-accent', onAccent(style.accent)); }
+  else { body.style.removeProperty('--accent'); body.style.removeProperty('--on-accent'); }
+  body.classList.toggle('no-avatar', style.avatar === 'off');
+  for (const seg of document.querySelectorAll('#sheet-style .seg')) for (const b of seg.children) b.setAttribute('aria-checked', String(b.dataset.v === body.dataset[seg.dataset.key === 'theme' ? 'theme' : 'tabs']));
+  for (const b of $('swatches').children) b.setAttribute('aria-checked', String(b.dataset.c.toLowerCase() === (style.accent || '').toLowerCase()));
+  $('avatar').checked = style.avatar !== 'off';
+  const css = getComputedStyle(body);
+  $('accent-pick').value = css.getPropertyValue('--accent').trim() || '#D4FF2A';
+  // the window buttons (minimise, close) sit on our strip: give them its colours
+  nova.send('chrome-colors', { color: css.getPropertyValue(body.dataset.tabs === 'side' ? '--bar' : '--strip').trim(), symbol: css.getPropertyValue('--ink').trim(), height: body.dataset.tabs === 'side' ? 50 : 44 });
+  if (wasSide !== (body.dataset.tabs === 'side')) reportHeight();
+  placeChibi();
+}
+for (const [name, c] of Object.entries(SWATCHES)) {
+  const b = document.createElement('button');
+  b.setAttribute('role', 'radio');
+  b.ariaLabel = b.title = name[0].toUpperCase() + name.slice(1);
+  b.dataset.c = c;
+  b.style.setProperty('--c', c);
+  b.onclick = () => nova.set('local', { accent: c });
+  $('swatches').append(b);
+}
+for (const seg of document.querySelectorAll('#sheet-style .seg')) for (const b of seg.children) b.onclick = () => nova.set('local', { [seg.dataset.key]: b.dataset.v });
+$('accent-pick').onchange = e => nova.set('local', { accent: e.target.value });
+$('avatar').onchange = e => nova.set('local', { avatar: e.target.checked ? 'on' : 'off' });
+$('paint').onclick = () => ($('sheet-style').hidden ? openSheet('style') : closeSheets());
+nova.get('local', STYLE_KEYS).then(applyStyle);
+nova.on('storage-changed', c => { const s = {}; for (const k of STYLE_KEYS) if (k in c) s[k] = c[k].newValue; if (Object.keys(s).length) applyStyle(s); });
 
 // ---------- sheets ----------
 function openSheet(which) {

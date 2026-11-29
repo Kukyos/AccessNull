@@ -167,6 +167,23 @@ async function setSetting(key, value) {
     const rate = Math.min(1.6, Math.max(0.7, /fast|quick/.test(v) ? cur + 0.2 : /slow/.test(v) ? cur - 0.2 : +v || 1));
     await chrome.storage.local.set({ rate: String(rate) });
     msg = rate > cur ? "Okay, I'll speak faster." : rate < cur ? "Okay, I'll speak slower." : 'Okay.';
+  } else if (key === 'theme') {
+    const theme = /light|day|bright|white/.test(v) ? 'day' : /classic|original|old|soft/.test(v) ? 'classic' : 'street';
+    await chrome.storage.local.set({ theme });
+    msg = { day: 'Okay, the light theme.', classic: 'Okay, back to the classic look.', street: 'Okay, the dark street theme.' }[theme];
+  } else if (key === 'accent') {
+    const name = Object.keys(ACCENTS).find(k => v.includes(k));
+    const hex = /^#[0-9a-f]{6}$/.test(v) ? v : ACCENTS[name];
+    if (!hex) msg = `I can make the browser ${Object.keys(ACCENTS).slice(0, 9).join(', ')}.`;
+    else await chrome.storage.local.set({ accent: hex }), (msg = `Okay, the browser is ${name || 'that colour'} now.`);
+  } else if (key === 'tabs') {
+    const sideways = /side|left|vertical/.test(v);
+    await chrome.storage.local.set({ tabLayout: sideways ? 'side' : 'top' });
+    msg = sideways ? 'Your tabs are down the side now.' : 'Your tabs are back on top.';
+  } else if (key === 'avatar') {
+    const off = /off|no|false|hide/.test(v);
+    await chrome.storage.local.set({ avatar: off ? 'off' : 'on' });
+    msg = off ? "Okay, I'll stay out of sight. I'm still listening." : 'Here I am.';
   } else msg = `I can't change ${key}.`;
   trace('set', { text: `${key}=${v}` });
   return { msg, settings: await getSettings() };
@@ -190,7 +207,20 @@ const SETTING_CMDS = [
   [/^(speak|talk) (slower|more slowly)\b/, 'rate', 'slower'],
   [/^(stop|don'?t) (reading|announcing|telling me)( out| me)? (the )?notifications\b|^(mute|silence) (the )?notifications\b/, 'notes', 'off'],
   [/^(read|announce|tell me)( out| me)? (the |my )?notifications\b/, 'notes', 'on'],
+  // the browser's own look ("dark mode" alone stays the page restyle)
+  [/^(put|move|show)( the| my)? tabs (on|to|down) the (side|left)\b|^(use )?(vertical|side) tabs\b|^tabs on the side\b/, 'tabs', 'side'],
+  [/^(put|move)( the| my)? tabs (back )?(on|to|at|up) (the )?top\b|^(use )?(horizontal|top) tabs\b|^tabs on top\b/, 'tabs', 'top'],
+  [/^((use|switch to|turn on) )?(the )?(light|day) theme\b|^make the browser (light|white|bright)\b/, 'theme', 'day'],
+  [/^((use|switch to|turn on) )?(the )?(dark|street|night) theme\b|^make the browser dark\b/, 'theme', 'street'],
+  [/^((use|switch to|go back to) )?(the )?(classic|original|old) (theme|look)\b/, 'theme', 'classic'],
+  [/^(hide|remove)( your| the)? (avatar|character|chibi)\b|^hide yourself\b/, 'avatar', 'off'],
+  [/^show( your| the)? (avatar|character|chibi)\b|^show yourself\b/, 'avatar', 'on'],
 ];
+// the browser's accent colours (the shell's swatches use the same values)
+const ACCENTS = { lime: '#D4FF2A', yellow: '#FFD400', orange: '#FF7A1A', red: '#FF4545', pink: '#FF3B8D', purple: '#A66BFF', blue: '#4D8BFF', cyan: '#2AD4FF', green: '#3DFF8B',
+  gold: '#FFD400', magenta: '#FF3B8D', violet: '#A66BFF', teal: '#2AD4FF' };
+// "make the browser purple", "turn it pink", "change the colour to cyan"
+const ACCENT = new RegExp(`^(?:please )?(?:make|turn|change|set|paint)(?: the)?(?: browser| theme| app| accent| colou?r| tabs| it)*(?: to| into)? (${Object.keys(ACCENTS).join('|')})\\b`);
 // phrases can carry two settings: "stop screen reading and just do what I say"
 const CLAUSES = t => t.split(/,|\band\b|\balso\b/).map(x => x.trim()).filter(Boolean);
 const voiceSettingMatch = async t => CLAUSES(t).some(c => SETTING_CMDS.some(([re]) => re.test(c)));
@@ -201,6 +231,13 @@ async function voiceSetting(t) {
   const pm = !SETTING_CMDS.some(([re]) => re.test(t)) && t.match(PERSONA);
   if (pm) {
     const r = await setSetting('personality', /^(talk|speak|act|sound) like/.test(t) ? `like ${pm[1]}` : /^be (a bit )?more/.test(t) ? `more ${pm[1]}` : pm[1]);
+    show('done', r.msg);
+    speak(r.msg);
+    return true;
+  }
+  const ac = t.match(ACCENT);
+  if (ac) {
+    const r = await setSetting('accent', ac[1]);
     show('done', r.msg);
     speak(r.msg);
     return true;
