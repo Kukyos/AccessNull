@@ -607,9 +607,11 @@ let getSettings, askUser;
 const ASKED = { media: 'use your microphone or camera', geolocation: 'know your location', notifications: 'show you notifications' };
 const permKey = (perm, d) => perm === 'media' ? `media:${[...(d?.mediaTypes || ['audio'])].sort().join('+')}` : perm;
 function permissions(s, priv) {
-  s.setPermissionCheckHandler((_wc, perm, origin) => ['fullscreen', 'clipboard-sanitized-write'].includes(perm) || (!priv && areas.local.sitePerms?.[origin]?.[perm] === true));
+  // Nova's own pages (the voice line with her microphone, the dashboard) are files we ship, never a website: always allowed
+  const ours = url => /^file:/.test(url || '');
+  s.setPermissionCheckHandler((_wc, perm, origin, d) => ours(d?.requestingUrl || origin) || ['fullscreen', 'clipboard-sanitized-write'].includes(perm) || (!priv && areas.local.sitePerms?.[origin]?.[perm] === true));
   s.setPermissionRequestHandler(async (_wc, perm, cb, d) => {
-    if (['fullscreen', 'clipboard-sanitized-write'].includes(perm)) return cb(true);
+    if (ours(d?.requestingUrl) || ['fullscreen', 'clipboard-sanitized-write'].includes(perm)) return cb(true);
     if (!ASKED[perm] || !askUser) return cb(false);
     const origin = new URL(d?.requestingUrl || 'about:blank').origin, key = permKey(perm, d);
     const saved = areas.local.sitePerms?.[origin]?.[key];
