@@ -142,10 +142,10 @@ function applyStyle(s) {
   body.dataset.tabs = style.tabLayout === 'side' ? 'side' : 'top';
   if (/^#[0-9a-f]{6}$/i.test(style.accent || '')) { body.style.setProperty('--accent', style.accent); body.style.setProperty('--on-accent', onAccent(style.accent)); }
   else { body.style.removeProperty('--accent'); body.style.removeProperty('--on-accent'); }
-  body.classList.toggle('no-avatar', style.avatar === 'off');
+  body.classList.toggle('no-avatar', style.avatar !== 'on'); // off by default until the real (Rive) art exists
   for (const seg of document.querySelectorAll('#sheet-style .seg')) for (const b of seg.children) b.setAttribute('aria-checked', String(b.dataset.v === body.dataset[seg.dataset.key === 'theme' ? 'theme' : 'tabs']));
   for (const b of $('swatches').children) b.setAttribute('aria-checked', String(b.dataset.c.toLowerCase() === (style.accent || '').toLowerCase()));
-  $('avatar').checked = style.avatar !== 'off';
+  $('avatar').checked = style.avatar === 'on';
   const css = getComputedStyle(body);
   $('accent-pick').value = css.getPropertyValue('--accent').trim() || '#D4FF2A';
   // the window buttons (minimise, close) sit on our strip: give them its colours
