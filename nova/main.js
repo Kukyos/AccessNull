@@ -418,6 +418,7 @@ const ears = {
     shell?.webContents.send('mic', on);
     if (!on) return this.close();
     this.lang = SPEKO_LANG[(await area('local').get('lang')).lang || 'en-IN'] || 'en';
+    if (wakeMissing) shell?.webContents.send('caption', { kind: 'error', text: 'Her name is being listened for online: the on-device wake word isn\'t installed (run npm run fetch-model in nova).' });
     if (gateOpen()) this.open();
   },
   async open() {
@@ -479,8 +480,9 @@ function startWake() {
       ears.backlog = gate.ring.splice(0); // the name itself (last 2 s) goes first, so the brain hears "Nova, …"
       if (ears.on) ears.open();
     } });
-  } catch (e) { wake = null; log('wake word unavailable, streaming as before:', e.message); }
+  } catch (e) { wake = null; wakeMissing = true; log('wake word unavailable, streaming as before:', e.message); }
 }
+let wakeMissing = false; // said out loud on the voice line when listening starts: the privacy promise doesn't hold without it
 storageListeners.push(c => { if (c.name && wake) wake.setName(c.name.newValue || 'Nova'); });
 ipcMain.on('pcm', (_e, buf) => {
   if (!ears.on) return;
