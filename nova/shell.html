@@ -7,6 +7,7 @@
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Anton&family=Atkinson+Hyperlegible:ital,wght@0,400;0,700;1,400&display=swap">
 <link rel="stylesheet" href="shell.css">
+<link rel="stylesheet" href="chibi.css">
 </head>
 <body data-theme="street" data-tabs="top">
 <header id="chrome">
@@ -39,37 +40,8 @@
     </div>
     <div class="voice" aria-hidden="true"></div>
   </div>
-  <!-- ponytail: placeholder chibi Nova (original SVG rig) until the real art lands; she perches on the tab strip with her gloves over its edge.
-       States come from body classes: listening, working, speaking, asking. -->
-  <div id="chibi" class="chibi" aria-hidden="true"><svg viewBox="0 0 80 80">
-    <g class="cb-all">
-      <rect x="35.5" y="42" width="9" height="12" rx="2.5" fill="#FFE1CF" stroke="var(--cb-line)" stroke-width="2"/>
-      <path class="cb-body" d="M23 82C23 60 30 51 40 51s17 9 17 31Z"/>
-      <path d="M31 52c3 5 15 5 18 0" fill="none" stroke="var(--cb-line)" stroke-width="2"/>
-      <path d="M36 55v6M44 55v6" stroke="var(--cb-line)" stroke-width="1.6" stroke-linecap="round"/>
-      <circle cx="47" cy="66" r="3.4" fill="var(--cb-line)"/><circle cx="47" cy="66" r="1.4" class="cb-acc"/>
-      <g class="cb-head">
-        <path class="cb-hair" d="M20 34C18 14 30 7 40 7s22 7 20 27v10c-3-3-5-6-5-10H25c0 4-2 7-5 10Z"/>
-        <circle cx="40" cy="30" r="17" fill="#FFE1CF" stroke="var(--cb-line)" stroke-width="2.4"/>
-        <path class="cb-hair" d="M23 28c1-11 8-16 17-16s16 5 17 16c-4-5-8-8-11-9-2 5-9 7-15 4-2-1-4 0-6 2Z"/>
-        <path class="cb-acc" d="M44 13c3 2 5 5 6 8l-3-1c-1-3-2-5-3-7Z"/>
-        <g class="cb-eyes"><ellipse cx="33" cy="31" rx="2.7" ry="3.5"/><ellipse cx="47" cy="31" rx="2.7" ry="3.5"/>
-          <circle cx="34" cy="29.5" r="1" fill="#fff"/><circle cx="48" cy="29.5" r="1" fill="#fff"/></g>
-        <ellipse cx="28" cy="37" rx="2.6" ry="1.4" fill="#FF8FA3" opacity=".55"/><ellipse cx="52" cy="37" rx="2.6" ry="1.4" fill="#FF8FA3" opacity=".55"/>
-        <path class="cb-smile" d="M37 39q3 2.2 6 0" fill="none" stroke="#5A2A2A" stroke-width="1.4" stroke-linecap="round"/>
-        <ellipse class="cb-talk" cx="40" cy="39.5" rx="2.2" ry="1.8" fill="#5A2A2A"/>
-        <path d="M21 30C21 11 59 11 59 30" fill="none" stroke="var(--cb-line)" stroke-width="3.6"/>
-        <path d="M21 30C21 11 59 11 59 30" fill="none" class="cb-band" stroke-width="1.3"/>
-        <rect x="15.5" y="24" width="8" height="13" rx="3.6" fill="var(--cb-line)"/><rect class="cb-cup" x="17" y="26" width="5" height="9" rx="2.4"/>
-        <rect x="56.5" y="24" width="8" height="13" rx="3.6" fill="var(--cb-line)"/><rect class="cb-cup" x="58" y="26" width="5" height="9" rx="2.4"/>
-        <g class="cb-waves"><path d="M67 26q3 4.5 0 9"/><path d="M71 23q5 7.5 0 15"/></g>
-      </g>
-      <g class="cb-ml"><path d="M30 60C24 61 20 65 19 70" class="cb-arm-o"/><path d="M30 60C24 61 20 65 19 70" class="cb-arm"/><rect x="11" y="66" width="15" height="10" rx="5" fill="var(--cb-line)"/><path d="M15 68.5h7" class="cb-knuckle"/></g>
-      <g class="cb-mr"><path d="M50 60C56 61 60 65 61 70" class="cb-arm-o"/><path d="M50 60C56 61 60 65 61 70" class="cb-arm"/><rect x="54" y="66" width="15" height="10" rx="5" fill="var(--cb-line)"/><path d="M58 68.5h7" class="cb-knuckle"/></g>
-    </g>
-    <g class="cb-think"><circle cx="66" cy="24" r="2.2"/><circle cx="72" cy="20" r="2.2"/><circle cx="78" cy="16" r="2.2"/></g>
-    <g class="cb-q"><rect x="62" y="12" width="16" height="17" rx="4" transform="rotate(10 70 20)"/><text x="66.5" y="26" transform="rotate(10 70 20)">?</text></g>
-  </svg></div>
+  <!-- chibi Nova (chibi.js): perched on the tab strip; head and eyes follow the cursor. States come from body classes. -->
+  <div id="chibi" class="chibi" aria-hidden="true"></div>
 </header>
 
 <div id="scrim" class="scrim" hidden></div>
@@ -110,6 +82,15 @@
       <button role="radio" data-v="top" aria-checked="true">On top</button><button role="radio" data-v="side" aria-checked="false">On the side</button>
     </div></div>
   <label class="switch"><input type="checkbox" id="avatar"> <span>Show Nova on the tab strip</span></label>
+  <div id="avatar-look" class="alook">
+    <div class="alook-preview" id="alook-preview" aria-hidden="true"></div>
+    <div class="field"><span>Nova's look</span><div class="chips" role="group" aria-label="Presets" id="alook-presets"></div></div>
+    <div class="field"><span>Hair</span><div class="chips" role="radiogroup" aria-label="Hair" data-alook="hair"></div></div>
+    <div class="field"><span>Outfit</span><div class="chips" role="radiogroup" aria-label="Outfit" data-alook="jacket"></div></div>
+    <div class="field"><span>Accessory</span><div class="chips" role="radiogroup" aria-label="Accessory" data-alook="acc"></div></div>
+    <div class="field"><span>Halo</span><div class="chips" role="radiogroup" aria-label="Halo" data-alook="halo"></div></div>
+    <div class="field"><span>Colours</span><div class="alook-colors" id="alook-colors"></div></div>
+  </div>
 </section>
 
 <section id="sheet-settings" class="sheet" role="dialog" aria-labelledby="set-h" hidden>
@@ -131,6 +112,7 @@
   <p class="note">Nova never types passwords, card numbers or one-time codes. She hands those to you.</p>
   <button id="open-dash" class="plain">Open the dashboard: spending, memory, sign-ins</button>
 </section>
+<script src="chibi.js"></script>
 <script src="shell.js"></script>
 </body>
 </html>

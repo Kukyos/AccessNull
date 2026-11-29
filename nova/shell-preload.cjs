@@ -1,6 +1,6 @@
 // The voice line's only door to the main process.
 const { contextBridge, ipcRenderer } = require('electron');
-const CHANNELS = ['tabs', 'brain', 'caption', 'play', 'hush', 'mic', 'view', 'open-sheet', 'focus-address', 'storage-changed', 'ticker'];
+const CHANNELS = ['tabs', 'brain', 'caption', 'play', 'hush', 'mic', 'view', 'open-sheet', 'focus-address', 'storage-changed', 'ticker', 'cursor'];
 contextBridge.exposeInMainWorld('nova', {
   send: (type, data = {}) => ipcRenderer.send('shell', { type, ...data }),
   pcm: buf => ipcRenderer.send('pcm', buf),

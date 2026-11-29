@@ -2,7 +2,7 @@
 // Nova's brain is the same code as the extension (extension/background.js + agent.js); this file gives it a
 // `chrome` it can talk to (tabs, storage, messaging, screenshots), her ears (Speko streaming speech-to-text)
 // and her voice (ElevenLabs), and draws the window: Nova's voice line on top, the page below.
-import { app, BaseWindow, WebContentsView, ipcMain, session, shell as desktop, Notification, safeStorage } from 'electron';
+import { app, BaseWindow, WebContentsView, ipcMain, session, shell as desktop, Notification, safeStorage, screen } from 'electron';
 import path from 'node:path';
 import fs from 'node:fs';
 import { fileURLToPath, pathToFileURL } from 'node:url';
@@ -737,6 +737,14 @@ app.whenReady().then(async () => {
   shell.webContents.on('console-message', e => log('line:', e.message));
   win.contentView.addChildView(shell);
   await shell.webContents.loadFile(path.join(HERE, 'shell.html'));
+  // chibi Nova's eyes follow the cursor over the page too, not only over the voice line (the shell only gets its own pointer events)
+  // ponytail: 20 Hz poll while the window has focus; an input hook would need a native module
+  let lastCur = '';
+  setInterval(() => {
+    if (!win || win.isDestroyed() || !win.isFocused() || shell.webContents.isDestroyed()) return;
+    const p = screen.getCursorScreenPoint(), b = win.getContentBounds(), key = p.x + ',' + p.y;
+    if (key !== lastCur) { lastCur = key; shell.webContents.send('cursor', { x: p.x - b.x, y: p.y - b.y }); }
+  }, 50);
   side = new WebContentsView({ webPreferences: { preload: path.join(HERE, 'shell-preload.cjs'), contextIsolation: true, sandbox: true } });
   side.setBackgroundColor('#00000000');
   side.webContents.on('before-input-event', (e, input) => keys(e, input));

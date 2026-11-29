@@ -124,6 +124,30 @@ function placeChibi() {
 }
 addEventListener('resize', placeChibi);
 
+// ---------- chibi Nova's look: presets, parts and colours (stored as local `look`); the style sheet shows a live preview ----------
+const rig = Chibi.mount($('chibi')), preview = Chibi.mount($('alook-preview'));
+nova.on('cursor', p => rig.lookAt(p.x, p.y));
+let novaLook = Chibi.clean();
+function applyLook(l) {
+  novaLook = rig.setLook(l); preview.setLook(novaLook);
+  for (const row of document.querySelectorAll('[data-alook]')) for (const b of row.children) b.setAttribute('aria-checked', String(novaLook[row.dataset.alook] === b.dataset.v));
+  for (const i of $('alook-colors').querySelectorAll('input')) i.value = novaLook.c[i.name];
+}
+const saveLook = l => nova.set('local', { look: l });
+const chip = (text, attrs, onclick) => Object.assign(document.createElement('button'), { textContent: text, onclick }, attrs);
+for (const name in Chibi.PRESETS) $('alook-presets').append(chip(name, {}, () => saveLook(Chibi.PRESETS[name])));
+for (const row of document.querySelectorAll('[data-alook]')) for (const v of Chibi.OPTS[row.dataset.alook]) {
+  const b = chip(Chibi.NAMES[v], {}, () => saveLook({ ...novaLook, [row.dataset.alook]: v }));
+  b.setAttribute('role', 'radio'); b.dataset.v = v; row.append(b);
+}
+for (const k of ['hair', 'streak', 'eyes', 'skin', 'jacket']) {
+  const l = document.createElement('label'), i = Object.assign(document.createElement('input'), { type: 'color', name: k });
+  i.onchange = () => saveLook({ ...novaLook, c: { ...novaLook.c, [k]: i.value } });
+  l.append(Chibi.COLORS[k], i); $('alook-colors').append(l);
+}
+nova.get('local', ['look']).then(s => applyLook(s.look));
+nova.on('storage-changed', c => { if (c.look) applyLook(c.look.newValue); });
+
 // ---------- the browser's style: theme, accent colour, tab layout, avatar. Same keys the voice commands change ----------
 const SWATCHES = { lime: '#D4FF2A', yellow: '#FFD400', orange: '#FF7A1A', red: '#FF4545', pink: '#FF3B8D', purple: '#A66BFF', blue: '#4D8BFF', cyan: '#2AD4FF', green: '#3DFF8B' };
 const STYLE_KEYS = ['theme', 'accent', 'tabLayout', 'avatar'];
