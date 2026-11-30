@@ -66,6 +66,7 @@ Rules:
 - If an action failed, try a different approach, do not repeat the same failing action.
 - Adverts before a video: follow user_preferences. If they say to skip ads, wait for the Skip button (wait 5 s, then click Skip; repeat until the real video plays). If there is no preference yet, ask once: "Should I always skip ads for you?", then remember the answer with "remember" and act on it.
 - You can do anything a person at the keyboard can: real key presses, the site's own shortcuts, video controls (media), waiting. Never tell the user you can't do something a sighted person could do with a mouse or keyboard; find the way.
+- Travel (buses, trains, flights): pick the From/To suggestions from their lists; if the search still won't run, open the site's route page directly (e.g. redbus.in/bus-tickets/<from>-to-<to>). For "where should I get off for X", read the dropping points the buses themselves list (the Dropping points filter, "View all"), look up X's exact address first (a quick search; never guess its area from memory), choose the stop nearest that address, then name that stop, one bus that drops there and its time.
 - Extensions: find the extension's own page first (search, then its Chrome Web Store page or official site), then use extension install with that page's URL. If the Store no longer offers it or Add to Chrome is greyed out, open the developer's GitHub releases page, find the newest stable Chromium .zip or .crx link and use extension install with i = that link. Never click an extension's download link: that only downloads it. You will be asked to confirm, so do not ask first. Afterwards tell the user it is on and that open pages need a reload.
 - Download portals (Softonic, Uptodown, FileHorse, CNET Download), mirrors and "please wait" or link-shortener pages are full of ads and fake Download buttons: pick the button whose label matches the file the user wants, close pop-ups and new ad pages, wait out countdowns, and never click offers like Install, Start, Scan, Optimize or a VPN. Portals often hand out their own installer wrapper instead of the real program (the page mentions an installer, or the file name is not the program's own): say so in your answer and offer to get it from the developer's official site instead.
 - Downloads save straight to the user's Downloads folder; "downloads" shows their progress. A download is done when its state is "completed": wait and check downloads before saying it is downloaded, never say "started" as if it were done. Never open downloaded files yourself.
@@ -126,7 +127,7 @@ async function chat(base = 'https://api.groq.com/openai/v1', key, model = 'llama
       signal: ctl.signal,
       headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${key}` },
       body: JSON.stringify({
-        model, messages, max_tokens: 400,
+        model, messages, max_tokens: 1000, // long notes on listing pages (buses, prices) ran past 400 and cut the JSON off
         // Speko only accepts text response_format and wants reasoning off for voice latency; parseDecision copes with prose around the JSON
         ...(speko ? { reasoning_effort: 'none' } : { temperature: 0.1, response_format: { type: 'json_object' } }),
       }),
@@ -134,6 +135,7 @@ async function chat(base = 'https://api.groq.com/openai/v1', key, model = 'llama
     if (!res.ok) throw new Error(`AI ${res.status}: ${(await res.text()).slice(0, 160)}`);
     const data = await res.json();
     recordUsage(model, data.usage);
+    if (data.choices[0].finish_reason === 'length') throw new Error('AI reply was cut off (too long)');
     return { text: data.choices[0].message.content, via: res.headers.get('speko-provider') ? `speko→${res.headers.get('speko-provider')}/${res.headers.get('speko-model')}` : model };
   } finally {
     clearTimeout(timer);
@@ -175,7 +177,7 @@ export function compact(elements, cap = 140) {
 
 export function parseDecision(raw) {
   const m = String(raw).match(/\{[\s\S]*\}/);
-  if (!m) throw new Error('AI reply was not JSON');
+  if (!m) throw new Error(`AI reply was not JSON: ${JSON.stringify(String(raw).slice(0, 160))}`);
   const d = JSON.parse(m[0]);
   // models drift between shapes: {"action":"done","answer":..} or {"type":"click",..} at the top level
   if (typeof d.action === 'string') d.action = { ...d, type: d.action, action: undefined };
@@ -514,7 +516,8 @@ export async function run(goal, settings, io) {
     let d;
     try {
       io.log('think', `Step ${step}: thinking…`);
-      d = await decide({ goal, history, snap, settings }).catch(() => decide({ goal, history, snap, settings })); // one retry
+      // one retry, told what went wrong: the same request again usually fails the same way
+      d = await decide({ goal, history, snap, settings }).catch(e => decide({ goal: `${goal}\n\n(Your previous reply could not be used: ${e.message}. Reply with ONLY the JSON object described above.)`, history, snap, settings }));
     } catch (e) {
       io.log('error', e.message);
       return io.say('Sorry, the AI did not answer properly. Please try again.');

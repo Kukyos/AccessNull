@@ -13,11 +13,17 @@ const STORE_ID = /\b([a-p]{32})\b/;
 const ALLOWED = /^https:\/\/(chromewebstore\.google\.com|chrome\.google\.com|github\.com)\//;
 const MAX = 60e6;
 
+// pages opened at startup wait for this: an extension loads in a moment but starts working a few seconds later
+// (uBlock reads its filter lists), and a YouTube tab restored before that plays its ads
+// ponytail: a fixed settle time, not a readiness signal from each extension
+export let ready = Promise.resolve();
 export async function loadAll() {
   fs.mkdirSync(DIR, { recursive: true });
+  let n = 0;
   for (const d of fs.readdirSync(DIR)) {
-    try { await ses().extensions.loadExtension(path.join(DIR, d)); } catch (e) { console.log('extension', d, 'failed to load:', e.message); }
+    try { await ses().extensions.loadExtension(path.join(DIR, d)); n++; } catch (e) { console.log('extension', d, 'failed to load:', e.message); }
   }
+  if (n) ready = new Promise(r => setTimeout(r, 5000));
 }
 
 // the zip inside a .crx starts after its header (CRX3: magic, version, header length; CRX2: magic, version, key and signature lengths)

@@ -190,10 +190,23 @@ function newTab(url = START, { activate = true, private: priv = false } = {}) {
   // a video asking for full screen gets the whole window, not just the page area
   wc.on('enter-html-full-screen', () => { fullTab = t.id; win.setFullScreen(true); layout(); });
   wc.on('leave-html-full-screen', () => { fullTab = null; win.setFullScreen(false); layout(); });
-  wc.on('did-start-navigation', (_e, u, inPage, main) => { if (main && !inPage) { t.favicon = null; if (wc.getUserAgent() !== uaFor(u)) wc.setUserAgent(uaFor(u)); } });
+  // Google sign-in needs the stock user agent in the request itself. No webRequest header listener for that: Electron's
+  // own webRequest handlers shadow extensions' (uBlock Origin stopped blocking YouTube ads), so a navigation that
+  // arrives with the wrong agent is switched and started again, links and redirects first, then any other start
+  const toGoogle = (e, u) => { if (GOOGLE_AUTH.test(u) && wc.getUserAgent() !== STOCK_UA) { e.preventDefault(); wc.setUserAgent(STOCK_UA); wc.loadURL(u); } };
+  wc.on('will-navigate', toGoogle);
+  wc.on('will-redirect', (e, u, inPage, main) => main && toGoogle(e, u));
+  wc.on('did-start-navigation', (_e, u, inPage, main) => {
+    if (!main || inPage) return;
+    t.favicon = null;
+    if (wc.getUserAgent() === uaFor(u)) return;
+    wc.setUserAgent(uaFor(u));
+    if (GOOGLE_AUTH.test(u)) setImmediate(() => wc.loadURL(u)); // started by loadURL with the old agent: again, with the right one
+  });
   wc.on('before-input-event', (e, input) => keys(e, input));
   win.contentView.addChildView(view);
-  view.webContents.loadURL(url);
+  if (/^https?:/.test(url)) extensions.ready.then(() => view.webContents.loadURL(url)); // see extensions.js: ready
+  else view.webContents.loadURL(url);
   if (activate) select(t.id); else layout(), pushTabs();
   return t;
 }
@@ -341,7 +354,7 @@ globalThis.chrome = {
     async create({ url, active: on } = {}) { if (/^nova:\/\/dashboard/i.test(url || '')) return chrome.nova.openDashboard(), info(active()); return info(newTab(url, { activate: on !== false })); },
     async remove(ids) { for (const id of [].concat(ids)) closeTab(id); },
     async get(id) { const t = tabs.find(x => x.id === id); if (!t) throw new Error('no tab'); return info(t); },
-    async update(id, { url, active: on }) { if (/^nova:\/\/dashboard/i.test(url || '')) return chrome.nova.openDashboard(), info(active()); const t = tabs.find(x => x.id === id); if (on) select(id); if (url) { t.pending = url; t.asleep = null; t.view.webContents.loadURL(url).catch(() => {}); } return info(t); },
+    async update(id, { url, active: on }) { if (/^nova:\/\/dashboard/i.test(url || '')) return chrome.nova.openDashboard(), info(active()); const t = tabs.find(x => x.id === id); if (on) select(id); if (url) { t.pending = url; t.asleep = null; extensions.ready.then(() => t.view.webContents.loadURL(url)).catch(() => {}); } return info(t); },
     async goBack(id) { tabs.find(x => x.id === id)?.view.webContents.navigationHistory.goBack(); },
     sendMessage: (id, msg) => toPage(id, msg),
     async captureVisibleTab() { return 'data:image/jpeg;base64,' + (await active().view.webContents.capturePage()).toJPEG(60).toString('base64'); },
@@ -807,9 +820,6 @@ app.whenReady().then(async () => {
   }
   const priv = session.fromPartition('nova-private');
   priv.setUserAgent(UA);
-  // the request header too (the page's navigator.userAgent follows from the tab's did-start-navigation swap)
-  for (const s of [session.fromPartition('persist:nova'), priv])
-    s.webRequest.onBeforeSendHeaders({ urls: ['https://accounts.google.com/*', 'https://accounts.youtube.com/*'] }, (d, cb) => cb({ requestHeaders: { ...d.requestHeaders, 'User-Agent': STOCK_UA } }));
   permissions(priv, true); // private tabs ask every time and remember nothing
   watchDownloads(priv);
   await extensions.loadAll(); // before the first tab, so content scripts reach it

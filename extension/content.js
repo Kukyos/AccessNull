@@ -185,6 +185,15 @@
     if (form) form.requestSubmit ? form.requestSubmit() : form.submit();
   }
 
+  // the options of a suggestion list that opened under a box just typed into (visible, below it, within 500 px)
+  async function suggestionsBelow(el) {
+    await new Promise(r => setTimeout(r, 700));
+    const box = el.getBoundingClientRect();
+    const items = [...document.querySelectorAll('[role=option], [role=listbox] > *, [class*=suggest] li, [class*=autocomplete] li, [class*=Suggest] li, [class*=dropdown] li, [class*=search] li')]
+      .filter(x => { const r = x.getBoundingClientRect(); return r.height > 4 && r.top >= box.top && r.top - box.bottom < 500 && clean(x.innerText).length > 1; });
+    return [...new Set(items.map(x => clean(x.innerText).replace(/\s+/g, ' ').slice(0, 60)))].slice(0, 6);
+  }
+
   function isSecret(el) {
     const ac = [el.autocomplete, el.name, el.id, el.placeholder, el.getAttribute?.('aria-label'), el.dataset?.novaWallet].join(' ');
     return el.type === 'password' || el.dataset?.novaSecret === '1' || /cc-|card|cvv|cvc|otp|one-time|passcode|m?pin|upi.?pin|wallet/i.test(ac);
@@ -212,6 +221,9 @@
         flash(el);
         setValue(el, a.text ?? '');
         if (a.submit) pressEnter(el);
+        // an autocomplete box (city, airport, address): most such sites ignore typed text until a suggestion is picked
+        const sugg = a.submit ? [] : await suggestionsBelow(el);
+        if (sugg.length) return { ok: true, did: `typed "${a.text}" into "${labelFor(el)}". A suggestion list opened: ${sugg.map(x => `"${x}"`).join(', ')}. Sites like this usually accept only a picked suggestion: click the right one (it is in the element list) before searching` };
         return { ok: true, did: `typed "${a.text}" into "${labelFor(el)}"${a.submit ? ' and pressed Enter' : ''}` };
       }
       case 'fill': {

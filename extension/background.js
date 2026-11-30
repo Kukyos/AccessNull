@@ -296,7 +296,9 @@ async function heard(text, typed = false) {
   if (isStop(t) && !/^(stop|cancel|end) (checking|repeating)/.test(politeCore(t)) && !TIMER_OFF.test(politeCore(t)) && (reading?.token || speaking || !(await voiceSettingMatch(t)))) return stopAll(t); // while she's talking, "stop reading" means stop now, not a setting
   if (!pending && !named && (await getSettings()).wake === 'on') return trace('ignored', {}); // bystanders' words are not kept, not even in memory
   if (!pending && (await voiceSetting(t))) return addTask(text, 'done', ui.text); // "stop narrating" is a setting, not a stop
-  if (isEcho(t, lastSaid, speaking > 0, Date.now() - lastSpokeAt, pending?.kind === 'confirm')) return trace('echo', { text });
+  // a command that starts with her name is the user, never her own voice coming back (she doesn't say her name);
+  // a pending yes/no keeps the strict check, since "yes" alone carries no name
+  if ((rest === null || pending?.kind === 'confirm') && isEcho(t, lastSaid, speaking > 0, Date.now() - lastSpokeAt, pending?.kind === 'confirm')) return trace('echo', { text });
 
   if (pending?.kind === 'confirm') {
     if (NO.test(t)) return answer(false);
