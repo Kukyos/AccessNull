@@ -20,7 +20,8 @@ Work on branch `bug-hunt`, started 30 Nov 2026 from `38619c4`. Newest status fir
 | 1.6, 1.7, 1.8 | macOS shortcuts, microphone permission, menu | Written. **Needs a Mac check** |
 | 1.9, 1.11 | User agent per system; wording and setup doc | Done on Linux |
 | Safety 1 to 4 | See "Safety fixes" | Done on Linux |
-| Next | Number 5 in "Found, not fixed yet" | To do |
+| Safety gaps, 5, 6, 7 | See "Data and privacy" | Done on Linux |
+| Next | Number 8 in "Found, not fixed yet" | To do |
 
 Nothing has been run on **Windows or macOS** yet. Please check 1.1 to 1.4, 1.12, 1.13 and the safety fixes on Windows, because they change shared code. Committed on `bug-hunt` after each big milestone; not pushed.
 
@@ -79,7 +80,14 @@ Nothing has been run on **Windows or macOS** yet. Please check 1.1 to 1.4, 1.12,
 3. **Enter and Space on a focused button** like "Place your order", and Enter or Space after Tab in one go, now ask. Unit-tested (`keyNeedsConfirm`), not run with the live planner.
 4. **Removing an extension** called `.` or `../x` deleted folders outside. Only a folder directly inside the extensions folder can be deleted now.
 
-Still open near here: letters typed into a frame aren't checked, and `type` with `submit` on a checkout page isn't gated.
+Two gaps found while doing this, both reproduced first, now closed:
+- **Letters in frames:** nothing is typed into an input box inside a frame (`frameTakesKeys`). Players' shortcuts and rich text editors in same-site frames still work. **Cross-site frames refuse every typing key**: test key presses never reached one, so that case is guarded but unproven.
+- **`type` with `submit`** on a checkout or payment page asks first (`submitNeedsConfirm`). Search boxes don't. Run through the real `run()` loop with a stubbed planner.
+
+### Data and privacy (5, 6, 7, all reproduced first)
+- **5. Extensions folder:** test runs (`NOVA_QUIET` or `NOVA_DEBUG`) use `AccessNull-test/extensions`. Real installs stay where they were, because moving them changes their ids and loses their data. Side effect: with `NOVA_DEBUG` your real extensions aren't loaded.
+- **6. Sign out:** cookies were grouped as `co.in`, so signing out of one site cleared all of them, and `google.com` also cleared `notgoogle.com`. `siteOf` in `platform.js` fixes both. It's a short list of country endings, not the full public suffix list.
+- **7. Permission requests** from sandboxed frames threw and were never answered. They're refused now.
 
 ### Local only (not in git)
 - `extension/keys.local.json`: `smartModel` set to Haiku 5.5. Sonnet was used by Careful mode and by page cleanup. The backup and vision models are still GPT-4.1 mini.
@@ -88,9 +96,6 @@ Still open near here: letters typed into a frame aren't checked, and `type` with
 ## Found, not fixed yet
 Found by reading the code; each gets reproduced before it's fixed. Worst first.
 
-5. Test runs share the real profile's extensions folder.
-6. Signing out of one `.co.in` site can clear cookies for all of them (`dashOp`).
-7. A permission request from an opaque origin is never answered.
 8. Cancelling one background errand drops the next queued one.
 9. A request queued just after "stop" is lost.
 10. "Stop everything" hides timers, but they still go off.
@@ -101,7 +106,7 @@ Found by reading the code; each gets reproduced before it's fixed. Worst first.
 15. Timers don't accept "three"; long speech is cut at 60 s.
 16. Careful mode has a hardcoded Sonnet fallback (`background.js`).
 
-Numbers follow the plan; 1 to 4 are done.
+Numbers follow the plan; 1 to 7 are done.
 
 ## How to check
 - `cd nova && node platform.test.mjs`: keyring choice, safe files, unzip and bookmark paths, page scripts, keys (new; works on any system)

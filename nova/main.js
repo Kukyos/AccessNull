@@ -12,7 +12,7 @@ import { fileURLToPath, pathToFileURL } from 'node:url';
 import WebSocket from 'ws';
 import { createWake } from './wake.js';
 import * as voiceid from './voiceid.js';
-import { linuxPasswordStore, bookmarkFiles, uaSystem, asPcKey } from './platform.js';
+import { linuxPasswordStore, bookmarkFiles, uaSystem, asPcKey, siteOf } from './platform.js';
 import { readSealed, writeSealed } from './safefile.js';
 
 const HERE = path.dirname(fileURLToPath(import.meta.url));
@@ -437,7 +437,7 @@ globalThis.chrome = {
           // checked before every character, because a Tab or the page itself can move the focus. No answer from a website: not typed.
           if (types && /^https?:/.test(wc.getURL())) {
             const f = await toPage(tabId, { type: 'focus' }, 2000).catch(() => null);
-            if (!f || f.secret || (f.frame && /\d/.test(key))) return { ok: false, error: 'refused: passwords, codes and card details must be typed by the user' };
+            if (!f || f.secret || (f.frame && (/\d/.test(key) || !(await frameTakesKeys(wc))))) return { ok: false, error: 'refused: passwords, codes and card details must be typed by the user' };
           }
           wc.sendInputEvent({ type: 'keyDown', keyCode: key, modifiers });
           if (key.length === 1 && !modifiers.length) wc.sendInputEvent({ type: 'char', keyCode: key });
@@ -586,6 +586,14 @@ function hush() {
 }
 
 // "Noah, play music" is shown as "Nova, play music": the recogniser's guess at her name is not worth showing
+// A frame has no content script to say whether its box is a secret (a bank's card form looks like any other), so no box in one is
+// typed into. A player's shortcuts and rich text editors still work. Anything unclear counts as a box.
+async function frameTakesKeys(wc) {
+  const f = wc.focusedFrame;
+  if (!f || f === wc.mainFrame) return false;
+  const js = `(() => { let e = document.activeElement; while (e?.shadowRoot?.activeElement) e = e.shadowRoot.activeElement; return !e || !/^(INPUT|TEXTAREA|SELECT|IFRAME|FRAME)$/.test(e.tagName); })()`;
+  return (await Promise.race([f.executeJavaScript(js).catch(() => false), new Promise(r => setTimeout(r, 1000, false))])) === true;
+}
 let addressedFn = null, keyTypesText = () => true; // until the brain has loaded, every key counts as typing
 import(pathToFileURL(path.join(EXT, 'agent.js')).href).then(m => { addressedFn = m.addressed; keyTypesText = m.typesText; });
 function named(text) {
@@ -850,12 +858,12 @@ async function dashOp(m) {
     // sites that keep you signed in here: cookies in the browser profile, grouped by site
     const all = await session.fromPartition('persist:nova').cookies.get({});
     const by = {};
-    for (const c of all) { const d = c.domain.replace(/^\./, '').split('.').slice(-2).join('.'); (by[d] ||= { site: d, cookies: 0, session: false }).cookies++; if (/sess|auth|token|login|sid|user/i.test(c.name)) by[d].session = true; }
+    for (const c of all) { const d = siteOf(c.domain); (by[d] ||= { site: d, cookies: 0, session: false }).cookies++; if (/sess|auth|token|login|sid|user/i.test(c.name)) by[d].session = true; }
     return Object.values(by).sort((a, b) => b.session - a.session || b.cookies - a.cookies);
   }
   if (m.op === 'signout') {
     const ses = session.fromPartition('persist:nova');
-    for (const c of await ses.cookies.get({})) if (c.domain.replace(/^\./, '').endsWith(m.site)) await ses.cookies.remove(`http${c.secure ? 's' : ''}://${c.domain.replace(/^\./, '')}${c.path}`, c.name);
+    for (const c of await ses.cookies.get({})) if (m.site && siteOf(c.domain) === m.site) await ses.cookies.remove(`http${c.secure ? 's' : ''}://${c.domain.replace(/^\./, '')}${c.path}`, c.name);
     return true;
   }
   if (m.op === 'forget') {
@@ -933,10 +941,13 @@ function permissions(s, priv) {
   s.setPermissionRequestHandler(async (_wc, perm, cb, d) => {
     if (ours(d?.requestingUrl) || ['fullscreen', 'clipboard-sanitized-write'].includes(perm)) return cb(true);
     if (!ASKED[perm] || !askUser) return cb(false);
-    const origin = new URL(d?.requestingUrl || 'about:blank').origin, key = permKey(perm, d);
+    let origin = 'null';
+    try { origin = new URL(d?.requestingUrl).origin; } catch {}
+    if (origin === 'null') return cb(false); // a sandboxed or data: frame has no address to name or remember: refused
+    const key = permKey(perm, d);
     const saved = areas.local.sitePerms?.[origin]?.[key];
     if (saved != null) return cb(saved);
-    const ok = await askUser(`${new URL(origin).hostname.replace(/^www\./, '')} wants to ${ASKED[perm]}. Allow it?`);
+    const ok = await askUser(`${new URL(origin).hostname.replace(/^www\./, '')} wants to ${ASKED[perm]}. Allow it?`).catch(() => false);
     if (!priv) { const all = areas.local.sitePerms || {}; all[origin] = { ...all[origin], [key]: ok, ...(perm !== 'media' && { [perm]: ok }) }; areas.local.sitePerms = all; persist(); }
     cb(ok);
   });

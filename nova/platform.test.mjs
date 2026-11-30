@@ -96,3 +96,8 @@ assert.equal(mac(press('[', { meta: true })), 'alt+arrowleft');
 assert.equal(mac(press('ArrowLeft', { alt: true })), 'arrowleft');
 assert.equal(uaSystem('win32'), 'Windows NT 10.0; Win64; x64', 'Windows as before');
 console.log('keys and user agent ok');
+
+import { siteOf } from './platform.js';
+for (const [d, s] of [['.amazon.co.in', 'amazon.co.in'], ['www.flipkart.co.in', 'flipkart.co.in'], ['mail.google.com', 'google.com'], ['notgoogle.com', 'notgoogle.com'],
+  ['a.b.gov.in', 'b.gov.in'], ['bbc.co.uk', 'bbc.co.uk'], ['x.com', 'x.com'], ['www.x.ai', 'x.ai'], ['localhost', 'localhost'], ['127.0.0.1', '127.0.0.1']]) assert.equal(siteOf(d), s);
+console.log('cookie sites ok');

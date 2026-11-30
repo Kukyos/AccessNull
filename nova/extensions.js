@@ -6,7 +6,9 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { unzip } from './unzip.js';
 
-const DIR = path.join(app.getPath('userData'), 'extensions');
+// this line runs before main.js names the profile, so real installs live in Electron's default folder: moving them now would give
+// every extension a new id and lose its data. Test runs get their own, beside the test profile.
+const DIR = process.env.NOVA_QUIET || process.env.NOVA_DEBUG ? path.join(app.getPath('appData'), 'AccessNull-test', 'extensions') : path.join(app.getPath('userData'), 'extensions');
 const ses = () => session.fromPartition('persist:nova');
 const STORE_ID = /\b([a-p]{32})\b/;
 // only these sources: the Store, or GitHub release downloads. Page text can't steer an install to some random file host.

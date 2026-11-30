@@ -156,3 +156,11 @@ assert.ok(!keyNeedsConfirm(key('Tab Tab'), 'https://x.in/checkout', pay) && !key
 for (const k of ['a', '5', 'Shift+A', 'Space', 'num1', 'numadd', '+', 'é']) assert.ok(typesText(k), `${k} types`);
 for (const k of ['Enter', 'Tab', 'ArrowLeft', 'Escape', 'PageDown', 'F5', 'Backspace']) assert.ok(!typesText(k), `${k} does not type`);
 console.log('key gate ok');
+
+import { submitNeedsConfirm } from './agent.js';
+const typed = { type: 'type', submit: true };
+assert.ok(submitNeedsConfirm(typed, 'https://x.in/checkout', { label: 'Coupon', type: 'text' }));
+assert.ok(!submitNeedsConfirm({ type: 'type' }, 'https://x.in/checkout', { label: 'Name' }), 'typing alone submits nothing');
+for (const el of [{ type: 'search' }, { label: 'Search orders' }, { role: 'searchbox' }]) assert.ok(!submitNeedsConfirm(typed, 'https://x.in/orders', el));
+assert.ok(!submitNeedsConfirm(typed, 'https://x.in/', { label: 'Search' }));
+console.log('submit gate ok');

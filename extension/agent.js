@@ -29,6 +29,9 @@ export function keyNeedsConfirm(a, url, focus) {
   if (keys.some(k => /enter|return/.test(k)) && /checkout|payment|\/pay|buy|order|cart/i.test(url || '')) return true;
   return keys.slice(0, press).includes('tab') || (!!focus?.button && IRREVERSIBLE.test(focus.label || ''));
 }
+// Typing and pressing Enter on a checkout or payment page submits the form, like pressing its button. A search box there is fine.
+export const submitNeedsConfirm = (a, url, el) => a.type === 'type' && !!a.submit && /checkout|payment|\/pay|buy|order|cart/i.test(url || '')
+  && !(el?.type === 'search' || /searchbox/i.test(el?.role || '') || /^search\b/i.test(el?.label || ''));
 // a key that types something (a character, Space, the number pad), as opposed to moving around
 export const typesText = combo => { const k = String(combo).split('+').at(-1) || '+'; return [...k].length === 1 || /^(space|num(?!lock|enter)\w+)$/i.test(k); };
 
@@ -563,7 +566,7 @@ export async function run(goal, settings, io) {
     // the user's yes to "sign you in with your saved login" covers pressing the Sign in button right after
     const prev = history.at(-1), signInAfterFill = prev?.action?.type === 'login' && /^filled/.test(prev.result || '')
       && a.type === 'click' && /sign ?in|log ?in|continue|next|submit/i.test(el?.label || '');
-    const gated = settings.confirm !== 'off' && (needsConfirm(a, el) || enterOnPay) && !signInAfterFill;
+    const gated = settings.confirm !== 'off' && (needsConfirm(a, el) || enterOnPay || submitNeedsConfirm(a, snap.url, el)) && !signInAfterFill;
     // a gated step speaks its line once, inside the question
     // narration only on steps that move things forward; reading, scrolling and looking happen quietly
     const progress = ['navigate', 'click', 'type', 'fill', 'select', 'back', 'readaloud', 'view', 'tab', 'key', 'media', 'remember'].includes(a.type);
