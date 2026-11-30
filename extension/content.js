@@ -40,7 +40,7 @@
     const role = el.getAttribute('role');
     if (role) d.role = role;
     if (tag === 'input') d.type = el.type;
-    if (tag === 'a') d.href = (el.getAttribute('href') || '').slice(0, 80);
+    if (tag === 'a') d.href = (el.getAttribute('href') || '').slice(0, 500); // the planner never sees it; installs and downloads need the whole address
     // secrets never leave the page: the planner only learns that the field is filled
     if ('value' in el && tag !== 'button' && el.type !== 'submit' && el.value) d.value = isSecret(el) ? '(filled, hidden)' : String(el.value).slice(0, 60);
     if (tag === 'select') d.options = [...el.options].slice(0, 15).map(o => clean(o.text));
@@ -84,8 +84,19 @@
   }
 
   function pageText(limit) {
-    const root = document.querySelector('main,article,[role=main]') || document.body;
-    return clean(root?.innerText).slice(0, limit);
+    // an open dialog (a seat picker, a sign-in popup) is what's in front: read that, not the page behind it
+    const dlg = [...document.querySelectorAll('[role=dialog],[aria-modal=true],dialog[open]')].find(d => d.offsetParent !== null && clean(d.innerText).length > 200);
+    if (dlg) return clean(dlg.innerText).slice(0, limit);
+    const body = clean(document.body?.innerText);
+    // <main>/<article> is the content, unless it's a small box (a promo, a cookie notice) on a page with far more
+    const main = clean(document.querySelector('main,[role=main],article')?.innerText);
+    let text = main && main.length > body.length * 0.3 ? main : body;
+    // a long page read from the top never reaches what the user scrolled to: start just above the viewport
+    if (text.length > limit && scrollY > innerHeight) {
+      const at = text.indexOf(clean(document.elementFromPoint(innerWidth / 2, innerHeight * 0.2)?.innerText).slice(0, 40));
+      if (at > 0) text = text.slice(Math.max(0, at - 300));
+    }
+    return text.slice(0, limit);
   }
 
   // ---------- read aloud: readable blocks from where the user is, with a soft highlight ----------
@@ -176,7 +187,7 @@
 
   function isSecret(el) {
     const ac = [el.autocomplete, el.name, el.id, el.placeholder, el.getAttribute?.('aria-label'), el.dataset?.novaWallet].join(' ');
-    return el.type === 'password' || /cc-|card|cvv|cvc|otp|one-time|passcode|m?pin|upi.?pin|wallet/i.test(ac);
+    return el.type === 'password' || el.dataset?.novaSecret === '1' || /cc-|card|cvv|cvc|otp|one-time|passcode|m?pin|upi.?pin|wallet/i.test(ac);
   }
 
   async function act(a) {
@@ -247,6 +258,8 @@
         // the page's main player: the biggest video, else any audio
         const m = [...document.querySelectorAll('video')].sort((x, y) => y.clientWidth * y.clientHeight - x.clientWidth * x.clientHeight)[0] || document.querySelector('audio');
         if (!m) return { ok: false, error: 'no video or audio on this page' };
+        // a page's media counts only if it is real playback: playing, already played, or long (not a 2-second pronunciation clip)
+        if (a.op === 'info') return { ok: !m.paused || m.currentTime > 0 || m.duration > 30, paused: m.paused, t: m.currentTime };
         const v = a.value;
         if (a.op === 'play') await m.play().catch(() => {});
         else if (a.op === 'pause') m.pause();

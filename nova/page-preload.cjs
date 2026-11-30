@@ -40,6 +40,21 @@ require('electron').webFrame.executeJavaScript(`(() => {
 })()`).catch(() => {});
 window.addEventListener('message', e => { if (e.source === window && e.data?.__novaNote) ipcRenderer.send('site-note', e.data.__novaNote); });
 
+// a login the user typed and submitted themselves: main may offer to save it. The values go straight to main (vault.js),
+// never into Nova's storage or the planner. Only real key presses and clicks count (isTrusted), not scripts.
+const loginSeen = e => {
+  if (!e.isTrusted) return;
+  const root = e.target.form || e.target.closest?.('form') || document;
+  const pw = [...root.querySelectorAll('input[type=password]')].find(x => x.value);
+  if (!pw) return;
+  const user = [...root.querySelectorAll('input[autocomplete=username], input[type=email], input[type=text], input:not([type])')]
+    .find(x => x.value && (x.compareDocumentPosition(pw) & Node.DOCUMENT_POSITION_FOLLOWING));
+  ipcRenderer.send('login-seen', { username: user?.value || '', password: pw.value });
+};
+addEventListener('submit', loginSeen, true);
+addEventListener('keydown', e => e.key === 'Enter' && e.target?.type === 'password' && loginSeen(e), true);
+addEventListener('click', e => e.target?.closest?.('button,input[type=submit]') && loginSeen(e), true);
+
 const load = () => require(path.join(__dirname, '..', 'extension', 'content.js'));
 if (document.readyState === 'loading') window.addEventListener('DOMContentLoaded', load, { once: true });
 else load();

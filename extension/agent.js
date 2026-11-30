@@ -11,6 +11,9 @@ export const IRREVERSIBLE =
 export const SAFE = /^(add to (cart|basket|bag)|continue|next|search|go|show more|see more|load more)$/i;
 
 export function needsConfirm(action, el) {
+  if (action.type === 'extension' && action.op !== 'list') return true; // installing or removing software is always the user's call
+  if (action.type === 'login' && action.op !== 'list') return true;      // so is using or forgetting a saved login
+  if (action.type === 'browser' && /^(print|clear_site|clear_history)$/.test(action.op)) return true;
   if (action.type === 'click' && el && SAFE.test((el.label || '').trim()) && !IRREVERSIBLE.test(el.label || '')) return false;
   if (action.risky) return true;
   return action.type === 'click' && !!el && IRREVERSIBLE.test(el.label || '');
@@ -43,6 +46,9 @@ Reply with ONLY one JSON object:
    {"type":"view","style":["bigger"|"huge"|"contrast"|"dark"|"dyslexia"|"calm"|"focus"|"spacious"|"original"],"keep":"...","save":true|false}   // change how the page LOOKS for this user: style presets, and/or keep only what they describe and hide the rest. save=true when they want this site to always look like this. "original" removes every change
    {"type":"tasks","op":"clear"|"cancel","id":N}   // your task list is in your_tasks: "now" (running, waiting, timers), "recent" (finished in the last 15 minutes, even if cleared from view) and "repeating" checks. clear = remove the finished ones from view; cancel = stop task N (a background errand, a waiting one, a timer or a repeating check). For "did the mail check finish?" or "what did you do earlier?", read your_tasks and answer with done; no action needed
   {"type":"set","key":"lang|narrate|model|rate|name|personality|theme|accent|tabs|avatar","value":"..."}   // the user changes how you work: lang = en-IN|hi-IN|ta-IN|kn-IN|te-IN; narrate = on|off (off = only answers and questions are spoken); model = cheap|smart; rate = 0.8-1.6 speech speed. The browser's look: theme = street (dark)|day (light)|classic; accent = a colour name or #rrggbb; tabs = top|side; avatar = on|off (your character on the tab strip). Use done right after if that was all they asked
+   {"type":"extension","op":"install"|"list"|"remove","i":N,"source":"...","name":"..."}   // browser extensions (ad blockers, password managers…): install with i = the number of the link to its file (the developer's GitHub release .zip/.crx for Chromium) or to its Chrome Web Store page, or with source = that URL or the Store id; remove by name; list what is installed
+   {"type":"login","op":"fill"|"list"|"forget","site":"..."}   // the user's saved logins (kept encrypted; you never see them): fill = put the saved username and password into this page's sign-in form (only when page.saved_login is true), then click its Sign in button yourself; list = which sites have one; forget = delete the one for site
+   {"type":"browser","op":"zoom"|"print"|"pdf"|"pip"|"bookmark"|"bookmarks"|"open_bookmark"|"unbookmark"|"download_folder"|"clear_site"|"clear_history","value":"..."}   // the browser itself: zoom value in|out|reset|percent; print (risky); pdf = save this page as a PDF; pip = pop the video out into a small window (again to close); bookmark this page; bookmarks = list; open_bookmark value = words to match; unbookmark value = words (empty = this page); download_folder value = Downloads|Desktop|Documents|Music|Pictures|Videos or a full path; clear_site = cookies and data for this site (risky); clear_history value = today|hour|all (risky)
    {"type":"history","q":"words"}                          // search the pages the user visited before (titles and addresses, newest first), e.g. "the recipe I was reading yesterday"
    {"type":"ask","question":"..."}                         // ask the user when the goal is ambiguous or you need their choice
    {"type":"done","answer":"..."}                          // goal reached: spoken to the user. Answer EVERY part of the question (who AND when AND where…) in one or two short sentences, with the exact facts from the page
@@ -54,11 +60,13 @@ Rules:
 - Comparing across sites: note each site's fact as soon as you see it, then go to the next site. Never go back to a site you already have a note for.
 - Prefer the fastest route: navigate directly to well-known sites (e.g. https://en.wikipedia.org/wiki/Special:Search?search=...), use the site's search box.
 - Continue/Next/Search buttons and adding to a cart are NOT risky. Set "risky": true for anything that spends money, sends or posts something, submits a form, deletes, or books. The user will be asked to confirm.
-- Never type passwords, card numbers, CVV or OTPs, even if the user tells you them, and never ask permission to. For a sign-in: use the site's own email/username form (not "Continue with Google/Apple/Facebook"), fill the email or username, press Continue/Next if the password box is on the next page, and once the password box is on screen finish with "done" telling the user the password box is ready and they should type it themselves, because you never handle passwords.
+- Saved logins: if the page asks to sign in and page.saved_login is true, use login fill (the user is asked to confirm), then press the Sign in button. You never see or speak the username or password.
+- Never type passwords, card numbers, CVV or OTPs, even if the user tells you them, and never ask permission to. For a sign-in with no saved login: use the site's own email/username form (not "Continue with Google/Apple/Facebook"), fill the email or username, press Continue/Next if the password box is on the next page, and once the password box is on screen finish with "done" telling the user the password box is ready and they should type it themselves, because you never handle passwords. After they sign in, the browser offers to save the login so next time you can sign them in.
 - Elements marked offscreen are fine to click. If what you need is not in the list, scroll or read.
 - If an action failed, try a different approach, do not repeat the same failing action.
 - Adverts before a video: follow user_preferences. If they say to skip ads, wait for the Skip button (wait 5 s, then click Skip; repeat until the real video plays). If there is no preference yet, ask once: "Should I always skip ads for you?", then remember the answer with "remember" and act on it.
 - You can do anything a person at the keyboard can: real key presses, the site's own shortcuts, video controls (media), waiting. Never tell the user you can't do something a sighted person could do with a mouse or keyboard; find the way.
+- Extensions: find the extension's own page first (search, then its Chrome Web Store page or official site), then use extension install with that page's URL. If the Store no longer offers it or Add to Chrome is greyed out, open the developer's GitHub releases page, find the newest stable Chromium .zip or .crx link and use extension install with i = that link. Never click an extension's download link: that only downloads it. You will be asked to confirm, so do not ask first. Afterwards tell the user it is on and that open pages need a reload.
 - Downloads save straight to the user's Downloads folder; "downloads" shows their progress. A download is done when its state is "completed". Never open downloaded files yourself.
 - "My dashboard", "my costs", "my usage", "Nova's settings": the user's own AccessNull dashboard (spending, Speko balance, memory, settings). Open it with navigate to nova://dashboard; never ask which dashboard.
 - user_preferences are standing instructions from this user. Follow them without asking again.
@@ -82,7 +90,7 @@ export async function decide({ goal, history, snap, settings }) {
     steps_so_far: history.slice(-10).map((h, k, a) => (k === a.length - 1 ? h : { ...h, page_text: undefined, screen: undefined })),
     ...(snap.downloads?.length && { downloads: snap.downloads }),
     ...(settings.background && { background: true }),
-    page: { url: snap.url, title: snap.title, scroll: snap.scroll, media: snap.media, text: snap.text, ...(snap.tabs?.length > 1 && { open_tabs: snap.tabs }) },
+    page: { url: snap.url, title: snap.title, scroll: snap.scroll, media: snap.media, text: snap.text, ...(snap.saved_login && { saved_login: true }), ...(snap.tabs?.length > 1 && { open_tabs: snap.tabs }) },
     elements: compact(snap.elements),
   };
   const messages = [
@@ -500,6 +508,7 @@ export async function run(goal, settings, io) {
     }
 
     if (chrome.nova?.downloads) snap.downloads = chrome.nova.downloads();
+    if (chrome.nova?.vault?.has(snap.url)) snap.saved_login = true;
     if (pinned == null) snap.tabs = (await chrome.tabs.query({ currentWindow: true }).catch(() => [])).map((t, k) => `${k + 1}${t.active ? ' (this one)' : ''}: ${(t.title || t.url || '').slice(0, 50)}`);
     let d;
     try {
@@ -533,7 +542,10 @@ export async function run(goal, settings, io) {
     // confirm=off is the user's own spoken choice ("just do what I say"); secrets above are never negotiable
     // Enter on a checkout or payment page can place an order as surely as a click on "Pay": same spoken yes
     const enterOnPay = a.type === 'key' && /enter/i.test(a.keys || '') && /checkout|payment|\/pay|buy|order|cart/i.test(snap.url || '');
-    const gated = settings.confirm !== 'off' && (needsConfirm(a, el) || enterOnPay);
+    // the user's yes to "sign you in with your saved login" covers pressing the Sign in button right after
+    const prev = history.at(-1), signInAfterFill = prev?.action?.type === 'login' && /^filled/.test(prev.result || '')
+      && a.type === 'click' && /sign ?in|log ?in|continue|next|submit/i.test(el?.label || '');
+    const gated = settings.confirm !== 'off' && (needsConfirm(a, el) || enterOnPay) && !signInAfterFill;
     // a gated step speaks its line once, inside the question
     // narration only on steps that move things forward; reading, scrolling and looking happen quietly
     const progress = ['navigate', 'click', 'type', 'fill', 'select', 'back', 'readaloud', 'view', 'tab', 'key', 'media', 'remember'].includes(a.type);
@@ -576,8 +588,14 @@ export async function run(goal, settings, io) {
       continue;
     }
 
+    // an install link that can't work fails here, before the user is asked
+    if (a.type === 'extension' && a.op === 'install' && chrome.nova?.extensions) {
+      a.source = a.source || (el?.href ? new URL(el.href, snap.url).href : '');
+      const bad = chrome.nova.extensions.check(a.source);
+      if (bad) { io.log('error', bad); history.push({ step, action: a, result: `FAILED: ${bad}` }); continue; }
+    }
     if (gated) {
-      const what = el ? `${a.type} "${el.label}"` : a.type;
+      const what = el ? `${a.type} "${el.label}"` : a.type === 'extension' ? `${a.op} the extension ${a.name || a.source || ''}` : a.type === 'login' ? (a.op === 'forget' ? `forget your saved login for ${a.site}` : 'sign you in here with your saved login') : a.type;
       const ok = await io.confirm(d.say ? `${d.say} Should I continue?` : `I'm about to ${what}. Should I continue?`);
       if (io.aborted()) return io.log('stop', 'Stopped.');
       if (!ok) {
@@ -600,6 +618,24 @@ export async function run(goal, settings, io) {
         // never move or close the user's tabs from the background; a "new tab" just opens here
         if (a.op === 'new' && a.url) await chrome.tabs.update(tab.id, { url: a.url }), (result = { ok: true, did: `opened ${a.url}` });
         else result = { ok: false, error: 'background tasks work only in their own tab' };
+      } else if (a.type === 'browser') {
+        const B = chrome.nova?.browser;
+        if (!B) result = { ok: false, error: 'only in the AccessNull browser' };
+        else if (a.op === 'open_bookmark') {
+          const r = await B('find_bookmark', a.value, tab.id);
+          result = r.ok ? (await chrome.tabs.update(tab.id, { url: r.url }), { ok: true, did: `opened the bookmark ${r.did}` }) : r;
+        } else result = await B(a.op, a.value, tab.id);
+      } else if (a.type === 'login') {
+        const v = chrome.nova?.vault;
+        if (!v) result = { ok: false, error: 'saved logins only work in the AccessNull browser' };
+        else if (a.op === 'list') result = { ok: true, did: 'listed saved logins', text: v.sites().join(', ') || 'no saved logins' };
+        else if (a.op === 'forget') result = v.forget(a.site);
+        else result = await v.fill(tab.id);
+      } else if (a.type === 'extension') {
+        const x = chrome.nova?.extensions;
+        if (!x) result = { ok: false, error: 'extensions can only be installed in the AccessNull browser' };
+        else if (a.op === 'list') result = { ok: true, did: 'listed extensions', text: x.list() };
+        else result = await (a.op === 'remove' ? x.remove(a.name) : x.install(a.source || (el?.href ? new URL(el.href, snap.url).href : '')));
       } else if (a.type === 'history') {
         result = { ok: true, did: 'searched history', text: await searchHistory(a.q) };
       } else if (a.type === 'tab') {

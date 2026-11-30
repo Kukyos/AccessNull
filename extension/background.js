@@ -373,6 +373,114 @@ async function readAloud(resume = false) {
 io.readAloud = () => readAloud(false);
 
 // Instant commands: no AI round trip.
+// ---------- everyday browser features: zoom, print, PDF, picture-in-picture, bookmarks, download folder, clearing data ----------
+async function featureCommand(t, tab, reply) {
+  const B = chrome.nova?.browser;
+  if (!B) return false;
+  const run = async (op, arg) => { const r = await B(op, arg, tab.id); return reply(r.ok ? cap(r.did) + '.' : cap(r.error) + '.'); };
+  const cap = x => String(x || '').replace(/^./, c => c.toUpperCase());
+  let m;
+  if ((m = t.match(/^zoom (in|out)$|^(?:reset|undo) (?:the )?zoom$|^zoom (?:to |at )?(\d+)(?: ?%| percent)?$|^(?:normal|actual|default) size$/)))
+    return run('zoom', m[1] || m[2] || 'reset');
+  if (/^print( this| the page| this page| it)?$/.test(t)) {
+    const p = (await B('printer', null, tab.id)).did;
+    if (!p) return reply("There's no printer set up. I can save it as a PDF instead: say save as PDF.");
+    return (await askUser(`Print this page on ${p}?`)) ? run('print') : reply('Okay, not printing.');
+  }
+  if (/^(save|download|export|keep)( this| the page| this page| it)?( as| to| into)( a)? pdf$|^(make|turn) (this|it|the page) into a pdf$/.test(t)) return run('pdf');
+  if (/^(pop out|pop up|float|detach)( the| this)?( video)?$|^(picture in picture|mini ?player)( mode)?$|^(put|pop) (the|this) video (out|in a (small|mini) window)$|^(close|exit|end|stop) (the )?(picture in picture|mini ?player|pop out)$/.test(t)) return run('pip');
+  if (/^(bookmark|favou?rite|star)( this| this page| it)?$|^(add|save) (this|it|this page) (to|in|as) (my )?(bookmarks?|favou?rites?)$/.test(t)) return run('bookmark');
+  if (/^(remove|delete) (this|it|this page) from (my )?bookmarks$|^unbookmark( this| it)?$/.test(t)) return run('unbookmark');
+  if ((m = t.match(/^(?:remove|delete) (?:the |my )?bookmark (?:for |called )?(.+)$/))) return run('unbookmark', m[1]);
+  if (/^(what are|show|list|read)( me)? my (bookmarks|favou?rites)$|^what (have i|did i) bookmark(ed)?$/.test(t)) {
+    const r = await B('bookmarks', null, tab.id);
+    return reply(r.text === 'no bookmarks yet' ? 'You have no bookmarks yet.' : 'Your bookmarks: ' + r.text.split('\n').map(x => x.replace(/ \(.+\)$/, '')).join('; ') + '.');
+  }
+  if ((m = t.match(/^(?:open|go to|show me|take me to) (?:my )?bookmark(?:ed)? (?:for |called |page )?(.+)$|^(?:open|go to) (.+?) from (?:my )?bookmarks$/))) {
+    const r = await B('find_bookmark', m[1] || m[2], tab.id);
+    if (!r.ok) return false; // not a bookmark: maybe the planner knows the site
+    await chrome.tabs.update(tab.id, { url: r.url });
+    return reply(`Opening ${r.did}.`);
+  }
+  if ((m = t.match(/^(?:save|put|send|keep) (?:my |all )?(?:downloads|downloaded files|files I download) (?:to|in|into|on) (?:the |my )?(.+?)(?: folder)?$|^(?:change|set|move) (?:the |my )?download(?:s)? (?:folder|location|place) to (?:the |my )?(.+?)(?: folder)?$/)))
+    return run('download_folder', m[1] || m[2]);
+  if (/^(clear|delete|remove|wipe) (the |my )?(cookies|site data|data|saved data|cookies and data)( for| on| of| from)? (this|the) (site|page|website)$/.test(t)) {
+    const host = (tab.url || '').replace(/^https?:\/\/(www\.)?/, '').split('/')[0];
+    return (await askUser(`Clear cookies and saved data for ${host}? You'll be signed out there.`)) ? run('clear_site') : reply('Okay, nothing cleared.');
+  }
+  if ((m = t.match(/^(?:clear|delete|erase|wipe) (?:my |the )?(?:browsing )?history(?: (?:from |for )?(today|the last hour|everything|all))?$/))) {
+    const arg = m[1] === 'today' ? 'today' : m[1] === 'the last hour' ? 'hour' : 'all';
+    return (await askUser(`Delete ${arg === 'all' ? 'all your' : arg === 'today' ? "today's" : "the last hour's"} browsing history?`)) ? run('clear_history', arg) : reply('Okay, kept it.');
+  }
+  return false;
+}
+
+// ---------- media in any tab ----------
+const MEDIA_OPS = [[/^(pause|stop)( the| this| that)?( video| music| song| playing| playback| audio)?( for now)?$|^stop playing( the video| the music)?$/, 'pause'],
+  [/^(play|resume|unpause|continue)( the| this| that)?( video| music| song| playing| audio)?$/, 'play'], [/^mute( it| that| the video| the sound| the music)?$/, 'mute'], [/^unmute( it| that| the video| the music)?$/, 'unmute'],
+  [/^(turn (the )?volume up|turn it up|volume up|louder|increase (the )?volume|make it louder)$/, 'volume', 'up'],
+  [/^(turn (the )?volume down|turn it down|volume down|quieter|softer|lower (the )?volume|decrease (the )?volume|make it quieter)$/, 'volume', 'down'],
+  [/^(restart|start over|play from the (start|beginning)|go to the (start|beginning))( it| the video| the song)?$/, 'seek', '0'],
+  [/^((put|make|go|play)( it| the video| this)?( in| into)? full ?screen|full ?screen)$/, 'fullscreen'], [/^(exit|leave|close|get out of)( the)? full ?screen$/, 'exit_fullscreen']];
+const WORD_NUM = { five: 5, ten: 10, fifteen: 15, twenty: 20, thirty: 30, forty: 40, fifty: 50, sixty: 60, ninety: 90 };
+export function parseMedia(t) {
+  for (const [re, op, value] of MEDIA_OPS) if (re.test(t)) return { op, value };
+  // "skip ahead 30 seconds", "go back 10", "fast forward a minute", "rewind"
+  const sk = t.match(/^(?:(skip|go|jump|fast[- ]?forward|forward|move)(?: it)?(?: ahead| forward| forwards)|(fast[- ]?forward|forward)|(?:go |skip |jump |move )?back(?:wards)?|rewind)(?: by)?(?: (\d+|a|an|one|five|ten|fifteen|twenty|thirty|forty|fifty|sixty|ninety)(?: (seconds?|secs?|s|minutes?|mins?))?)?$/);
+  if (sk) {
+    const back = !sk[1] && !sk[2];
+    if (back && !sk[3] && !/^rewind/.test(t)) return null; // a bare "go back" is the page's back button
+    let n = +sk[3] || WORD_NUM[sk[3]] || (/^(a|an|one)$/.test(sk[3] || '') ? 1 : 10);
+    if (/^min/.test(sk[4] || '') || (/^(a|an)$/.test(sk[3] || '') && !sk[4])) n *= 60;
+    return { op: 'seek', value: (back ? '-' : '+') + n };
+  }
+  return null;
+}
+// which tab a media command means: the one named ("in the other tab", "on YouTube", "in tab 2"); else this one if it
+// has a player; else whatever is making sound; for "play", a tab with a paused player
+const SITES = 'youtube|spotify|soundcloud|netflix|prime video|hotstar|jiosaavn|gaana|wynk|twitch|vimeo';
+const MEDIA_WHERE = new RegExp(`\\s+(?:in|on|from|of)\\s+(?:the\\s+|my\\s+)?(other|background|first|second|third|last|\\d+|[\\w.]+(?:\\s[\\w.]+)?)\\s+tab$|\\s+(?:in|on|of)\\s+(?:the\\s+)?(${SITES})$`);
+export function mediaTarget(t) {
+  const bare = t.match(new RegExp(`^(pause|play|resume|mute|unmute|stop)\\s+(?:the\\s+)?(${SITES})$`));
+  if (bare) return { core: bare[1], where: bare[2] };
+  // "unmute the youtube tab", "pause the other tab", "volume down in tab 2"
+  const named = t.match(/^(.+?)\s+(?:the\s+|my\s+)?(other|background|[\w.]+)\s+tab$/) || t.match(/^(.+?)\s+(?:in|on)\s+tab\s+(\d+)$/);
+  if (named && parseMedia(named[1].replace(/\s+(in|on|of)$/, ''))) return { core: named[1].replace(/\s+(in|on|of)$/, ''), where: named[2].toLowerCase() };
+  const m = t.match(MEDIA_WHERE);
+  return m ? { core: t.slice(0, m.index).trim(), where: (m[1] || m[2]).toLowerCase() } : { core: t, where: null };
+}
+async function mediaCommand(t, here) {
+  const { core, where } = mediaTarget(t);
+  const cmd = parseMedia(core);
+  if (!cmd) return null;
+  const info = id => send(id, { type: 'act', action: { type: 'media', op: 'info' } }).catch(() => null);
+  const all = await chrome.tabs.query({});
+  let target;
+  if (where) {
+    const win = all.filter(x => x.windowId === here.windowId);
+    const ord = { first: 1, second: 2, third: 3, last: win.length }[where] || +where;
+    if (/^(other|background)$/.test(where)) {
+      const others = all.filter(x => x.id !== here.id).sort((a, b) => (b.audible - a.audible) || ((b.lastAccessed || 0) - (a.lastAccessed || 0)));
+      for (const x of others) if ((await info(x.id))?.ok) { target = x; break; }
+    } else if (ord) target = win[ord - 1];
+    else target = all.find(x => `${x.title} ${x.url}`.toLowerCase().includes(where.replace(/\s+/g, '')) || (x.title || '').toLowerCase().includes(where));
+    if (!target) return /^(other|background)$/.test(where) ? 'No other tab has a video or music.' : `I can't find a ${where} tab.`;
+  } else {
+    if ((await info(here.id))?.ok) target = here;
+    else if (cmd.op === 'play') { for (const x of all) if ((await info(x.id))?.paused) { target = x; break; } }
+    else target = all.find(x => x.audible);
+    if (!target) return null; // nothing to act on: the planner works it out (it may be "play" on a page with a play button)
+  }
+  const r = cmd.op === 'volume' && chrome.nova?.volume ? await chrome.nova.volume(target.id, cmd.value)
+    : (cmd.op === 'fullscreen' || cmd.op === 'exit_fullscreen') && chrome.nova ? await chrome.nova.fullscreen(target.id, cmd.op === 'fullscreen')
+    : await send(target.id, { type: 'act', action: { type: 'media', ...cmd } }).catch(() => ({ ok: false }));
+  if (!r?.ok) return target.id === here.id ? null : 'That tab has no video or music I can control.';
+  // no voice for the tab in front (the video speaks for itself); for another tab, a short word saying which one
+  if (target.id === here.id) show('done', r.did);
+  else { const name = (target.title || 'the other tab').replace(/ - YouTube$/, ''); show('done', `${name}: ${r.did}`); speak({ pause: 'Paused', play: 'Playing', mute: 'Muted', unmute: 'Unmuted' }[cmd.op] ? `${{ pause: 'Paused', play: 'Playing', mute: 'Muted', unmute: 'Unmuted' }[cmd.op]} ${name.slice(0, 40)}.` : 'Done.'); }
+  return true;
+}
+
 async function quick(t, onlyBrowser = false) {
   // "can you close all the tabs now, please?" is the same instant command as "close all the tabs"
   t = t.replace(/^((can|could|would|will) you|please)\s+/, '').replace(/\s+(please|now|for me)$/g, '').replace(/[?.!]+$/, '').trim();
@@ -419,26 +527,22 @@ async function quick(t, onlyBrowser = false) {
   }
   // describe what's on screen (photos, charts, pages with no text): the vision model, no planner step
   if (DESCRIBE.test(t)) return describe(), true;
-  // the video or music on the page: done at once, like pressing the button yourself
-  const MEDIA = [[/^(pause|stop)( the| this)?( video| music| song| playing| playback)?$|^stop playing( the video| the music)?$/, 'pause'],
-    [/^(play|resume|unpause|continue)( the| this)?( video| music| song| playing)?$/, 'play'], [/^mute( it| the video| the sound)?$/, 'mute'], [/^unmute( it| the video)?$/, 'unmute'],
-    [/^(turn (the )?volume up|turn it up|volume up|louder|increase (the )?volume|make it louder)$/, 'volume', 'up'],
-    [/^(turn (the )?volume down|turn it down|volume down|quieter|softer|lower (the )?volume|decrease (the )?volume|make it quieter)$/, 'volume', 'down'],
-    [/^((put|make|go|play)( it| the video| this)?( in| into)? full ?screen|full ?screen)$/, 'fullscreen'], [/^(exit|leave|close|get out of)( the)? full ?screen$/, 'exit_fullscreen']];
-  // "decrease the volume by half", "volume to 30", "double the volume": instant, relative to where it is now
+  // everyday browser features (features.js in the browser): instant, no planner
+  const feat = await featureCommand(t, tab, reply);
+  if (feat) return true;
+  // the video or music, in this tab or another: done at once, like pressing the button yourself.
+  // "pause the video in the other tab", "mute YouTube", "skip ahead 30 seconds", "what's playing"
   const vol = t.match(/^(?:(?:decrease|lower|reduce|cut|turn down|drop)(?: the)? volume (?:by )?(half)|(half|halve)(?: the)? volume|(double)(?: the)? volume|(?:set |turn |put |change )?(?:the )?volume (?:to |at )(\d+)(?: percent| %|%)?)$/);
   if (vol && chrome.nova?.volume) {
     const r = await chrome.nova.volume(tab.id, vol[1] || vol[2] ? 'half' : vol[3] ? 'double' : vol[4]);
     if (r?.ok) return show('done', r.did.replace(/^volume /, 'Volume ')), true;
   }
-  for (const [re, op, value] of MEDIA) if (re.test(t)) {
-    const r = op === 'volume' && chrome.nova?.volume ? await chrome.nova.volume(tab.id, value)
-      : (op === 'fullscreen' || op === 'exit_fullscreen') && chrome.nova
-      ? await chrome.nova.fullscreen(tab.id, op === 'fullscreen')
-      : await send(tab.id, { type: 'act', action: { type: 'media', op, value } }).catch(() => ({ ok: false }));
-    if (r?.ok) return show('done', r.did), true; // no voice: the video speaks for itself
-    break; // no player here: let the planner work it out
+  if (/^what('s| is)( this| that)?( song| video| music)?( (is )?playing)?( now)?$|^what am i (listening to|watching)$/.test(t)) {
+    const loud = (await chrome.tabs.query({})).filter(x => x.audible);
+    return reply(loud.length ? loud.map(x => x.title.replace(/ - YouTube$/, '')).join(', and ') : 'Nothing is playing.');
   }
+  const media = await mediaCommand(t, tab);
+  if (media) return media === true || reply(media);
   if (/^skip( the| this)?( ad| ads| advert)?$/.test(t)) {
     const snap = await send(tab.id, { type: 'snapshot', marks: false });
     const el = matchLabel('skip', snap.elements);

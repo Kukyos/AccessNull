@@ -3,6 +3,9 @@
 // `chrome` it can talk to (tabs, storage, messaging, screenshots), her ears (Speko streaming speech-to-text)
 // and her voice (ElevenLabs), and draws the window: Nova's voice line on top, the page below.
 import { app, BaseWindow, WebContentsView, ipcMain, session, shell as desktop, Notification, safeStorage, screen } from 'electron';
+import * as extensions from './extensions.js';
+import * as vault from './vault.js';
+import * as features from './features.js';
 import path from 'node:path';
 import fs from 'node:fs';
 import { fileURLToPath, pathToFileURL } from 'node:url';
@@ -116,6 +119,7 @@ function newTab(url = START, { activate = true, private: priv = false } = {}) {
   wc.on('media-paused', () => pushTabs());
   wc.on('audio-state-changed', () => pushTabs());
   wc.on('page-title-updated', () => !priv && visited(wc));
+  wc.on('did-navigate', () => features.applyZoom(wc)); // each site keeps its own zoom
   wc.setWindowOpenHandler(({ url }) => { wc.loadURL(url); return { action: 'deny' }; }); // no surprise windows: one journey, one tab
   for (const ev of ['did-start-loading', 'did-stop-loading', 'page-title-updated', 'did-navigate', 'did-navigate-in-page']) wc.on(ev, () => pushTabs());
   wc.on('page-favicon-updated', (_e, icons) => { t.favicon = icons[0]; pushTabs(); });
@@ -283,6 +287,12 @@ globalThis.chrome = {
   action: { onClicked: event(clickListeners) },
   // what only a browser can do for her: real key presses, true full screen, her own dashboard
   nova: {
+    extensions: { install: extensions.install, check: extensions.check, list: extensions.list, remove: extensions.remove },
+    browser: (op, arg, tabId) => features.run(op, arg, tabs.find(x => x.id === tabId)?.view.webContents),
+    vault: {
+      has: url => vault.has(url), sites: () => vault.sites(), forget: name => vault.forget(name),
+      fill: async tabId => { const wc = tabs.find(x => x.id === tabId)?.view.webContents; return wc ? vault.fill(wc) : { ok: false, error: 'no such tab' }; },
+    },
     async keys(tabId, keys = '', times = 1) {
       const wc = tabs.find(x => x.id === tabId)?.view.webContents;
       if (!wc) return { ok: false, error: 'no such tab' };
@@ -661,6 +671,7 @@ function keys(e, input) {
   else if (input.control && input.shift && k === 'n') { e.preventDefault(); newTab(START, { private: true }); }
   else if (input.control && k === 't') { e.preventDefault(); newTab(); }
   else if (input.control && k === 'w') { e.preventDefault(); closeTab(activeId); }
+  else if (input.control && ['=', '+', '-', '0'].includes(k) && active()) { e.preventDefault(); features.run('zoom', k === '-' ? 'out' : k === '0' ? 'reset' : 'in', active().view.webContents); }
   else if (input.alt && k === 'arrowleft') { e.preventDefault(); active()?.view.webContents.navigationHistory.goBack(); }
   else if (k === 'f5') { e.preventDefault(); active()?.view.webContents.reload(); }
 }
@@ -669,7 +680,7 @@ function keys(e, input) {
 const downloads = [];
 function watchDownloads(ses) {
   ses.on('will-download', (_e, item) => {
-    const dir = process.env.NOVA_DOWNLOADS || app.getPath('downloads');
+    const dir = features.downloadDir();
     let name = item.getFilename(), p = path.join(dir, name);
     for (let n = 1; fs.existsSync(p); n++) p = path.join(dir, name.replace(/(\.[^.]*)?$/, ` (${n})$1`)); // never overwrite
     item.setSavePath(p);
@@ -689,6 +700,11 @@ let getSettings, askUser;
 // and remembered (settings → Site permissions to change). Full screen and copy are harmless; everything else is refused.
 const ASKED = { media: 'use your microphone or camera', geolocation: 'know your location', notifications: 'show you notifications' };
 const permKey = (perm, d) => perm === 'media' ? `media:${[...(d?.mediaTypes || ['audio'])].sort().join('+')}` : perm;
+// the user signed in on a page themselves: offer to save it. The origin is the sender's real address, not anything the page says.
+ipcMain.on('login-seen', (e, d) => {
+  if (e.sender.session !== session.fromPartition('persist:nova')) return; // private tabs remember nothing
+  vault.offer(e.sender.getURL(), d?.username, d?.password, askUser).catch(err => log('vault:', err.message));
+});
 function permissions(s, priv) {
   // Nova's own pages (the voice line with her microphone, the dashboard) are files we ship, never a website: always allowed
   const ours = url => /^file:/.test(url || '');
@@ -706,6 +722,7 @@ function permissions(s, priv) {
 }
 app.whenReady().then(async () => {
   Object.assign(areas.local, loadStore());
+  features.init(areas.local, persist);
   // retention: the in-app transcript keeps 1 day unless the user chose otherwise (0 = keep nothing)
   const keepDays = +(areas.local.keepDays ?? 1);
   if (areas.local.transcript) areas.local.transcript = areas.local.transcript.filter(e => e.t > Date.now() / 1000 - keepDays * 86400);
@@ -729,6 +746,7 @@ app.whenReady().then(async () => {
     s.webRequest.onBeforeSendHeaders({ urls: ['https://accounts.google.com/*', 'https://accounts.youtube.com/*'] }, (d, cb) => cb({ requestHeaders: { ...d.requestHeaders, 'User-Agent': STOCK_UA } }));
   permissions(priv, true); // private tabs ask every time and remember nothing
   watchDownloads(priv);
+  await extensions.loadAll(); // before the first tab, so content scripts reach it
   win = new BaseWindow({ width: 1440, height: 900, minWidth: 720, minHeight: 480, title: 'AccessNull', icon: path.join(HERE, 'icon.ico'),
     titleBarStyle: 'hidden', titleBarOverlay: { color: '#0B0B0D', symbolColor: '#F4F4EF', height: 44 }, backgroundColor: '#141418' }); // Street colours until the shell sends the theme's
   shell = new WebContentsView({ webPreferences: { preload: path.join(HERE, 'shell-preload.cjs'), contextIsolation: true, sandbox: true } });
