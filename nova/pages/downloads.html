@@ -1,0 +1,71 @@
+<!doctype html>
+<html lang="en" data-theme="mono">
+<head>
+<meta charset="utf-8">
+<title>Downloads</title>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Anton&family=Atkinson+Hyperlegible:wght@400;700&display=swap">
+<link rel="stylesheet" href="../theme.css">
+<link rel="stylesheet" href="common.css">
+<style>
+/* Downloads: what came in, from where, and where it is. The side column: the folder and how to change it. */
+.frame { grid-template-columns: minmax(0, 1fr) 360px; }
+.head { display: flex; align-items: end; gap: 18px; margin-bottom: 18px; }
+.head h1 { font-size: 56px; }
+.head .input { flex: 1; max-width: 520px; height: 44px; font-size: 17px; }
+.r { grid-template-columns: 44px minmax(0, 1fr) 120px 150px auto; }
+.ext { width: 40px; height: 40px; border-radius: 10px; display: grid; place-items: center; font-size: 11px; font-weight: 700; background: var(--wash); text-transform: uppercase; }
+.r .sub { display: block; color: var(--muted); font-size: 13px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.bar { height: 6px; border-radius: 3px; background: var(--line); overflow: hidden; margin-top: 6px; } .bar i { display: block; height: 100%; background: var(--accent); }
+.state { font-size: 14px; color: var(--muted); }
+.acts { display: flex; gap: 6px; }
+aside { background: var(--panel); border-left: 1px solid var(--line); padding: 28px 20px; position: sticky; top: 0; height: 100vh; }
+aside h2 { font-size: 30px; margin-bottom: 10px; }
+.path { word-break: break-all; padding: 10px 12px; background: var(--wash); border-radius: var(--radius); margin-bottom: 10px; }
+aside .btn { width: 100%; margin-top: 8px; }
+</style>
+</head>
+<body>
+<div class="frame">
+  <main>
+    <div class="head"><h1 class="display">Downloads</h1><input class="input" id="q" placeholder="Search downloads" aria-label="Search downloads"></div>
+    <div id="list" class="rows"></div>
+  </main>
+  <aside>
+    <h2 class="display">Saved to</h2>
+    <div class="path" id="dir"></div>
+    <button class="btn go" id="open">Open the folder</button>
+    <button class="btn" id="change">Change folder</button>
+    <button class="btn danger" id="clear">Clear this list</button>
+    <p class="muted" style="font-size:14px">Files never overwrite each other. Say “Nova, save downloads to my Desktop” to switch folders.</p>
+  </aside>
+</div>
+<script src="common.js"></script>
+<script>
+let all = [];
+function draw() {
+  const q = $('#q').value.trim().toLowerCase();
+  const items = all.slice().reverse().filter(d => !q || (d.name + ' ' + d.url).toLowerCase().includes(q));
+  const out = []; let day = '';
+  for (const d of items) {
+    const dd = dayOf(d.t); if (dd !== day) out.push(el('div', { class: 'day', text: (day = dd) }));
+    const doing = d.state === 'downloading', ok = d.state === 'completed';
+    out.push(el('div', { class: 'r' }, el('span', { class: 'ext', text: (d.name.split('.').pop() || '?').slice(0, 4) }),
+      el('span', {}, el('span', { class: 't', text: d.name, style: 'display:block' }), el('span', { class: 'sub', text: host(d.url) || d.url || '' }), doing ? el('div', { class: 'bar' }, el('i', { style: `width:${d.percent}%` })) : null),
+      el('span', { class: 'state', text: doing ? `${d.percent}%` : ok ? d.size || 'Done' : d.state === 'cancelled' ? 'Cancelled' : 'Failed' }),
+      el('span', { class: 'state', text: clockOf(d.t) }),
+      el('span', { class: 'acts' }, ok ? el('button', { class: 'btn small', text: 'Open', onclick: () => N.call('dl-open', { id: d.id }) }) : null,
+        el('button', { class: 'btn small', text: 'Show in folder', onclick: () => N.call('dl-show', { id: d.id }) }),
+        el('button', { class: 'btn small', text: 'Remove', 'aria-label': 'Remove from the list', onclick: () => set({ downloadList: all.filter(x => x.id !== d.id) }) }))));
+  }
+  $('#list').replaceChildren(...(out.length ? out : [el('p', { class: 'empty', text: q ? 'Nothing matches.' : 'Nothing downloaded yet.' })]));
+}
+$('#q').oninput = draw;
+$('#open').onclick = () => N.call('dl-folder');
+$('#change').onclick = async () => { await N.call('dl-pick'); $('#dir').textContent = await N.call('dl-dir'); };
+$('#clear').onclick = () => set({ downloadList: all.filter(d => d.state === 'downloading') });
+const load = () => get(['downloadList']).then(s => { all = s.downloadList || []; draw(); });
+N.call('dl-dir').then(d => $('#dir').textContent = d);
+load(); N.onChange(c => c.downloadList && load());
+</script>
+</body>
+</html>

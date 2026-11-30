@@ -1,35 +1,45 @@
-/* Chibi Nova's rig (chibi.js). Colours: --cb-line plus --cb-hair/streak/eyes/skin/jacket/inner, set per look. */
+/* Chibi Nova's rig (chibi.js). Colours: --cb-line plus --cb-hair/streak/eyes/skin/jacket/inner, set per look. Motion lives in chibi.js. */
 .cb-ln { stroke: var(--cb-line, #2B2440); stroke-width: 3; stroke-linejoin: round; stroke-linecap: round; }
 .cb-hair { fill: var(--cb-hair); } .cb-streak { fill: var(--cb-streak); } .cb-skin { fill: var(--cb-skin); }
 .cb-jk { fill: var(--cb-jacket); } .cb-inner { fill: var(--cb-inner); } .cb-iris { fill: var(--cb-eyes); } .cb-cup { fill: var(--cb-jacket); }
+.cb-sl { fill: var(--cb-sleeve, var(--cb-jacket)); } .cb-dark { fill: #26232F; } .cb-shoe { fill: #F4F4F6; } .cb-stripe { stroke: var(--cb-jacket); }
 .cb-shade { fill: #000; opacity: .14; }
-.cb-all { transform-origin: 100px 220px; animation: cb-breathe 3.6s ease-in-out infinite; }
+.cb-blush { fill: #FF8FA3; opacity: .45; transition: opacity .3s; }
+.cb-mouth { fill: #6B2B3A; } .cb-lips { fill: none; stroke: #4A1D28; stroke-width: 1.4; stroke-linejoin: round; }
+.cb-teeth { fill: #fff; } .cb-tongue { fill: #FF7B8F; }
 .cb-halo-in { animation: cb-float 3s ease-in-out infinite; }
-.cb-halo { fill: none; stroke: url(#cb-rainbow); stroke-width: 4; filter: url(#cb-glow); }
+.cb-halo { fill: none; stroke-width: 4; }
 .cb-eye { transform-box: fill-box; transform-origin: center; transform: scaleX(var(--sx, 1)); transition: transform .07s; }
 .cb-blink .cb-eye { transform: scaleX(var(--sx, 1)) scaleY(.08); }
-.cb-talk, .cb-oh, .cb-think, .cb-q, .cb-waves { opacity: 0; }
+.cb-shut, .cb-happy { opacity: 0; }
+.cb-shut-eyes .cb-eye, .cb-happy-eyes .cb-eye { opacity: 0; }
+.cb-shut-eyes .cb-shut, .cb-happy-eyes .cb-happy { opacity: 1; }
+.cb-wink .cb-eye.cb-l { opacity: 0; } .cb-wink .cb-happy.cb-l { opacity: 1; }
+.cb-happy-eyes .cb-blush, .cb-effort .cb-blush { opacity: .8; }
+.cb-effort .cb-brows { transform: translateY(2px); }
+.cb-think, .cb-q, .cb-waves, .cb-zzz { opacity: 0; transition: opacity .3s; }
 .cb-think circle { fill: var(--muted, #8A8496); }
 .cb-q { transform-origin: 170px 33px; } .cb-q rect { fill: var(--hot, #FF375F); stroke: var(--cb-line, #2B2440); stroke-width: 3; }
 .cb-q text { font: 900 24px system-ui, sans-serif; fill: #fff; }
-.cb-waves path { fill: none; stroke: url(#cb-rainbow); stroke-width: 3.5; stroke-linecap: round; }
+.cb-zzz text { font: 900 18px system-ui, sans-serif; fill: var(--muted, #8A8496); }
+.cb-asleep .cb-zzz { opacity: 1; } .cb-asleep .cb-zzz text { animation: cb-z 2.4s ease-out infinite; }
+.cb-asleep .cb-zzz text:nth-child(2) { animation-delay: .8s; } .cb-asleep .cb-zzz text:nth-child(3) { animation-delay: 1.6s; }
+.cb-waves path { fill: none; stroke: var(--cb-jacket); stroke-width: 3.5; stroke-linecap: round; }
 .cb-brows { transition: transform .25s; }
 
 body.listening .cb-halo { stroke-width: 5; animation: cb-pulse 1.1s ease-in-out infinite; }
 body.listening .cb-cup { filter: drop-shadow(0 0 3px var(--cb-jacket)); animation: cb-pulse 1.1s ease-in-out infinite; }
 body.listening .cb-waves { opacity: 1; } body.listening .cb-waves path { animation: cb-wave 1.2s ease-out infinite; }
 body.listening .cb-waves path:nth-child(2) { animation-delay: .3s; }
-body.speaking .cb-smile { opacity: 0; }
-body.speaking .cb-talk { opacity: 1; transform-box: fill-box; transform-origin: center; animation: cb-talk .26s ease-in-out infinite alternate; }
+body.listening .cb-brows, body.asking .cb-brows { transform: translateY(-3px); }
 body.working .cb-think { opacity: 1; } body.working .cb-think circle { animation: cb-dot 1.2s infinite; }
 body.working .cb-think circle:nth-child(2) { animation-delay: .2s; } body.working .cb-think circle:nth-child(3) { animation-delay: .4s; }
-body.asking .cb-smile { opacity: 0; } body.asking .cb-oh { opacity: 1; } body.asking .cb-brows { transform: translateY(-3px); }
 body.asking .cb-q { opacity: 1; animation: cb-pop .35s cubic-bezier(.2, .9, .3, 1.5); }
-@keyframes cb-breathe { 50% { transform: translateY(1.5px) scaleY(.99); } }
+.cb-asleep .cb-think, body.speaking .cb-think, .cb-asleep .cb-q, .cb-asleep .cb-waves { opacity: 0 !important; }
 @keyframes cb-float { 50% { transform: translateY(-3px); } }
 @keyframes cb-pulse { 50% { opacity: .5; } }
-@keyframes cb-talk { from { transform: scaleY(.3); } to { transform: scaleY(1.1); } }
 @keyframes cb-dot { 0%, 100% { opacity: .25; } 50% { opacity: 1; transform: translateY(-3px); } }
 @keyframes cb-wave { 0% { opacity: 0; transform: translateX(-4px); } 30% { opacity: 1; } 100% { opacity: 0; transform: translateX(4px); } }
 @keyframes cb-pop { from { transform: scale(.4); } }
-@media (prefers-reduced-motion: reduce) { .cb-all, .cb-halo-in, body [class^="cb-"], body [class^="cb-"] * { animation: none !important; } }
+@keyframes cb-z { 0% { opacity: 0; transform: translate(0, 6px); } 30% { opacity: 1; } 100% { opacity: 0; transform: translate(8px, -10px); } }
+@media (prefers-reduced-motion: reduce) { body [class^="cb-"], body [class^="cb-"] * { animation: none !important; } }

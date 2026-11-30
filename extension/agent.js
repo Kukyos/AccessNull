@@ -19,7 +19,7 @@ export function needsConfirm(action, el) {
   return action.type === 'click' && !!el && IRREVERSIBLE.test(el.label || '');
 }
 
-const SYSTEM = `You are {NAME}, the voice assistant inside the AccessNull browser: a web agent for blind, low-vision and motor-impaired people. The user cannot see or use a mouse. You act on the real web page on their behalf and keep them informed by voice.
+const SYSTEM = `You are {NAME}, the voice assistant inside the Novella browser: a web agent for blind, low-vision and motor-impaired people. The user cannot see or use a mouse. You act on the real web page on their behalf and keep them informed by voice.
 
 Each turn you get: the user's goal, anything they said since it started (said_meanwhile: follow it, it can change the goal), your notes so far, the steps taken so far, the current page (url, title, scroll, visible text), and its interactive elements, one per line: N role:type "label" =current value [options] (offscreen). N is the element number you act on.
 
@@ -45,7 +45,7 @@ Reply with ONLY one JSON object:
    {"type":"readaloud"}                                    // read the page's main text aloud to the user, from where they are. Use when they want an article, story or book read to them (navigate to it first)
    {"type":"view","style":["bigger"|"huge"|"contrast"|"dark"|"dyslexia"|"calm"|"focus"|"spacious"|"original"],"keep":"...","save":true|false}   // change how the page LOOKS for this user: style presets, and/or keep only what they describe and hide the rest. save=true when they want this site to always look like this. "original" removes every change
    {"type":"tasks","op":"clear"|"cancel","id":N}   // your task list is in your_tasks: "now" (running, waiting, timers), "recent" (finished in the last 15 minutes, even if cleared from view) and "repeating" checks. clear = remove the finished ones from view; cancel = stop task N (a background errand, a waiting one, a timer or a repeating check). For "did the mail check finish?" or "what did you do earlier?", read your_tasks and answer with done; no action needed
-  {"type":"set","key":"lang|narrate|model|rate|name|personality|theme|accent|tabs|avatar","value":"..."}   // the user changes how you work: lang = en-IN|hi-IN|ta-IN|kn-IN|te-IN; narrate = on|off (off = only answers and questions are spoken); model = cheap|smart; rate = 0.8-1.6 speech speed. The browser's look: theme = street (dark)|day (light)|classic; accent = a colour name or #rrggbb; tabs = top|side; avatar = on|off (your character on the tab strip). Use done right after if that was all they asked
+  {"type":"set","key":"lang|narrate|model|rate|name|personality|theme|accent|tabs|avatar|sidebar|bmbar|vibe|wallpaper","value":"..."}   // the user changes how you work: lang = en-IN|hi-IN|ta-IN|kn-IN|te-IN; narrate = on|off (off = only answers and questions are spoken); model = cheap|smart; rate = 0.8-1.6 speech speed. The browser's look: theme = mono (plain black and white, the default)|street (neon)|day (light)|classic; accent = a colour name or #rrggbb; tabs = top|side; sidebar = left|right|off; bmbar = on|newtab|off (bookmarks bar); vibe = loud|calm; wallpaper = next|plain|glow|burst|dots|dusk|sea|grid|paper; avatar = on|off (your character on the tab strip). Use done right after if that was all they asked
    {"type":"extension","op":"install"|"list"|"remove","i":N,"source":"...","name":"..."}   // browser extensions (ad blockers, password managers…): install with i = the number of the link to its file (the developer's GitHub release .zip/.crx for Chromium) or to its Chrome Web Store page, or with source = that URL or the Store id; remove by name; list what is installed
    {"type":"login","op":"fill"|"list"|"forget","site":"..."}   // the user's saved logins (kept encrypted; you never see them): fill = put the saved username and password into this page's sign-in form (only when page.saved_login is true), then click its Sign in button yourself; list = which sites have one; forget = delete the one for site
    {"type":"browser","op":"zoom"|"print"|"pdf"|"pip"|"bookmark"|"bookmarks"|"open_bookmark"|"unbookmark"|"download_folder"|"clear_site"|"clear_history","value":"..."}   // the browser itself: zoom value in|out|reset|percent; print (risky); pdf = save this page as a PDF; pip = pop the video out into a small window (again to close); bookmark this page; bookmarks = list; open_bookmark value = words to match; unbookmark value = words (empty = this page); download_folder value = Downloads|Desktop|Documents|Music|Pictures|Videos or a full path; clear_site = cookies and data for this site (risky); clear_history value = today|hour|all (risky)
@@ -70,7 +70,7 @@ Rules:
 - Extensions: find the extension's own page first (search, then its Chrome Web Store page or official site), then use extension install with that page's URL. If the Store no longer offers it or Add to Chrome is greyed out, open the developer's GitHub releases page, find the newest stable Chromium .zip or .crx link and use extension install with i = that link. Never click an extension's download link: that only downloads it. You will be asked to confirm, so do not ask first. Afterwards tell the user it is on and that open pages need a reload.
 - Download portals (Softonic, Uptodown, FileHorse, CNET Download), mirrors and "please wait" or link-shortener pages are full of ads and fake Download buttons: pick the button whose label matches the file the user wants, close pop-ups and new ad pages, wait out countdowns, and never click offers like Install, Start, Scan, Optimize or a VPN. Portals often hand out their own installer wrapper instead of the real program (the page mentions an installer, or the file name is not the program's own): say so in your answer and offer to get it from the developer's official site instead.
 - Downloads save straight to the user's Downloads folder; "downloads" shows their progress. A download is done when its state is "completed": wait and check downloads before saying it is downloaded, never say "started" as if it were done. Never open downloaded files yourself.
-- "My dashboard", "my costs", "my usage", "Nova's settings": the user's own AccessNull dashboard (spending, Speko balance, memory, settings). Open it with navigate to nova://dashboard; never ask which dashboard.
+- "My dashboard", "my costs", "my usage", "Nova's settings": Novella's own Settings page (spending, Speko balance, memory, every setting). Open it with navigate to nova://settings; never ask which dashboard. Novella's own pages: nova://settings, nova://history, nova://downloads, nova://bookmarks.
 - user_preferences are standing instructions from this user. Follow them without asking again.
 - If the user gives you a new name ("can I call you Sarah?"), use set with key "name". If they state a lasting preference ("always…", "never…", "I like…"), use remember.
 - Play/Pause buttons toggle: click a play button once, then check page.media. If it still says nothing is playing after two different tries, finish with "done" saying playback did not start (the browser may block protected music) instead of clicking more.
@@ -494,7 +494,7 @@ export async function run(goal, settings, io) {
 
     let snap;
     // Nova's home page and browser pages can't be scripted: the planner just navigates away from them
-    if (!/^https?:/.test(tab.url || '')) snap = { url: 'new tab', title: 'AccessNull home', scroll: { y: 0, max: 0 }, media: 'nothing is playing', text: 'The AccessNull home page. Nothing to click here: use navigate to open the right site.', elements: [] };
+    if (!/^https?:/.test(tab.url || '')) snap = { url: 'new tab', title: 'Novella start page', scroll: { y: 0, max: 0 }, media: 'nothing is playing', text: 'The Novella start page. Nothing to click here: use navigate to open the right site.', elements: [] };
     else try {
       // a page that is still loading may not answer yet: give it a few tries
       for (let tries = 0; ; tries++) {
@@ -624,26 +624,26 @@ export async function run(goal, settings, io) {
         else result = { ok: false, error: 'background tasks work only in their own tab' };
       } else if (a.type === 'browser') {
         const B = chrome.nova?.browser;
-        if (!B) result = { ok: false, error: 'only in the AccessNull browser' };
+        if (!B) result = { ok: false, error: 'only in the Novella browser' };
         else if (a.op === 'open_bookmark') {
           const r = await B('find_bookmark', a.value, tab.id);
           result = r.ok ? (await chrome.tabs.update(tab.id, { url: r.url }), { ok: true, did: `opened the bookmark ${r.did}` }) : r;
         } else result = await B(a.op, a.value, tab.id);
       } else if (a.type === 'login') {
         const v = chrome.nova?.vault;
-        if (!v) result = { ok: false, error: 'saved logins only work in the AccessNull browser' };
+        if (!v) result = { ok: false, error: 'saved logins only work in the Novella browser' };
         else if (a.op === 'list') result = { ok: true, did: 'listed saved logins', text: v.sites().join(', ') || 'no saved logins' };
         else if (a.op === 'forget') result = v.forget(a.site);
         else result = await v.fill(tab.id);
       } else if (a.type === 'extension') {
         const x = chrome.nova?.extensions;
-        if (!x) result = { ok: false, error: 'extensions can only be installed in the AccessNull browser' };
+        if (!x) result = { ok: false, error: 'extensions can only be installed in the Novella browser' };
         else if (a.op === 'list') result = { ok: true, did: 'listed extensions', text: x.list() };
         else result = await (a.op === 'remove' ? x.remove(a.name) : x.install(a.source || (el?.href ? new URL(el.href, snap.url).href : '')));
       } else if (a.type === 'history') {
         result = { ok: true, did: 'searched history', text: await searchHistory(a.q) };
       } else if (a.type === 'tab' && /^(pin|unpin|group|ungroup|stack|collapse|expand|close_group)$/.test(a.op)) {
-        result = chrome.nova?.groups ? chrome.nova.groups(a.op, a.name, tab.id) : { ok: false, error: 'only in the AccessNull browser' };
+        result = chrome.nova?.groups ? chrome.nova.groups(a.op, a.name, tab.id) : { ok: false, error: 'only in the Novella browser' };
       } else if (a.type === 'tab') {
         const all = await chrome.tabs.query({ currentWindow: true });
         if (a.op === 'new') await chrome.tabs.create(a.url ? { url: a.url } : {}), (result = { ok: true, did: `opened ${a.url || 'an empty tab'} in a new tab` });

@@ -1,0 +1,31 @@
+/* Novella's themes: one set of tokens for the browser chrome and every page of its own (start, settings, history…).
+   html or body carries data-theme. Mono is the default (black and white, flat); Neon ("street") is the loud sticker look;
+   Day is Neon on paper; Classic is the original soft look. The accent is the user's (any colour). Shape knobs:
+   --skew (slanted stickers), --pop (hard offset shadow), --display (heading face). */
+:root, [data-theme] {
+  --skew: 0deg; --pop: none; --radius: 10px; --display: "Atkinson Hyperlegible", "Segoe UI", system-ui, sans-serif; --display-weight: 700; --display-case: none;
+  --spectrum: linear-gradient(90deg, #FFD60A, #FF9F0A 22%, #FF375F 45%, #BF5AF2 68%, #0A84FF 90%);
+  font-family: "Atkinson Hyperlegible", "Segoe UI", system-ui, sans-serif;
+}
+[data-theme=mono], :root:not([data-theme]) {
+  --strip: #000000; --bar: #0C0C0C; --panel: #141414; --ink: #F5F5F5; --muted: #9C9C9C; --line: #2B2B2B; --wash: #1B1B1B;
+  --accent: #FFFFFF; --on-accent: #000000; --outline: #FFFFFF; --hot: #FF5A5A; --focus: #7FB2FF; --dots: transparent;
+  --wall: #070707; --cb-line: #000000; color-scheme: dark;
+}
+[data-theme=street] {
+  --strip: #0B0B0D; --bar: #141418; --panel: #1C1C22; --ink: #F4F4EF; --muted: #A9A9B4; --line: #33333C; --wash: #25252C;
+  --accent: #D4FF2A; --on-accent: #0B0B0D; --outline: #000; --hot: #FF3B6B; --focus: #2AD4FF; --dots: rgba(255, 255, 255, .07);
+  --wall: #0E0E12; --cb-line: #0B0B0D; color-scheme: dark;
+  --skew: -9deg; --pop: 3px 3px 0 #000; --display: Anton, Impact, sans-serif; --display-weight: 400;
+}
+[data-theme=day] {
+  --strip: #E9E5D8; --bar: #F7F5EE; --panel: #FFFFFF; --ink: #111114; --muted: #57555F; --line: #D3CFC1; --wash: #ECE8DC;
+  --accent: #FFD400; --on-accent: #111114; --outline: #111114; --hot: #E0144C; --focus: #0057FF; --dots: rgba(0, 0, 0, .07);
+  --wall: #F2EFE4; --cb-line: #111114; color-scheme: light;
+  --skew: -9deg; --pop: 3px 3px 0 #111114; --display: Anton, Impact, sans-serif; --display-weight: 400;
+}
+[data-theme=classic] {
+  --strip: #F1F0F6; --bar: #FBFBFD; --panel: #FFFFFF; --ink: #1C1B22; --muted: #6B6A75; --line: #E6E5EC; --wash: #F1F0F6;
+  --accent: #5E5CE6; --on-accent: #FFFFFF; --outline: transparent; --hot: #FF375F; --focus: #0A84FF; --dots: transparent;
+  --wall: #F4F3F9; --cb-line: #2B2440; color-scheme: light; --radius: 12px;
+}

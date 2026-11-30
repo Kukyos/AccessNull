@@ -1,0 +1,261 @@
+<!doctype html>
+<html lang="en" data-theme="mono">
+<head>
+<meta charset="utf-8">
+<title>Settings</title>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Anton&family=Atkinson+Hyperlegible:wght@400;700&display=swap">
+<link rel="stylesheet" href="../theme.css">
+<link rel="stylesheet" href="common.css">
+<link rel="stylesheet" href="../chibi.css">
+<style>
+/* Settings: every choice in Novella, grouped, filling the window. Each one is also a sentence Nova understands (shown under it). */
+main section { margin-bottom: 34px; scroll-margin-top: 20px; }
+main h2 { font-size: 40px; margin: 0 0 16px 2px; }
+.say { margin-top: 10px; font-size: 13px; color: var(--muted); } .say q { color: var(--ink); font-weight: 700; }
+.swatches { display: flex; flex-wrap: wrap; gap: 10px; align-items: center; }
+.sw { width: 34px; height: 34px; border-radius: 50%; border: 2px solid var(--line); cursor: pointer; padding: 0; }
+.sw[aria-checked=true] { box-shadow: 0 0 0 3px var(--panel), 0 0 0 6px var(--ink); }
+.walls { display: grid; grid-template-columns: repeat(auto-fill, minmax(96px, 1fr)); gap: 8px; }
+.walls button { aspect-ratio: 16/10; border: 1px solid var(--line); border-radius: var(--radius); cursor: pointer; padding: 0; position: relative; overflow: hidden; }
+.walls button span { position: absolute; left: 6px; bottom: 4px; font-size: 11px; font-weight: 700; color: #fff; text-shadow: 0 1px 2px #000; }
+.walls button[aria-checked=true] { outline: 3px solid var(--accent); outline-offset: 2px; }
+.list { display: grid; gap: 2px; margin-top: 6px; }
+.li { display: flex; align-items: center; gap: 10px; padding: 7px 8px; border-radius: var(--radius); }
+.li:hover { background: var(--wash); }
+.li .t { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.li small { color: var(--muted); }
+.field { display: grid; gap: 6px; margin: 10px 0; }
+.field > span { font-weight: 700; }
+.row { display: flex; gap: 8px; align-items: center; flex-wrap: wrap; }
+.stat { font: var(--display-weight) 44px/1 var(--display); }
+.stats { display: grid; grid-template-columns: repeat(auto-fill, minmax(160px, 1fr)); gap: 14px; }
+.look-wrap { display: grid; grid-template-columns: 140px 1fr; gap: 18px; }
+.look-prev { height: 220px; background: var(--wash); border-radius: var(--radius); padding: 8px; }
+.look-prev svg { width: 100%; height: 100%; overflow: visible; }
+.chips { display: flex; flex-wrap: wrap; gap: 6px; }
+.chips button { font-size: 14px; padding: 5px 11px; border-radius: 999px; border: 1px solid var(--line); background: transparent; cursor: pointer; }
+.chips button[aria-checked=true] { background: var(--accent); color: var(--on-accent); border-color: var(--accent); }
+.colors { display: grid; grid-template-columns: repeat(3, 1fr); gap: 8px; }
+.colors label { display: grid; gap: 3px; font-size: 12px; color: var(--muted); }
+.colors input { width: 100%; height: 30px; border: 1px solid var(--line); border-radius: 8px; padding: 0; background: none; }
+table { width: 100%; border-collapse: collapse; font-size: 14px; }
+td, th { text-align: left; padding: 7px 6px; border-top: 1px solid var(--line); } th { color: var(--muted); font-weight: 400; border: 0; }
+kbd { font: inherit; font-weight: 700; background: var(--wash); border: 1px solid var(--line); border-radius: 6px; padding: 1px 7px; }
+.hit { outline: 3px solid var(--accent); outline-offset: 4px; }
+</style>
+</head>
+<body>
+<div class="frame">
+  <nav aria-label="Settings sections">
+    <h1 class="display">Settings</h1>
+    <input class="input" id="search" placeholder="Search settings" aria-label="Search settings" style="width:100%;margin-bottom:12px">
+    <div id="toc"></div>
+  </nav>
+  <main id="main"></main>
+</div>
+<script src="common.js"></script>
+<script src="../chibi.js"></script>
+<script>
+const ACCENTS = { lime: '#D4FF2A', yellow: '#FFD400', orange: '#FF7A1A', red: '#FF4545', pink: '#FF3B8D', purple: '#A66BFF', blue: '#4D8BFF', cyan: '#2AD4FF', green: '#3DFF8B' };
+const card = (title, desc, body, say) => el('div', { class: 'card', 'data-q': (title + ' ' + desc + ' ' + (say || '')).toLowerCase() }, el('h3', { text: title }), desc && el('p', { text: desc }), body, say && el('div', { class: 'say' }, 'Or say ', el('q', { text: say })));
+const sw = (key, label) => { const i = el('input', { type: 'checkbox' }); const l = el('label', { class: 'switch' }, i, el('span', { text: label })); return [l, i, key]; };
+const switches = [];
+function toggle(key, label, on = 'on', off = 'off', area = 'local', def = on) { const [l, i] = sw(key, label); i.onchange = () => N.call('set', { area, obj: { [key]: i.checked ? on : off, ...(key === 'wake' && { wakeChosen: true }) } }); switches.push({ i, key, on, area, def }); return l; }
+async function syncSwitches() { for (const s of switches) { const r = await N.call('get', { area: s.area, keys: [s.key] }); s.i.checked = (r[s.key] ?? s.def) === s.on; } }
+N.onChange(syncSwitches);
+const list = id => el('div', { class: 'list', id });
+const li = (main, sub, btn, onclick, u) => el('div', { class: 'li' }, u && fav(u, main), el('span', { class: 't' }, main, sub ? el('small', { text: '  ' + sub }) : null), btn && el('button', { class: 'btn small', text: btn, onclick }));
+const emptyLi = t => el('p', { class: 'muted', text: t, style: 'margin:6px 0' });
+
+// ---------- sections ----------
+const S = [];
+const section = (id, title, ...cards) => S.push({ id, title, node: el('section', { id }, el('h2', { class: 'display', text: title }), el('div', { class: 'wide-grid' }, ...cards)) });
+
+// Look
+const swatches = el('div', { class: 'swatches' });
+for (const [n, c] of Object.entries(ACCENTS)) swatches.append(el('button', { class: 'sw', title: n, 'aria-label': n, role: 'radio', style: `background:${c}`, 'data-c': c, onclick: () => set({ accent: c }) }));
+const pick = el('input', { type: 'color', 'aria-label': 'Any colour', style: 'width:38px;height:34px;border:1px solid var(--line);border-radius:8px;background:none;padding:0' });
+pick.onchange = () => set({ accent: pick.value });
+swatches.append(pick, el('button', { class: 'btn small', text: 'Theme default', onclick: () => set({ accent: '' }) }));
+const walls = el('div', { class: 'walls', role: 'radiogroup' });
+for (const [id, w] of Object.entries(WALLS)) walls.append(el('button', { role: 'radio', 'data-w': id, style: `background:${w.css}`, onclick: () => set({ wallpaper: id }) }, el('span', { text: w.name })));
+const upload = el('input', { type: 'file', accept: 'image/*', hidden: true });
+upload.onchange = () => { const f = upload.files[0]; if (!f) return; if (f.size > 4e6) return alert('Pick a picture under 4 MB.'); const r = new FileReader(); r.onload = () => set({ wallpaper: 'custom', wallImage: r.result }); r.readAsDataURL(f); };
+walls.append(el('button', { role: 'radio', 'data-w': 'custom', style: 'background:var(--wash)', onclick: () => upload.click() }, el('span', { text: 'Your picture…' })), upload);
+// Nova's look
+const lookPrev = el('div', { class: 'look-prev' }), lookRows = el('div');
+const rig = Chibi.mount(lookPrev, { mode: 'preview' });
+let look = Chibi.clean();
+function drawLook() {
+  lookRows.replaceChildren(
+    el('div', { class: 'field' }, el('span', { text: 'Presets' }), el('div', { class: 'chips' }, ...Object.keys(Chibi.PRESETS).map(n => el('button', { text: n, onclick: () => set({ look: Chibi.PRESETS[n] }) })))),
+    ...['hair', 'jacket', 'acc', 'halo'].map(k => el('div', { class: 'field' }, el('span', { text: { hair: 'Hair', jacket: 'Outfit', acc: 'Accessory', halo: 'Halo' }[k] }),
+      el('div', { class: 'chips', role: 'radiogroup' }, ...Chibi.OPTS[k].map(v => el('button', { role: 'radio', 'aria-checked': String(look[k] === v), text: Chibi.NAMES[v], onclick: () => set({ look: { ...look, [k]: v } }) }))))),
+    el('div', { class: 'field' }, el('span', { text: 'Colours' }), el('div', { class: 'colors' }, ...['hair', 'streak', 'eyes', 'skin', 'jacket', 'inner'].map(k => {
+      const i = el('input', { type: 'color', value: look.c[k] }); i.onchange = () => set({ look: { ...look, c: { ...look.c, [k]: i.value } } });
+      return el('label', {}, Chibi.COLORS[k], i);
+    }))));
+}
+section('look', 'Look',
+  card('Theme', 'The whole browser: tabs, toolbar, sidebar and these pages.', seg('theme', [['mono', 'Mono'], ['street', 'Neon'], ['day', 'Day'], ['classic', 'Classic']], 'mono'), 'use the neon theme'),
+  card('Accent colour', 'The one loud colour. Text on it turns black or white for contrast.', swatches, 'make the browser pink'),
+  card('Wallpaper', 'Behind the start page.', walls, 'change my wallpaper'),
+  card('Vibe', 'Loud: the splash, Nova\'s antics, moving wallpapers. Calm: everything holds still unless you talk to her.', seg('vibe', [['loud', 'Loud'], ['calm', 'Calm']], 'loud'), 'tone it down'),
+  card('Nova on the tab strip', 'She sits behind the tabs, reacts while she listens, works and talks, and naps when you leave.', toggle('avatar', 'Show Nova', 'on', 'off', 'local', 'on'), 'hide your avatar'),
+  card('Nova\'s look', 'Hair, outfit, accessory and colours.', el('div', { class: 'look-wrap' }, lookPrev, lookRows)));
+
+// Layout
+const appsList = list('apps-list');
+section('layout', 'Layout',
+  card('Tabs', 'Along the top, or a list down the side.', seg('tabLayout', [['top', 'On top'], ['side', 'Down the side']], 'top'), 'put the tabs on the side'),
+  card('Sidebar', 'Nova\'s errands, bookmarks, history, downloads, notes and your web apps.', seg('sidebar', [['left', 'Left'], ['right', 'Right'], ['off', 'Off']], 'left'), 'hide the sidebar'),
+  card('Bookmarks bar', 'The row of bookmarks under the address box.', seg('bmbar', [['on', 'Always'], ['newtab', 'On new tabs'], ['off', 'Never']], 'newtab'), 'show the bookmarks bar'),
+  card('Task pills', 'The little cards on the right edge that show what Nova is doing.', toggle('panel', 'Show task pills', 'on', 'off', 'local', 'on'), 'hide the tasks'),
+  card('Web apps in the sidebar', 'They open beside the page and stay signed in. Add the site you are on with the + in the sidebar.', appsList));
+
+// Start
+const startUrl = el('input', { class: 'input', placeholder: 'https://…', style: 'flex:1' });
+startUrl.onchange = () => set({ startupUrl: /^https?:/.test(startUrl.value) ? startUrl.value : 'https://' + startUrl.value.trim(), startup: 'site' });
+const userName = el('input', { class: 'input', placeholder: 'Your name', maxlength: 30 });
+userName.onchange = () => set({ userName: userName.value.trim() });
+section('start', 'Start and search',
+  card('When Novella starts', 'What opens first.', el('div', {}, seg('startup', [['restore', 'Where I left off'], ['start', 'Start page'], ['site', 'A site']], 'restore'), el('div', { class: 'row', style: 'margin-top:10px' }, startUrl))),
+  card('Search engine', 'For “search the web” and right-click searches. Typing in the address box still asks Nova; start with ? to search.', seg('search', [['google', 'Google'], ['duckduckgo', 'DuckDuckGo'], ['bing', 'Bing'], ['brave', 'Brave']], 'google')),
+  card('Your name', 'Nova greets you with it on the start page.', userName),
+  card('Your sites', 'The tiles on the start page. Hover a tile there to remove it, or add one with “Add a site”.', el('button', { class: 'btn', text: 'Open the start page', onclick: () => N.call('open', { url: 'nova://start' }) })));
+
+// Nova
+const novaName = el('input', { class: 'input', maxlength: 24 }), persona = el('input', { class: 'input', placeholder: 'e.g. cheerful and brief' });
+novaName.onchange = () => { const n = novaName.value.trim().replace(/\b\w/g, c => c.toUpperCase()).slice(0, 24); if (n) set({ name: n }); };
+persona.onchange = () => set({ personality: persona.value.trim().slice(0, 200) });
+const lang = el('select', { class: 'input' }, ...[['en-IN', 'English'], ['hi-IN', 'हिन्दी'], ['ta-IN', 'தமிழ்'], ['kn-IN', 'ಕನ್ನಡ'], ['te-IN', 'తెలుగు']].map(([v, t]) => el('option', { value: v, text: t })));
+lang.onchange = () => set({ lang: lang.value });
+const rate = el('input', { type: 'range', min: '0.7', max: '1.6', step: '0.1', style: 'width:100%;accent-color:var(--accent)' }), rateOut = el('output');
+rate.oninput = () => { rateOut.textContent = `${(+rate.value).toFixed(1)}×`; set({ rate: rate.value }); };
+const prefs = list('prefs');
+const prefIn = el('input', { class: 'input', placeholder: 'e.g. I like indie music', style: 'flex:1' });
+const addPref = el('form', { class: 'row', onsubmit: async e => { e.preventDefault(); const v = prefIn.value.trim(); if (!v) return; const { prefs: p = [] } = await get(['prefs']); await set({ prefs: [...p, v] }); prefIn.value = ''; } }, prefIn, el('button', { class: 'btn', text: 'Remember' }));
+section('nova', 'Nova',
+  card('Her name', 'Say it before a request. The wake word follows it.', novaName, 'call yourself Aria'),
+  card('Language', 'What she listens for and speaks.', lang, 'speak Tamil'),
+  card('Listening', 'With the name gate on, nothing you say leaves this computer until it hears her name.', toggle('wake', 'Wait for her name', 'on', 'off', 'local', 'on'), 'only listen when I say your name'),
+  card('How she works', '', el('div', {}, toggle('confirm', 'Ask me before paying, ordering, sending or deleting', 'on', 'off', 'session', 'on'), toggle('narrate', 'Tell me what you\'re doing as you go', 'on', 'off', 'local', 'on'), toggle('notes', 'Read out notifications from sites', 'on', 'off', 'local', 'on')), 'just do what I say'),
+  card('Thinking', 'Quick is cheaper and faster. Careful uses a stronger model.', seg('tier', [['cheap', 'Quick'], ['smart', 'Careful']], 'cheap'), 'use a smarter model'),
+  card('Voice', 'How fast she talks.', el('div', {}, el('div', { class: 'row' }, 'Speed ', rateOut), rate), 'speak faster'),
+  card('Personality', 'How she talks to you.', persona, 'be more cheerful'),
+  card('What she remembers about you', 'She uses these when she plans. Nothing here leaves the computer except inside her requests.', el('div', {}, prefs, addPref), 'remember that I like indie music'));
+
+// Privacy
+const perms = list('perms'), sites = list('sites'), views = list('views');
+const keep = el('select', { class: 'input' }, ...[['0', 'Keep nothing'], ['1', 'One day'], ['7', 'A week'], ['30', 'A month']].map(([v, t]) => el('option', { value: v, text: t })));
+keep.onchange = () => set({ keepDays: +keep.value, ...(+keep.value === 0 && { transcript: [] }) });
+section('privacy', 'Privacy',
+  card('Site permissions', 'Microphone, camera, location and notifications, as you answered them.', perms),
+  card('Signed in here', 'Sites that keep you signed in. Signing out deletes that site\'s cookies.', sites),
+  card('Saved page looks', 'Sites you asked to always show a certain way.', views),
+  card('What she said and heard', 'The conversation log on this computer.', el('div', {}, el('div', { class: 'field' }, el('span', { text: 'Keep it for' }), keep), toggle('debugLogs', 'Also write it to text files (for debugging)', 'on', 'off', 'local', 'off'), el('button', { class: 'btn small', text: 'Open the log folder', onclick: () => N.call('dash', { data: { op: 'transcripts' } }) }))),
+  card('Clear', 'These can\'t be undone.', el('div', { class: 'row' },
+    el('button', { class: 'btn danger', text: 'Clear history', onclick: () => confirm('Delete all browsing history?') && set({ history: [] }) }),
+    el('button', { class: 'btn danger', text: 'Forget everything Nova keeps', onclick: () => confirm('Forget memory, saved looks, history and the conversation log?') && N.call('dash', { data: { op: 'forget' } }) }))));
+
+// Passwords
+const vaultList = list('vault');
+section('passwords', 'Passwords',
+  card('Saved logins', 'Encrypted with your Windows login. Nova fills them only on the exact site, after you say yes.', vaultList, 'log me in'));
+
+// Downloads
+const dlDir = el('span', { class: 't' });
+section('downloads', 'Downloads',
+  card('Where downloads go', 'Straight there, no Save dialog. Nova tells you when each one finishes.', el('div', {}, el('div', { class: 'li' }, dlDir), el('div', { class: 'row' },
+    el('button', { class: 'btn', text: 'Change folder', onclick: async () => { await N.call('dl-pick'); dlDir.textContent = await N.call('dl-dir'); } }),
+    el('button', { class: 'btn', text: 'Open folder', onclick: () => N.call('dl-folder') }))), 'save downloads to my Desktop'),
+  card('All downloads', '', el('button', { class: 'btn', text: 'Open the downloads page', onclick: () => N.call('open', { url: 'nova://downloads' }) })));
+
+// Extensions
+const extList = list('ext');
+section('extensions', 'Extensions',
+  card('Installed', 'From the Chrome Web Store or a developer\'s GitHub release. Ask Nova to install one.', extList, 'install uBlock Origin'));
+
+// Import
+const importOut = el('p', { class: 'muted' });
+const imp = from => async () => { const r = await N.call('import', { from }); importOut.textContent = r.ok ? `Brought over ${r.count} bookmark${r.count === 1 ? '' : 's'}.` : r.error; };
+section('import', 'Import',
+  card('From another browser', 'Bookmarks only: Chrome and Edge lock saved passwords to themselves, so those have to be added again here (Nova offers to save each one the next time you log in).',
+    el('div', {}, el('div', { class: 'row' }, el('button', { class: 'btn', text: 'Import from Chrome', onclick: imp('chrome') }), el('button', { class: 'btn', text: 'Import from Edge', onclick: imp('edge') })), importOut)));
+
+// Shortcuts
+const KEYS = [['Alt+Shift+A', 'Talk to Nova'], ['Esc', 'Stop Nova / close find'], ['Ctrl+L', 'Address box'], ['Ctrl+T', 'New tab'], ['Ctrl+W', 'Close tab'], ['Ctrl+Shift+T', 'Reopen closed tab'], ['Ctrl+Shift+N', 'Private tab'],
+  ['Ctrl+Tab', 'Next tab'], ['Ctrl+1…9', 'Go to tab'], ['Ctrl+F', 'Find on page'], ['Ctrl+D', 'Bookmark this page'], ['Ctrl+Shift+B', 'Bookmarks bar'], ['Ctrl+H', 'History'], ['Ctrl+J', 'Downloads'], ['Ctrl+R / F5', 'Reload'],
+  ['Alt+Left', 'Back'], ['Ctrl + / − / 0', 'Zoom']];
+section('shortcuts', 'Keyboard shortcuts',
+  card('Keys', 'Every one of these is also something you can say.', el('table', {}, el('tbody', {}, ...KEYS.map(([k, d]) => el('tr', {}, el('td', {}, el('kbd', { text: k })), el('td', { text: d })))))));
+
+// Plan and spending
+const stats = el('div', { class: 'stats' }), models = el('p', { class: 'muted' });
+section('plan', 'Plan and spending',
+  card('Spending', 'You pay only for what Nova uses: Speko for listening and thinking, ElevenLabs for her voice. Simple commands cost nothing.', el('div', {}, stats, models)));
+
+// About
+section('about', 'About',
+  card('Novella', 'The browser built around Nova. Formerly AccessNull, by Team null.', el('div', { class: 'row' },
+    el('button', { class: 'btn', text: 'Run the setup again', onclick: () => N.call('open', { url: 'nova://welcome' }) }))));
+
+// ---------- page ----------
+$('#main').append(...S.map(x => x.node));
+$('#toc').append(...S.map(x => el('a', { href: '#' + x.id, text: x.title, 'data-id': x.id })));
+const spy = new IntersectionObserver(es => { for (const e of es) if (e.isIntersecting) for (const a of $$('#toc a')) a.classList.toggle('on', a.dataset.id === e.target.id); }, { rootMargin: '-10% 0px -80% 0px' });
+S.forEach(x => spy.observe(x.node));
+$('#search').oninput = () => {
+  const q = $('#search').value.trim().toLowerCase();
+  for (const c of $$('.card')) c.hidden = !!q && !c.dataset.q.includes(q);
+  for (const x of S) x.node.hidden = !!q && !x.node.querySelector('.card:not([hidden])');
+};
+const pretty = m => (m || '').split('/').pop().replace(/-(\d+)-(\d+)$/, ' $1.$2').split('-').map(w => w && w[0].toUpperCase() + w.slice(1)).join(' ');
+const usd = n => n == null ? '…' : n < 0.01 ? `$${n.toFixed(4)}` : n < 1 ? `$${n.toFixed(3)}` : `$${n.toFixed(2)}`;
+async function draw() {
+  const s = await get(['accent', 'wallpaper', 'look', 'webApps', 'startupUrl', 'userName', 'name', 'personality', 'lang', 'rate', 'prefs', 'sitePerms', 'views', 'keepDays']);
+  for (const b of swatches.querySelectorAll('.sw')) b.setAttribute('aria-checked', String(b.dataset.c.toLowerCase() === (s.accent || '').toLowerCase()));
+  pick.value = /^#[0-9a-f]{6}$/i.test(s.accent || '') ? s.accent : '#ffffff';
+  for (const b of walls.querySelectorAll('[data-w]')) b.setAttribute('aria-checked', String(b.dataset.w === (s.wallpaper || defaultWall())));
+  look = Chibi.clean(s.look); rig.setLook(look); drawLook();
+  const apps = s.webApps || [{ url: 'https://web.whatsapp.com/', title: 'WhatsApp' }, { url: 'https://music.youtube.com/', title: 'YouTube Music' }];
+  appsList.replaceChildren(...(apps.length ? apps.map(a => li(a.title, host(a.url), 'Remove', () => set({ webApps: apps.filter(x => x.url !== a.url) }), a.url)) : [emptyLi('None.')]));
+  if (document.activeElement !== startUrl) startUrl.value = s.startupUrl || '';
+  if (document.activeElement !== userName) userName.value = s.userName || '';
+  if (document.activeElement !== novaName) novaName.value = s.name || 'Nova';
+  if (document.activeElement !== persona) persona.value = s.personality || '';
+  lang.value = s.lang || 'en-IN'; rate.value = s.rate || 1; rateOut.textContent = `${(+rate.value).toFixed(1)}×`;
+  const p = s.prefs || [];
+  prefs.replaceChildren(...(p.length ? p.map(x => li(x, '', 'Forget', () => set({ prefs: p.filter(y => y !== x) }))) : [emptyLi('Nothing yet.')]));
+  const what = k => ({ 'media:audio': 'microphone', 'media:video': 'camera', 'media:audio+video': 'microphone and camera', geolocation: 'location', notifications: 'notifications' })[k] || k;
+  const pr = Object.entries(s.sitePerms || {}).flatMap(([o, x]) => Object.entries(x).filter(([k]) => k.includes(':') || k !== 'media').map(([k, v]) => [o, k, v]));
+  perms.replaceChildren(...(pr.length ? pr.map(([o, k, v]) => li(host(o), `${what(k)}: ${v ? 'allowed' : 'blocked'}`, 'Reset', () => {
+    const all = structuredClone(s.sitePerms); delete all[o][k]; if (k.startsWith('media')) delete all[o].media; if (!Object.keys(all[o]).length) delete all[o]; set({ sitePerms: all });
+  }, o)) : [emptyLi('No site has asked yet.')]));
+  const vs = Object.keys(s.views || {});
+  views.replaceChildren(...(vs.length ? vs.map(h => li(h.replace(/^www\./, ''), (s.views[h].presets || []).join(', '), 'Show original', () => { const v = { ...s.views }; delete v[h]; set({ views: v }); }, 'https://' + h)) : [emptyLi('None yet.')]));
+  keep.value = String(s.keepDays ?? 1);
+  syncSwitches();
+}
+async function live() {
+  const b = await N.call('dash', { data: { op: 'balance' } }).catch(() => null);
+  stats.replaceChildren(...[[usd(b?.session), 'this session'], [usd(b?.today), 'today'], [b?.balanceUsd != null ? `$${b.balanceUsd.toFixed(2)}` : 'offline', 'left on Speko']].map(([v, l]) => el('div', {}, el('div', { class: 'stat', text: v }), el('div', { class: 'muted', text: l }))));
+  const m = await N.call('dash', { data: { op: 'models' } }).catch(() => null);
+  if (m) models.textContent = `Quick: ${pretty(m.quick)}. Careful: ${pretty(m.careful)}. Voice: ${m.voice}. Ears: ${m.ears}.`;
+  const st = await N.call('dash', { data: { op: 'sites' } }).catch(() => []);
+  const signed = (st || []).filter(x => x.session).slice(0, 30);
+  sites.replaceChildren(...(signed.length ? signed.map(x => li(x.site, '', 'Sign out', async () => { await N.call('dash', { data: { op: 'signout', site: x.site } }); live(); }, 'https://' + x.site)) : [emptyLi('None yet.')]));
+  const v = await N.call('vault-sites').catch(() => []);
+  vaultList.replaceChildren(...(v?.length ? v.map(x => li(x.site || x, x.username || '', 'Forget', async () => { await N.call('vault-forget', { name: x.site || x }); live(); }, 'https://' + (x.site || x))) : [emptyLi('None yet. When you log in to a site yourself, Nova offers to save it.')]));
+  const ex = await N.call('ext-list').catch(() => []);
+  extList.replaceChildren(...(ex?.length ? ex.map(x => li(x.name, x.version ? 'v' + x.version : '', 'Remove', async () => { if (confirm(`Remove ${x.name}?`)) { await N.call('ext-remove', { id: x.id }); live(); } })) : [emptyLi('None yet.')]));
+  dlDir.textContent = await N.call('dl-dir');
+}
+N.onChange(draw);
+draw(); live(); setInterval(live, 30000);
+// nova://settings#look scrolls to that section and flashes it
+function jump() { const t = document.getElementById(location.hash.slice(1)); if (t) { t.scrollIntoView(); t.querySelector('.card')?.classList.add('hit'); setTimeout(() => t.querySelector('.card')?.classList.remove('hit'), 1600); } }
+addEventListener('hashchange', jump); setTimeout(jump, 50);
+</script>
+</body>
+</html>

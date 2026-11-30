@@ -1,0 +1,68 @@
+<!doctype html>
+<html lang="en" data-theme="mono">
+<head>
+<meta charset="utf-8">
+<title>Bookmarks</title>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Anton&family=Atkinson+Hyperlegible:wght@400;700&display=swap">
+<link rel="stylesheet" href="../theme.css">
+<link rel="stylesheet" href="common.css">
+<style>
+/* Bookmarks: folders on the left, the folder's bookmarks filling the rest; rename, move, delete, add, import. */
+.frame > nav .count { float: right; color: var(--muted); font-weight: 400; }
+.frame > nav a.on .count { color: inherit; opacity: .7; }
+.head { display: flex; align-items: end; gap: 18px; margin-bottom: 18px; flex-wrap: wrap; }
+.head h1 { font-size: 56px; }
+.head .input { flex: 1; max-width: 420px; height: 44px; font-size: 17px; }
+.r { grid-template-columns: 22px minmax(0, 1fr) minmax(0, 1fr) 190px auto; }
+.r input { background: transparent; border: 1px solid transparent; border-radius: 8px; padding: 6px 8px; min-width: 0; width: 100%; }
+.r input:hover, .r input:focus { border-color: var(--line); background: var(--wash); outline: none; }
+.r select { height: 34px; }
+.add { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr) auto; gap: 10px; margin: 8px 0 24px; }
+.import { display: flex; gap: 8px; margin-top: 24px; flex-wrap: wrap; align-items: center; }
+</style>
+</head>
+<body>
+<div class="frame">
+  <nav aria-label="Folders">
+    <h1 class="display">Folders</h1>
+    <div id="folders"></div>
+    <a href="#" id="newfolder">+ New folder</a>
+  </nav>
+  <main>
+    <div class="head"><h1 class="display" id="title">Bookmarks bar</h1><input class="input" id="q" placeholder="Search all bookmarks" aria-label="Search all bookmarks"></div>
+    <form class="add" id="add"><input class="input" id="a-title" placeholder="Name"><input class="input" id="a-url" placeholder="Address, e.g. wikipedia.org" required><button class="btn go">Add bookmark</button></form>
+    <div id="list" class="rows"></div>
+    <div class="import"><span class="muted">Bring bookmarks from</span><button class="btn small" data-from="chrome">Chrome</button><button class="btn small" data-from="edge">Edge</button><span class="muted" id="imp"></span></div>
+  </main>
+</div>
+<script src="common.js"></script>
+<script>
+let all = [], folder = 'Bookmarks bar', extra = [];
+const fold = b => b.folder || 'Bookmarks bar';
+function draw() {
+  const names = [...new Set(['Bookmarks bar', ...all.map(fold), ...extra])];
+  $('#folders').replaceChildren(...names.map(n => el('a', { href: '#', class: n === folder ? 'on' : '', onclick: e => { e.preventDefault(); folder = n; draw(); } }, n, el('span', { class: 'count', text: all.filter(b => fold(b) === n).length }))));
+  $('#title').textContent = folder;
+  const q = $('#q').value.trim().toLowerCase();
+  const items = all.map((b, i) => ({ ...b, i })).filter(b => q ? (b.title + ' ' + b.url).toLowerCase().includes(q) : fold(b) === folder);
+  const save = (i, patch) => set({ bookmarks: all.map((b, j) => j === i ? { ...b, ...patch } : b) });
+  $('#list').replaceChildren(...(items.length ? items.map(b => {
+    const t = el('input', { value: b.title || '', 'aria-label': 'Name' }); t.onchange = () => save(b.i, { title: t.value });
+    const u = el('input', { value: b.url, 'aria-label': 'Address' }); u.onchange = () => save(b.i, { url: /^https?:/.test(u.value) ? u.value : 'https://' + u.value });
+    const f = el('select', { class: 'input', 'aria-label': 'Folder' }, ...names.map(n => el('option', { value: n, text: n, selected: n === fold(b) })));
+    f.onchange = () => save(b.i, { folder: f.value });
+    return el('div', { class: 'r' }, fav(b.url, b.title), t, u, f, el('span', { class: 'row', style: 'display:flex;gap:6px' },
+      el('button', { class: 'btn small', text: 'Open', onclick: () => N.call('open', { url: b.url }) }),
+      el('button', { class: 'btn small danger', text: 'Delete', onclick: () => set({ bookmarks: all.filter((_, j) => j !== b.i) }) })));
+  }) : [el('p', { class: 'empty', text: q ? 'Nothing matches.' : 'This folder is empty. Press the star in the address box, or say “Nova, bookmark this”.' })]));
+}
+$('#q').oninput = draw;
+$('#add').onsubmit = e => { e.preventDefault(); const u = $('#a-url').value.trim(); const url = /^https?:/.test(u) ? u : 'https://' + u;
+  set({ bookmarks: [...all, { url, title: $('#a-title').value.trim() || host(url), folder, t: Date.now() }] }); $('#a-url').value = $('#a-title').value = ''; };
+$('#newfolder').onclick = e => { e.preventDefault(); const n = prompt('Folder name:'); if (n?.trim()) { extra.push(n.trim()); folder = n.trim(); draw(); } };
+for (const b of $$('[data-from]')) b.onclick = async () => { const r = await N.call('import', { from: b.dataset.from }); $('#imp').textContent = r.ok ? `Brought over ${r.count}.` : r.error; };
+const load = () => get(['bookmarks']).then(s => { all = s.bookmarks || []; draw(); });
+load(); N.onChange(c => c.bookmarks && load());
+</script>
+</body>
+</html>

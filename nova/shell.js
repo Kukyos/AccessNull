@@ -2,17 +2,15 @@
 const $ = id => document.getElementById(id);
 const said = $('said'), novaLine = $('nova'), body = document.body;
 
-// ---------- height: the page sits right under the line, however many lines the caption needs ----------
-// with the tabs down the side the shell fills the window: the page sits right of the sidebar and under the line
+// ---------- the page's spot: main puts the page view exactly over #hole, and a sidebar web app over #webhole ----------
+const rectOf = el => { const r = el.getBoundingClientRect(); return { x: Math.round(r.left), y: Math.round(r.top), width: Math.round(r.width), height: Math.round(r.height) }; };
 function reportHeight() {
-  const side = body.dataset.tabs === 'side';
-  const h = Math.ceil(side ? document.querySelector('.bar').getBoundingClientRect().bottom : $('chrome').getBoundingClientRect().height);
-  document.documentElement.style.setProperty('--chrome-h', h + 'px');
-  nova.send('height', { h, side: side ? Math.ceil($('tabs').getBoundingClientRect().width) : 0 });
+  nova.send('hole', { page: rectOf($('hole')), app: $('webhole').hidden || $('panel').hidden ? null : rectOf($('webhole')) });
   placeChibi();
 }
 const sizes = new ResizeObserver(reportHeight);
-sizes.observe($('chrome')); sizes.observe($('line'));
+for (const id of ['hole', 'webhole', 'panel']) sizes.observe($(id));
+addEventListener('resize', reportHeight);
 
 // ---------- what the brain shows ----------
 let listening = false, myName = 'Nova';
@@ -49,10 +47,9 @@ $('yes').onclick = () => nova.send('confirm', { ok: true });
 $('no').onclick = () => nova.send('confirm', { ok: false });
 $('back').onclick = () => nova.send('back');
 $('fwd').onclick = () => nova.send('forward');
-$('tasks').onclick = () => nova.send('panel');
 $('reload').onclick = () => nova.send('reload');
 $('caption').onclick = () => $('address').focus();
-addEventListener('keydown', e => { if (e.key === 'Escape') { closeSheets(); nova.send('stop'); } });
+addEventListener('keydown', e => { if (e.key !== 'Escape') return; if (!$('find').hidden) return closeFind(); closeSheets(); nova.send('stop'); });
 
 // ---------- address box: an address goes there, anything else is a request for Nova ----------
 let pageUrl = '';
@@ -72,11 +69,13 @@ nova.on('focus-address', () => $('address').focus());
 nova.on('tabs', ({ tabs, activeId, groups = {} }) => {
   const cur = tabs.find(t => t.id === activeId);
   pageUrl = cur?.url || '';
+  body.classList.toggle('on-start', !!cur?.start);
+  starState();
   // the lock is the truth: closed only for https (bad certificates never load), open and red for plain http
   const insecure = /^http:/.test(pageUrl);
   $('addr').classList.toggle('insecure', insecure);
   $('addr').title = insecure ? 'Not secure: this site does not encrypt what you send' : /^https:/.test(pageUrl) ? 'Connection is secure' : '';
-  if (document.activeElement !== $('address')) $('address').placeholder = /^https?:/.test(pageUrl) ? pageUrl.replace(/^https:\/\/(www\.)?/, '').replace(/\/$/, '') : 'Ask Nova, or type an address';
+  if (document.activeElement !== $('address')) $('address').placeholder = /^https?:/.test(pageUrl) ? pageUrl.replace(/^https:\/\/(www\.)?/, '').replace(/\/$/, '') : cur?.internal && !cur.start ? cur.internal : 'Ask Nova, or type an address';
   $('back').disabled = !cur?.canBack;
   $('fwd').disabled = !cur?.canForward;
   // a group's chip goes before its first tab; a collapsed group shows only its chip (and its tab, if that one is open)
@@ -101,7 +100,7 @@ nova.on('tabs', ({ tabs, activeId, groups = {} }) => {
     b.setAttribute('aria-selected', String(t.id === activeId));
     const icon = t.favicon ? Object.assign(document.createElement('img'), { src: t.favicon, alt: '' }) : Object.assign(document.createElement('span'), { className: 'dot' });
     icon.onerror = () => icon.replaceWith(Object.assign(document.createElement('span'), { className: 'dot' }));
-    const name = /^https?:/.test(t.url) ? t.title || hostOf(t.url) : t.private ? 'Private tab' : 'New tab';
+    const name = /^https?:/.test(t.url) ? t.title || hostOf(t.url) : t.private ? 'Private tab' : t.internal && !t.start ? t.title || t.internal : 'New tab';
     const title = Object.assign(document.createElement('span'), { className: 't', textContent: name });
     // what a screen reader hears for this tab: its name plus whatever it's doing
     b.ariaLabel = [name, t.pinned && 'pinned', groups[t.group] && `in the ${groups[t.group].name} group`, t.busy && 'Nova is working here', (t.audible || t.muted) && (t.muted ? 'muted' : 'playing sound'), t.private && 'private', t.asleep && 'sleeping'].filter(Boolean).join(', ');
@@ -115,31 +114,27 @@ nova.on('tabs', ({ tabs, activeId, groups = {} }) => {
     b.onclick = () => nova.send('select', { id: t.id });
     b.onkeydown = e => e.key === 'Enter' && nova.send('select', { id: t.id });
     b.onauxclick = e => e.button === 1 && nova.send('close', { id: t.id });
+    b.oncontextmenu = e => { e.preventDefault(); nova.send('tab-menu', { id: t.id }); };
     return b;
-  }), Object.assign(document.createElement('button'), { className: 'newtab', textContent: '+', ariaLabel: 'New tab (Ctrl+T)', onclick: () => nova.send('newTab') }));
+  }), Object.assign(document.createElement('button'), { className: 'newtab', textContent: '+', ariaLabel: 'New tab (Ctrl+T)', onclick: () => nova.send('newTab') }),
+  Object.assign(document.createElement('span'), { className: 'cb-slot' }));
   if (!$('sheet-look').hidden) nova.wantView();
   placeChibi();
 });
 
-// ---------- chibi Nova: perched just past the last tab, gloves over the strip's edge; in the voice line when the tabs fill the strip ----------
+// ---------- chibi Nova: sits behind the strip over her slot (just past "+"); with side tabs, over the sidebar's brand ----------
 function placeChibi() {
-  const cb = $('chibi');
-  if (body.dataset.tabs === 'side') { cb.classList.remove('in-line'); if (cb.parentElement !== $('chrome')) $('chrome').append(cb); return; }
-  const strip = $('tabs').getBoundingClientRect(), nt = $('tabs').querySelector('.newtab');
-  const x = Math.round((nt ? nt.getBoundingClientRect().right : strip.left + 12) + 10 - $('chrome').getBoundingClientRect().left);
-  if (x + 58 <= strip.right - 150) {
-    cb.classList.remove('in-line');
-    if (cb.parentElement !== $('chrome')) $('chrome').append(cb);
-    cb.style.setProperty('--cb-x', x + 'px');
-  } else {
-    cb.classList.add('in-line');
-    if (cb.parentElement !== $('line')) $('line').insertBefore(cb, $('caption'));
-  }
+  const slot = $('tabs').querySelector('.cb-slot');
+  if (body.dataset.tabs === 'side' || !slot) return;
+  // too many tabs to shrink: the slot overflows the strip, so she sits at its end, before the window buttons (150 px)
+  const max = $('tabs').getBoundingClientRect().right - 150 - slot.offsetWidth;
+  $('chibi').style.setProperty('--cb-x', Math.round(Math.min(slot.getBoundingClientRect().left, max)) + 'px');
 }
 addEventListener('resize', placeChibi);
 
 // ---------- chibi Nova's look: presets, parts and colours (stored as local `look`); the style sheet shows a live preview ----------
-const rig = Chibi.mount($('chibi')), preview = Chibi.mount($('alook-preview'));
+const rig = Chibi.mount($('chibi')), preview = Chibi.mount($('alook-preview'), { mode: 'preview' });
+addEventListener('keydown', () => rig.play('wake'), true);   // typing counts as being here; she wakes up
 nova.on('cursor', p => rig.lookAt(p.x, p.y));
 let novaLook = Chibi.clean();
 function applyLook(l) {
@@ -164,7 +159,7 @@ nova.on('storage-changed', c => { if (c.look) applyLook(c.look.newValue); });
 
 // ---------- the browser's style: theme, accent colour, tab layout, avatar. Same keys the voice commands change ----------
 const SWATCHES = { lime: '#D4FF2A', yellow: '#FFD400', orange: '#FF7A1A', red: '#FF4545', pink: '#FF3B8D', purple: '#A66BFF', blue: '#4D8BFF', cyan: '#2AD4FF', green: '#3DFF8B' };
-const STYLE_KEYS = ['theme', 'accent', 'tabLayout', 'avatar'];
+const STYLE_KEYS = ['theme', 'accent', 'tabLayout', 'avatar', 'sidebar', 'bmbar', 'vibe'];
 let style = {};
 // text on the accent: whichever of near-black or white contrasts more
 function onAccent(hex) {
@@ -175,7 +170,10 @@ function onAccent(hex) {
 function applyStyle(s) {
   style = { ...style, ...s };
   const wasSide = body.dataset.tabs === 'side';
-  body.dataset.theme = ['street', 'day', 'classic'].includes(style.theme) ? style.theme : 'street';
+  body.dataset.theme = ['mono', 'street', 'day', 'classic'].includes(style.theme) ? style.theme : 'mono'; // Mono (black and white) unless the user chose a theme
+  body.dataset.side = ['left', 'right', 'off'].includes(style.sidebar) ? style.sidebar : 'left';
+  body.dataset.bm = ['on', 'newtab', 'off'].includes(style.bmbar) ? style.bmbar : 'on';
+  body.classList.toggle('calm', style.vibe === 'calm');
   body.dataset.tabs = style.tabLayout === 'side' ? 'side' : 'top';
   if (/^#[0-9a-f]{6}$/i.test(style.accent || '')) { body.style.setProperty('--accent', style.accent); body.style.setProperty('--on-accent', onAccent(style.accent)); }
   else { body.style.removeProperty('--accent'); body.style.removeProperty('--on-accent'); }
@@ -184,10 +182,10 @@ function applyStyle(s) {
   for (const b of $('swatches').children) b.setAttribute('aria-checked', String(b.dataset.c.toLowerCase() === (style.accent || '').toLowerCase()));
   $('avatar').checked = style.avatar === 'on';
   const css = getComputedStyle(body);
-  $('accent-pick').value = css.getPropertyValue('--accent').trim() || '#D4FF2A';
+  $('accent-pick').value = /^#[0-9a-f]{6}$/i.test(css.getPropertyValue('--accent').trim()) ? css.getPropertyValue('--accent').trim() : '#ffffff';
   // the window buttons (minimise, close) sit on our strip: give them its colours
-  nova.send('chrome-colors', { color: css.getPropertyValue(body.dataset.tabs === 'side' ? '--bar' : '--strip').trim(), symbol: css.getPropertyValue('--ink').trim(), height: body.dataset.tabs === 'side' ? 50 : 44 });
-  if (wasSide !== (body.dataset.tabs === 'side')) reportHeight();
+  nova.send('chrome-colors', { color: css.getPropertyValue(body.dataset.tabs === 'side' ? '--bar' : '--strip').trim(), symbol: css.getPropertyValue('--ink').trim(), height: 52 });
+  reportHeight();
   placeChibi();
 }
 for (const [name, c] of Object.entries(SWATCHES)) {
@@ -213,7 +211,7 @@ function openSheet(which) {
   $(`sheet-${which}`).hidden = false;
   nova.send('sheet', { open: true });
   if (which === 'look') nova.wantView();
-  if (which === 'settings') loadSettings();
+  if (which === 'settings') return closeSheets(), nova.send('open', { url: 'nova://settings' });
   $(`sheet-${which}`).querySelector('button, input, select')?.focus();
 }
 function closeSheets(tell = true) {
@@ -224,9 +222,9 @@ function closeSheets(tell = true) {
 }
 $('scrim').onclick = () => closeSheets();
 $('look').onclick = () => ($('sheet-look').hidden ? openSheet('look') : closeSheets());
-$('gear').onclick = () => ($('sheet-settings').hidden ? openSheet('settings') : closeSheets());
+$('gear').onclick = $('railgear').onclick = () => nova.send('open', { url: 'nova://settings' });
+$('more-settings').onclick = e => { e.preventDefault(); closeSheets(); nova.send('open', { url: 'nova://settings#look' }); };
 nova.on('open-sheet', openSheet);
-$('open-dash').onclick = () => { closeSheets(); nova.send('dashboard'); };
 
 // how this page looks
 let view = { presets: [], hide: [] }, host = '';
@@ -249,29 +247,9 @@ $('keep').onsubmit = e => { e.preventDefault(); const k = $('keep-what').value.t
 $('save').onchange = () => look({ style: [], unsave: !$('save').checked });
 $('original').onclick = () => { $('save').checked = false; look({ style: ['original'] }); };
 
-// settings: the same keys the voice commands change
-async function loadSettings() {
-  const s = await nova.get('local', ['lang', 'narrate', 'tier', 'rate', 'name']);
-  $('name').value = s.name || 'Nova';
-  const { confirm } = await nova.get('session', ['confirm']);
-  $('lang').value = s.lang || 'en-IN';
-  $('confirm').checked = confirm !== 'off';
-  $('narrate').checked = s.narrate !== 'off';
-  for (const b of document.querySelectorAll('.seg button')) b.setAttribute('aria-checked', String(b.dataset.tier === (s.tier || 'cheap')));
-  $('rate').value = s.rate || 1;
-  $('rate-out').textContent = `${(+$('rate').value).toFixed(1)}×`;
-}
-$('lang').onchange = e => nova.set('local', { lang: e.target.value });
-$('name').onchange = e => { const n = e.target.value.trim().replace(/\b\w/g, c => c.toUpperCase()).slice(0, 24); if (n) nova.set('local', { name: n }); };
-$('confirm').onchange = e => nova.set('session', { confirm: e.target.checked ? 'on' : 'off' });
-$('narrate').onchange = e => nova.set('local', { narrate: e.target.checked ? 'on' : 'off' });
-$('rate').oninput = e => { $('rate-out').textContent = `${(+e.target.value).toFixed(1)}×`; nova.set('local', { rate: e.target.value }); };
-for (const b of document.querySelectorAll('.seg button')) b.onclick = () => { nova.set('local', { tier: b.dataset.tier }); loadSettings(); };
-nova.on('storage-changed', () => { if (!$('sheet-settings').hidden) loadSettings(); });
-
 // ---------- her voice ----------
 let audio = null, playingId = null, userTalking = false;
-nova.on('play', ({ id, audio: bytes, text, rate, lang }) => {
+nova.on('play', ({ id, audio: bytes, text, rate, lang, align }) => {
   playingId = id;
   body.classList.add('speaking');
   const done = () => { if (playingId === id) { playingId = null; body.classList.remove('speaking'); } nova.played(id); };
@@ -281,12 +259,13 @@ nova.on('play', ({ id, audio: bytes, text, rate, lang }) => {
     audio.playbackRate = rate;
     audio.volume = userTalking ? 0.35 : 1;
     audio.onended = audio.onerror = audio.onpause = () => { URL.revokeObjectURL(url); done(); };
-    audio.onplaying = () => { audio.onplaying = null; nova.send('voice-start', { id, text }); }; // the ticker starts her words now
+    const a = audio;
+    audio.onplaying = () => { a.onplaying = null; nova.send('voice-start', { id, text }); rig.say(align, () => a.currentTime); }; // the ticker starts her words now; her mouth follows the audio clock
     audio.play().catch(done);
   } else {
     const u = new SpeechSynthesisUtterance(text); // no ElevenLabs key or no network: the system voice
     u.lang = lang; u.rate = rate;
-    u.onstart = () => nova.send('voice-start', { id, text });
+    u.onstart = () => { nova.send('voice-start', { id, text }); rig.say(null); };   // no timings: her mouth just flaps
     u.onend = u.onerror = done;
     speechSynthesis.speak(u);
   }
@@ -339,3 +318,135 @@ function stopMic() {
   mic = null;
   document.documentElement.style.setProperty('--level', 0);
 }
+
+// ---------- bookmarks: the bar under the toolbar and the star in the address box (stored by features.js as local `bookmarks`) ----------
+let bookmarks = [];
+const fav = u => { try { return `https://www.google.com/s2/favicons?sz=32&domain=${new URL(u).hostname}`; } catch { return ''; } };
+const favEl = (u, title) => { const i = Object.assign(document.createElement('img'), { src: fav(u), alt: '' }); i.onerror = () => i.replaceWith(Object.assign(document.createElement('span'), { className: 'fi', textContent: (title || '?')[0].toUpperCase() })); return i; };
+function drawBookmarks() {
+  const bar = bookmarks.filter(b => !b.folder || b.folder === 'Bookmarks bar');
+  $('bmbar').replaceChildren(...bar.slice(0, 40).map(b => {
+    const a = Object.assign(document.createElement('button'), { className: 'bm', title: `${b.title}\n${b.url}` });
+    a.append(favEl(b.url, b.title), Object.assign(document.createElement('span'), { textContent: b.title || hostOf(b.url) }));
+    a.onclick = () => nova.send('navigate', { text: b.url });
+    a.onauxclick = e => e.button === 1 && nova.send('open', { url: b.url });
+    return a;
+  }));
+  if (!bar.length) $('bmbar').append(Object.assign(document.createElement('span'), { className: 'empty', textContent: 'Bookmarks you add with the star (or “Nova, bookmark this”) show up here.' }));
+  starState();
+  if (panelName === 'bookmarks') drawPanel();
+}
+function starState() { const on = bookmarks.some(b => b.url === pageUrl); $('star').setAttribute('aria-pressed', String(on)); $('star').hidden = !/^https?:/.test(pageUrl); $('star').ariaLabel = on ? 'Remove bookmark' : 'Bookmark this page (Ctrl+D)'; }
+$('star').onclick = () => nova.send('bookmark');
+nova.get('local', ['bookmarks']).then(s => { bookmarks = s.bookmarks || []; drawBookmarks(); });
+nova.on('storage-changed', c => { if (c.bookmarks) { bookmarks = c.bookmarks.newValue || []; drawBookmarks(); } });
+
+// ---------- the sidebar: Nova's errands, bookmarks, history, downloads, notes, and web apps that open in the panel ----------
+let panelName = null, webApps = [], panelTimer = null;
+const DEFAULT_APPS = [{ url: 'https://web.whatsapp.com/', title: 'WhatsApp' }, { url: 'https://music.youtube.com/', title: 'YouTube Music' }];
+const TITLES = { nova: 'Nova', bookmarks: 'Bookmarks', history: 'History', downloads: 'Downloads', notes: 'Notes' };
+const row = (u, title, small, onclick) => {
+  const r = Object.assign(document.createElement('button'), { className: 'prow', onclick });
+  const d = document.createElement('div');
+  d.append(Object.assign(document.createElement('b'), { textContent: title }), Object.assign(document.createElement('small'), { textContent: small || '' }));
+  r.append(u ? favEl(u, title) : '', d);
+  return r;
+};
+const when = t => { const d = new Date(t), now = new Date(); const days = Math.floor((new Date(now.toDateString()) - new Date(d.toDateString())) / 864e5);
+  return days === 0 ? 'Today' : days === 1 ? 'Yesterday' : d.toLocaleDateString([], { weekday: 'long', day: 'numeric', month: 'long' }); };
+const clock = t => new Date(t).toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' });
+async function drawPanel() {
+  const el = $('panel-body');
+  $('panel-title').textContent = TITLES[panelName] || webApps.find(a => a.url === panelName)?.title || '';
+  for (const b of document.querySelectorAll('.rail [data-panel]')) b.classList.toggle('on', b.dataset.panel === panelName);
+  for (const b of $('apps').children) b.classList.toggle('on', b.dataset.url === panelName);
+  const web = /^https?:/.test(panelName || '');
+  $('webhole').hidden = !web; el.hidden = web; $('panel').classList.toggle('wide', web);
+  clearInterval(panelTimer);
+  if (web) return reportHeight();
+  const items = [];
+  if (panelName === 'nova') {
+    const tasks = (await nova.getTasks().catch(() => [])) || [];
+    const live = t => !t.ended && ['working', 'queued'].includes(t.state);
+    const run = tasks.filter(live), done = tasks.filter(t => !live(t)).slice(-8).reverse();
+    items.push(Object.assign(document.createElement('p'), { className: 'pempty', textContent: listening ? `Listening. Say “${myName},” then what you want done.` : `Press Alt Shift A, or the round button, to talk to ${myName}.` }));
+    if (run.length) items.push(Object.assign(document.createElement('div'), { className: 'pwhen', textContent: 'Now' }), ...run.map(t => { const r = row('', t.goal, t.step, () => t.tab && nova.switchTo(t.tab)); r.append(Object.assign(document.createElement('span'), { className: 'pill' + (t.state === 'queued' ? '' : ' run'), textContent: t.state === 'queued' ? 'Up next' : 'Working' })); return r; }));
+    if (done.length) items.push(Object.assign(document.createElement('div'), { className: 'pwhen', textContent: 'Done' }), ...done.map(t => row('', t.goal, t.step)));
+    if (!run.length && !done.length) items.push(Object.assign(document.createElement('p'), { className: 'pempty', textContent: 'Her errands show up here: what she is doing, what is next, and what she finished.' }));
+    panelTimer = setInterval(() => panelName === 'nova' && drawPanel(), 3000);
+  } else if (panelName === 'bookmarks') {
+    if (!bookmarks.length) items.push(Object.assign(document.createElement('p'), { className: 'pempty', textContent: 'No bookmarks yet. Press the star in the address box, or say “Nova, bookmark this”.' }));
+    const folders = [...new Set(bookmarks.map(b => b.folder || 'Bookmarks bar'))];
+    for (const f of folders) {
+      items.push(Object.assign(document.createElement('div'), { className: 'pwhen', textContent: f }));
+      for (const b of bookmarks.filter(b => (b.folder || 'Bookmarks bar') === f)) items.push(row(b.url, b.title || hostOf(b.url), hostOf(b.url), () => nova.send('navigate', { text: b.url })));
+    }
+    items.push(Object.assign(document.createElement('button'), { className: 'pmore', textContent: 'Manage bookmarks', onclick: () => nova.send('open', { url: 'nova://bookmarks' }) }));
+  } else if (panelName === 'history') {
+    const { history = [] } = await nova.get('local', ['history']);
+    let day = '';
+    for (const h of history.slice(-120).reverse()) {
+      const d = when(h.t); if (d !== day) items.push(Object.assign(document.createElement('div'), { className: 'pwhen', textContent: (day = d) }));
+      items.push(row(h.url, h.title || hostOf(h.url), `${clock(h.t)} · ${hostOf(h.url)}`, () => nova.send('navigate', { text: h.url })));
+    }
+    if (!history.length) items.push(Object.assign(document.createElement('p'), { className: 'pempty', textContent: 'Pages you visit show up here. Private tabs are never kept.' }));
+    items.push(Object.assign(document.createElement('button'), { className: 'pmore', textContent: 'All history', onclick: () => nova.send('open', { url: 'nova://history' }) }));
+  } else if (panelName === 'downloads') {
+    const { downloadList = [] } = await nova.get('local', ['downloadList']);
+    for (const d of downloadList.slice().reverse().slice(0, 30)) items.push(row('', d.name, d.state === 'downloading' ? `${d.percent}%` : d.state === 'completed' ? `${d.size || ''} · ${when(d.t)}` : 'Failed', () => nova.send('download-open', { id: d.id })));
+    if (!downloadList.length) items.push(Object.assign(document.createElement('p'), { className: 'pempty', textContent: 'Downloads go straight to your Downloads folder, and Nova tells you when they finish.' }));
+    items.push(Object.assign(document.createElement('button'), { className: 'pmore', textContent: 'All downloads', onclick: () => nova.send('open', { url: 'nova://downloads' }) }));
+    panelTimer = setInterval(() => panelName === 'downloads' && drawPanel(), 2000);
+  } else if (panelName === 'notes') {
+    const { notes = '' } = await nova.get('local', ['notes']);
+    const ta = Object.assign(document.createElement('textarea'), { className: 'notes', value: notes, placeholder: 'Jot anything here. It stays on this computer.', ariaLabel: 'Notes' });
+    let t; ta.oninput = () => { clearTimeout(t); t = setTimeout(() => nova.set('local', { notes: ta.value }), 400); };
+    items.push(ta);
+  }
+  el.replaceChildren(...items);
+  reportHeight();
+}
+function openPanel(name) {
+  if (panelName === name && !$('panel').hidden) return closePanel();
+  panelName = name; $('panel').hidden = false;
+  if (body.dataset.side === 'off') nova.set('local', { sidebar: 'left' });
+  nova.send('webapp', { url: /^https?:/.test(name) ? name : null });
+  drawPanel();
+}
+function closePanel() { panelName = null; $('panel').hidden = true; clearInterval(panelTimer); nova.send('webapp', { url: null }); drawPanel(); }
+for (const b of document.querySelectorAll('.rail [data-panel]')) b.onclick = () => openPanel(b.dataset.panel);
+$('panel-x').onclick = closePanel;
+$('dl').onclick = () => openPanel('downloads');
+$('sidebtn').onclick = () => nova.set('local', { sidebar: body.dataset.side === 'off' ? 'left' : 'off' });
+nova.on('open-panel', name => openPanel(name));
+function drawApps() {
+  $('apps').replaceChildren(...webApps.map(a => {
+    const b = Object.assign(document.createElement('button'), { className: 'app', title: a.title, ariaLabel: a.title });
+    b.dataset.url = a.url;
+    b.append(favEl(a.url, a.title));
+    b.onclick = () => openPanel(a.url);
+    b.oncontextmenu = e => { e.preventDefault(); if (confirm(`Remove ${a.title} from the sidebar?`)) nova.set('local', { webApps: webApps.filter(x => x.url !== a.url) }); };
+    return b;
+  }));
+}
+$('addapp').onclick = () => { if (/^https?:/.test(pageUrl) && !webApps.some(a => a.url === pageUrl)) nova.set('local', { webApps: [...webApps, { url: pageUrl, title: $('address').placeholder.split('/')[0] }] }); };
+nova.get('local', ['webApps']).then(s => { webApps = s.webApps || DEFAULT_APPS; drawApps(); });
+nova.on('storage-changed', c => { if (c.webApps) { webApps = c.webApps.newValue || DEFAULT_APPS; drawApps(); } if (c.history && panelName === 'history') drawPanel(); if (c.downloadList && panelName === 'downloads') drawPanel(); });
+
+// ---------- find on the page (Ctrl+F) ----------
+function openFind() { $('find').hidden = false; $('find-q').focus(); $('find-q').select(); reportHeight(); if ($('find-q').value) nova.send('find', { q: $('find-q').value }); }
+function closeFind() { $('find').hidden = true; nova.send('find', { q: '' }); reportHeight(); }
+$('find').onsubmit = e => { e.preventDefault(); nova.send('find', { q: $('find-q').value, next: true, back: e.submitter === $('find-prev') }); };
+$('find-q').oninput = () => nova.send('find', { q: $('find-q').value });
+$('find-q').onkeydown = e => { if (e.key === 'Enter') { e.preventDefault(); nova.send('find', { q: $('find-q').value, next: true, back: e.shiftKey }); } };
+$('find-next').onclick = () => nova.send('find', { q: $('find-q').value, next: true });
+$('find-prev').onclick = () => nova.send('find', { q: $('find-q').value, next: true, back: true });
+$('find-x').onclick = closeFind;
+nova.on('find', m => { if (m.open) openFind(); if (m.result) $('find-n').textContent = m.result.matches ? `${m.result.active} of ${m.result.matches}` : $('find-q').value ? 'No matches' : ''; });
+
+// ---------- the startup splash (not for tests, not in Calm, not with reduced motion) ----------
+nova.on('boot', ({ splash }) => {
+  if (!splash || matchMedia('(prefers-reduced-motion: reduce)').matches) return;
+  $('splash').hidden = false; nova.send('sheet', { open: true });
+  setTimeout(() => { $('splash').hidden = true; nova.send('sheet', { open: false }); rig.play('intro'); }, 1850);
+});

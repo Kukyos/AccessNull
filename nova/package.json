@@ -1,6 +1,6 @@
 {
   "name": "nova-browser",
-  "productName": "AccessNull",
+  "productName": "Novella",
   "version": "0.1.0",
   "description": "A browser built around Nova, a voice assistant for people who can't see the screen or use a mouse.",
   "main": "main.js",

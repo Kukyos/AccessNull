@@ -168,9 +168,9 @@ async function setSetting(key, value) {
     await chrome.storage.local.set({ rate: String(rate) });
     msg = rate > cur ? "Okay, I'll speak faster." : rate < cur ? "Okay, I'll speak slower." : 'Okay.';
   } else if (key === 'theme') {
-    const theme = /light|day|bright|white/.test(v) ? 'day' : /classic|original|old|soft/.test(v) ? 'classic' : 'street';
+    const theme = /mono|black and white|plain|default/.test(v) ? 'mono' : /light|day|bright|white/.test(v) ? 'day' : /classic|original|old|soft/.test(v) ? 'classic' : /street|neon|loud/.test(v) ? 'street' : 'mono';
     await chrome.storage.local.set({ theme });
-    msg = { day: 'Okay, the light theme.', classic: 'Okay, back to the classic look.', street: 'Okay, the dark street theme.' }[theme];
+    msg = { mono: 'Okay, plain black and white.', day: 'Okay, the light theme.', classic: 'Okay, back to the classic look.', street: 'Okay, neon it is.' }[theme];
   } else if (key === 'accent') {
     const name = Object.keys(ACCENTS).find(k => v.includes(k));
     const hex = /^#[0-9a-f]{6}$/.test(v) ? v : ACCENTS[name];
@@ -180,6 +180,24 @@ async function setSetting(key, value) {
     const sideways = /side|left|vertical/.test(v);
     await chrome.storage.local.set({ tabLayout: sideways ? 'side' : 'top' });
     msg = sideways ? 'Your tabs are down the side now.' : 'Your tabs are back on top.';
+  } else if (key === 'sidebar') {
+    const side = /off|no|false|hide|remove/.test(v) ? 'off' : /right/.test(v) ? 'right' : 'left';
+    await chrome.storage.local.set({ sidebar: side });
+    msg = { off: 'Sidebar hidden. Say "show the sidebar" to bring it back.', left: 'The sidebar is on the left.', right: 'The sidebar is on the right.' }[side];
+  } else if (key === 'bmbar') {
+    const bm = /off|no|false|hide|never/.test(v) ? 'off' : /new ?tab|start/.test(v) ? 'newtab' : 'on';
+    await chrome.storage.local.set({ bmbar: bm });
+    msg = { off: 'Bookmarks bar hidden.', on: 'The bookmarks bar is on.', newtab: 'The bookmarks bar shows on new tabs.' }[bm];
+  } else if (key === 'vibe') {
+    const calm = /calm|quiet|off|less|down/.test(v);
+    await chrome.storage.local.set({ vibe: calm ? 'calm' : 'loud' });
+    msg = calm ? "Okay, I'll keep things still and quiet." : 'Okay, the full show.';
+  } else if (key === 'wallpaper') {
+    const W = ['plain', 'glow', 'burst', 'dots', 'dusk', 'sea', 'grid', 'paper'];
+    const { wallpaper } = await chrome.storage.local.get('wallpaper');
+    const named = W.find(w => v.includes(w)), next = named || W[(W.indexOf(wallpaper) + 1) % W.length];
+    await chrome.storage.local.set({ wallpaper: next });
+    msg = 'New wallpaper. Say it again for another.';
   } else if (key === 'avatar') {
     const off = /off|no|false|hide/.test(v);
     await chrome.storage.local.set({ avatar: off ? 'off' : 'on' });
@@ -197,8 +215,17 @@ const SETTING_CMDS = [
   [/\b(use|switch to) (a |the )?(cheaper|faster|cheap|fast) model\b/, 'model', 'cheap'],
   [/\b(use|switch to) (a |the )?(smarter|better|best|smart|stronger) model\b/, 'model', 'smart'],
   [/^(speak|talk) (faster|quicker)\b/, 'rate', 'faster'],
-  [/^(hide|close)( the| my)? (tasks|task list|task panel|panel|side ?bar|list)\b/, 'panel', 'off'],
-  [/^(show|open)( the| me| my)*( the)? (tasks|task list|task panel|panel|side ?bar)\b/, 'panel', 'on'],
+  [/^(hide|close)( the| my)? (tasks|task list|task panel|task pills|list)\b/, 'panel', 'off'],
+  [/^(show|open)( the| me| my)*( the)? (tasks|task list|task panel|task pills)\b/, 'panel', 'on'],
+  // Novella's sidebar (bookmarks, history, apps), its bookmarks bar, its wallpaper and how loud it is
+  [/^(hide|close|remove|turn off)( the| my)? side ?bar\b|^no side ?bar\b/, 'sidebar', 'off'],
+  [/^(put|move|show)( the| my)? side ?bar (on|to) the right\b|^side ?bar (on the )?right\b/, 'sidebar', 'right'],
+  [/^(put|move|show|open|bring back)( the| my)? side ?bar(?! (on|to) the right)( (on|to) the left)?\b|^side ?bar (on the )?left\b/, 'sidebar', 'left'],
+  [/^(hide|remove|turn off)( the| my)? bookmarks? bar\b/, 'bmbar', 'off'],
+  [/^(show|turn on|bring back)( the| my)? bookmarks? bar\b|^always show( the| my)? bookmarks\b/, 'bmbar', 'on'],
+  [/^(tone it down|calm (it )?down|be (more )?calm|calm mode|quiet mode|less (animation|motion))\b/, 'vibe', 'calm'],
+  [/^(go loud|be loud|loud mode|turn it up|more (animation|fun))\b/, 'vibe', 'loud'],
+  [/^(change|switch|next|new|different)( my| the)? wallpaper\b|^change the background\b/, 'wallpaper', 'next'],
   [/^(stay on|stay awake|keep listening|always on|don'?t go to sleep)\b/, 'wake', 'off'],
   [/^(only listen when i call you|go to sleep|stop listening to everything)\b/, 'wake', 'on'],
   [/^(reset|normal|default|go back to your (normal|usual))( your)? personality\b|^be (normal|yourself)( again)?$/, 'personality', ''],
@@ -211,7 +238,8 @@ const SETTING_CMDS = [
   [/^(put|move|show)( the| my)? tabs (on|to|down) the (side|left)\b|^(use )?(vertical|side) tabs\b|^tabs on the side\b/, 'tabs', 'side'],
   [/^(put|move)( the| my)? tabs (back )?(on|to|at|up) (the )?top\b|^(use )?(horizontal|top) tabs\b|^tabs on top\b/, 'tabs', 'top'],
   [/^((use|switch to|turn on) )?(the )?(light|day) theme\b|^make the browser (light|white|bright)\b/, 'theme', 'day'],
-  [/^((use|switch to|turn on) )?(the )?(dark|street|night) theme\b|^make the browser dark\b/, 'theme', 'street'],
+  [/^((use|switch to|turn on|go back to) )?(the )?(neon|street|loud) (theme|look)\b|^make the browser neon\b/, 'theme', 'street'],
+  [/^((use|switch to|turn on|go back to) )?(the )?(dark|night|mono|black and white|plain|default) (theme|look)\b|^make the browser (dark|black|plain)\b/, 'theme', 'mono'], // "black and white" arrives as "black": clauses split on "and"
   [/^((use|switch to|go back to) )?(the )?(classic|original|old) (theme|look)\b/, 'theme', 'classic'],
   [/^(hide|remove)( your| the)? (avatar|character|chibi)\b|^hide yourself\b/, 'avatar', 'off'],
   [/^show( your| the)? (avatar|character|chibi)\b|^show yourself\b/, 'avatar', 'on'],
@@ -221,6 +249,8 @@ const ACCENTS = { lime: '#D4FF2A', yellow: '#FFD400', orange: '#FF7A1A', red: '#
   gold: '#FFD400', magenta: '#FF3B8D', violet: '#A66BFF', teal: '#2AD4FF' };
 // "make the browser purple", "turn it pink", "change the colour to cyan"
 const ACCENT = new RegExp(`^(?:please )?(?:make|turn|change|set|paint)(?: the)?(?: browser| theme| app| accent| colou?r| tabs| it)*(?: to| into)? (${Object.keys(ACCENTS).join('|')})\\b`);
+// looser, as people actually say it: "can you, like, make this whole browser, like, something purple?" (the browser itself must be named)
+const ACCENT_LOOSE = new RegExp(`\\b(?:make|turn|change|set|paint|colou?r)\\b.*\\b(?:browser|theme|accent)\\b.*?\\b(${Object.keys(ACCENTS).join('|')})\\b`);
 // phrases can carry two settings: "stop screen reading and just do what I say"
 const CLAUSES = t => t.split(/,|\band\b|\balso\b/).map(x => x.trim()).filter(Boolean);
 const voiceSettingMatch = async t => CLAUSES(t).some(c => SETTING_CMDS.some(([re]) => re.test(c)));
@@ -235,7 +265,7 @@ async function voiceSetting(t) {
     speak(r.msg);
     return true;
   }
-  const ac = t.match(ACCENT);
+  const ac = t.match(ACCENT) || (!/\b(page|site|website|text|video)\b/.test(t) && t.match(ACCENT_LOOSE));
   if (ac) {
     const r = await setSetting('accent', ac[1]);
     show('done', r.msg);
@@ -327,8 +357,12 @@ async function heard(text, typed = false) {
     }
     // a separate errand runs side by side in its own tab; anything about this page waits its turn
     if (!/\b(this|here|it|that|page)\b/.test(t) && looksLikeRequest(t)) return startBackground(text);
-    queue.push(addTask(text, 'queued', 'Up next'));
-    return speak("Okay, I'll do that next.");
+    // say what it waits on, so a queued request is never a mystery: "Okay, right after I finish opening wikipedia…"
+    const waitOn = String(current?.goal || '').replace(/^(hey |ok |okay )?nova,?\s*/i, '').replace(/\s+\(said right after.*$/, '');
+    const short = waitOn.length > 60 ? waitOn.slice(0, 60).replace(/\s+\S*$/, '') + '…' : waitOn;
+    const ahead = queue.filter(x => x.state === 'queued').length;
+    queue.push(addTask(text, 'queued', short ? `After: ${short}` : 'Up next'));
+    return speak(short ? `Okay, right after I finish “${short}”${ahead ? `, and ${ahead} more before it` : ''}.` : "Okay, I'll do that next.");
   }
 
   await show('heard', text);
@@ -1047,4 +1081,4 @@ chrome.runtime.onMessage.addListener((msg, sender, reply) => {
 
 // reachable only from the extension's own worker (DevTools, the demo recorder), never from web pages
 self.__accessnull = { heard, setListening, stopAll, busy: () => speaking > 0 || Date.now() - lastSpokeAt < 1500,
-  state: () => ({ running, pending: pending?.kind, ui, background: [...bgJobs.values()].filter(j => !j.ended).length + bgQueue.length }) };
+  state: () => ({ running, pending: pending?.kind, ui, background: [...bgJobs.values()].filter(j => !j.ended).length + bgQueue.length, queued: queue.map(q => q.step) }) };

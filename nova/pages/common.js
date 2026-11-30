@@ -1,0 +1,71 @@
+// Shared by Novella's own pages: the theme (from settings, live), and small helpers. `novella` comes from page-preload.cjs.
+const N = window.novella;
+const $ = s => document.querySelector(s), $$ = s => [...document.querySelectorAll(s)];
+const THEMES = ['mono', 'street', 'day', 'classic'];
+// text on the accent: whichever of near-black or white contrasts more (same rule as the toolbar)
+function onAccent(hex) {
+  const [r, g, b] = [1, 3, 5].map(i => parseInt(hex.slice(i, i + 2), 16) / 255).map(c => c <= 0.03928 ? c / 12.92 : ((c + 0.055) / 1.055) ** 2.4);
+  const L = 0.2126 * r + 0.7152 * g + 0.0722 * b;
+  return (L + 0.05) / 0.05 >= 1.05 / (L + 0.05) ? '#0B0B0D' : '#FFFFFF';
+}
+const style = {};
+function applyTheme(s) {
+  Object.assign(style, s);
+  const h = document.documentElement;
+  h.dataset.theme = THEMES.includes(style.theme) ? style.theme : 'mono';
+  if (/^#[0-9a-f]{6}$/i.test(style.accent || '')) { h.style.setProperty('--accent', style.accent); h.style.setProperty('--on-accent', onAccent(style.accent)); }
+  else { h.style.removeProperty('--accent'); h.style.removeProperty('--on-accent'); }
+  h.classList.toggle('calm', style.vibe === 'calm');
+  document.dispatchEvent(new CustomEvent('theme'));
+}
+const THEME_KEYS = ['theme', 'accent', 'vibe'];
+N.call('get', { keys: THEME_KEYS }).then(applyTheme);
+N.onChange(c => { const s = {}; for (const k of THEME_KEYS) if (k in c) s[k] = c[k].newValue; if (Object.keys(s).length) applyTheme(s); });
+
+// helpers
+function el(tag, attrs = {}, ...kids) {
+  const e = document.createElement(tag);
+  for (const [k, v] of Object.entries(attrs)) {
+    if (k === 'class') e.className = v; else if (k.startsWith('on')) e[k] = v; else if (k === 'text') e.textContent = v;
+    else if (v === true) e.setAttribute(k, ''); else if (v !== false && v != null) e.setAttribute(k, v);
+  }
+  e.append(...kids.flat().filter(x => x != null && x !== false));
+  return e;
+}
+const host = u => { try { return new URL(u).hostname.replace(/^www\./, ''); } catch { return ''; } };
+const fav = (u, title) => {
+  const i = el('img', { class: 'fav', alt: '', src: `https://www.google.com/s2/favicons?sz=64&domain=${host(u)}` });
+  i.onerror = () => i.replaceWith(el('span', { class: 'fav fi', text: (title || host(u) || '?')[0].toUpperCase() }));
+  return i;
+};
+const dayOf = t => { const d = new Date(t), now = new Date(); const n = Math.floor((new Date(now.toDateString()) - new Date(d.toDateString())) / 864e5);
+  return n === 0 ? 'Today' : n === 1 ? 'Yesterday' : d.toLocaleDateString([], { weekday: 'long', day: 'numeric', month: 'long' }); };
+const clockOf = t => new Date(t).toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' });
+const get = keys => N.call('get', { keys });
+const set = obj => N.call('set', { obj });
+// a segmented choice bound to a setting: [['value', 'Label'], …]
+function seg(key, opts, fallback, area = 'local') {
+  const g = el('div', { class: 'seg', role: 'radiogroup' });
+  const draw = v => { for (const b of g.children) b.setAttribute('aria-checked', String(b.dataset.v === (v ?? fallback))); };
+  for (const [v, label] of opts) {
+    const b = el('button', { role: 'radio', 'data-v': v, text: label });
+    b.onclick = () => { N.call('set', { area, obj: { [key]: v } }); draw(v); };
+    g.append(b);
+  }
+  N.call('get', { area, keys: [key] }).then(s => draw(s[key]));
+  N.onChange(c => key in c && draw(c[key].newValue));
+  return g;
+}
+// wallpapers: CSS-drawn presets, or the user's own picture
+const WALLS = {
+  plain: { name: 'Plain', css: 'var(--wall)' },
+  glow: { name: 'Glow', css: 'radial-gradient(circle at 75% 25%, color-mix(in srgb, var(--accent) 26%, transparent), transparent 55%), var(--wall)' },
+  burst: { name: 'Sunburst', css: 'repeating-conic-gradient(from 0deg at 75% 25%, color-mix(in srgb, var(--accent) 12%, transparent) 0 4deg, transparent 4deg 13deg), radial-gradient(circle at 75% 25%, color-mix(in srgb, var(--accent) 22%, transparent), transparent 60%), var(--wall)', spin: true },
+  dots: { name: 'Halftone', css: 'radial-gradient(color-mix(in srgb, var(--ink) 14%, transparent) 1.4px, transparent 2px) 0 0 / 12px 12px, var(--wall)' },
+  dusk: { name: 'Dusk', css: 'linear-gradient(160deg, #1B1040, #3A1550 45%, #C2456B 80%, #F09A5B)' },
+  sea: { name: 'Deep sea', css: 'linear-gradient(170deg, #031424, #0A3A55 55%, #1B7F8C)' },
+  grid: { name: 'Grid', css: 'linear-gradient(color-mix(in srgb, var(--ink) 8%, transparent) 1px, transparent 1px) 0 0 / 40px 40px, linear-gradient(90deg, color-mix(in srgb, var(--ink) 8%, transparent) 1px, transparent 1px) 0 0 / 40px 40px, var(--wall)' },
+  paper: { name: 'Paper', css: 'linear-gradient(#F3EFE4, #E7E1D2)' },
+};
+function wallCss(s) { return s.wallpaper === 'custom' && s.wallImage ? `center / cover no-repeat url("${s.wallImage}")` : (WALLS[s.wallpaper] || WALLS[defaultWall()]).css; }
+const defaultWall = () => ({ street: 'burst', day: 'dots', classic: 'glow' }[document.documentElement.dataset.theme] || 'plain');

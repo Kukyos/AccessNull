@@ -2,47 +2,80 @@
 <html lang="en">
 <head>
 <meta charset="utf-8">
-<title>AccessNull</title>
+<title>Novella</title>
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Anton&family=Atkinson+Hyperlegible:ital,wght@0,400;0,700;1,400&display=swap">
+<link rel="stylesheet" href="theme.css">
 <link rel="stylesheet" href="shell.css">
 <link rel="stylesheet" href="chibi.css">
 </head>
-<body data-theme="street" data-tabs="top">
-<header id="chrome">
-  <div class="brand" aria-hidden="true"><span>Access</span>Null</div>
-  <nav id="tabs" class="tabs" role="tablist" aria-label="Tabs"></nav>
-  <div class="bar">
-    <button id="back" class="icon" aria-label="Back" title="Back (Alt+Left)"><svg viewBox="0 0 20 20"><path d="M12.5 4 6.5 10l6 6"/></svg></button>
-    <button id="fwd" class="icon" aria-label="Forward" title="Forward"><svg viewBox="0 0 20 20"><path d="M7.5 4l6 6-6 6"/></svg></button>
-    <button id="reload" class="icon" aria-label="Reload" title="Reload (F5)"><svg viewBox="0 0 20 20"><path d="M15.5 10a5.5 5.5 0 1 1-1.6-3.9M15.5 3.5v3.2h-3.2"/></svg></button>
-    <button id="orb" class="orb" aria-label="Talk to Nova (Alt+Shift+A)" aria-pressed="false" title="Nova is listening when this is lit (Alt+Shift+A)"><i></i></button>
-    <form id="addr" class="addr" role="search">
-      <label for="address" class="vh">Address, or ask Nova</label>
-      <svg class="lock" viewBox="0 0 20 20" aria-hidden="true"><rect x="5" y="9" width="10" height="7.5" rx="1.6"/><path d="M7.3 9V6.8a2.7 2.7 0 0 1 5.4 0V9"/></svg>
-      <input id="address" autocomplete="off" spellcheck="false" placeholder="Ask Nova, or type an address">
-    </form>
-    <button id="tasks" class="icon" aria-label="Show or hide tasks" title="Tasks (say “show tasks” / “hide tasks”)"><svg viewBox="0 0 20 20"><rect x="3" y="3.5" width="14" height="13" rx="3"/><path d="M12.5 3.5v13"/></svg></button>
-    <button id="look" class="icon look" aria-label="How this page looks" title="How this page looks"><span aria-hidden="true">Aa</span></button>
-    <button id="paint" class="icon" aria-label="Browser style: theme, colour, tabs" title="Browser style (say “make the browser purple”, “tabs on the side”)"><svg viewBox="0 0 20 20"><path d="M10 3a7 7 0 1 0 0 14c1.2 0 1.8-.8 1.4-1.9-.5-1.3.3-2.6 1.7-2.6H15a2.5 2.5 0 0 0 2-2.5C17 5.9 13.9 3 10 3Z"/><circle cx="6.6" cy="9" r="1"/><circle cx="9" cy="6.2" r="1"/><circle cx="12.6" cy="6.8" r="1"/></svg></button>
-    <button id="gear" class="icon" aria-label="Nova settings" title="Nova settings"><svg viewBox="0 0 20 20"><path d="M3.5 6h8M15 6h1.5M3.5 14h2M9 14h7.5"/><circle cx="13" cy="6" r="1.9"/><circle cx="7" cy="14" r="1.9"/></svg></button>
+<body data-theme="mono" data-tabs="top" data-side="left" data-bm="on">
+<!-- Novella's frame: tabs, toolbar, bookmarks bar, sidebar. The page itself is a separate view main puts over #hole. -->
+<div class="brand" aria-hidden="true">Novella</div>
+<nav id="tabs" class="tabs" role="tablist" aria-label="Tabs"></nav>
+<div class="bar">
+  <button id="back" class="icon" aria-label="Back" title="Back (Alt+Left)"><svg viewBox="0 0 20 20"><path d="M12.5 4 6.5 10l6 6"/></svg></button>
+  <button id="fwd" class="icon" aria-label="Forward" title="Forward"><svg viewBox="0 0 20 20"><path d="M7.5 4l6 6-6 6"/></svg></button>
+  <button id="reload" class="icon" aria-label="Reload" title="Reload (F5)"><svg viewBox="0 0 20 20"><path d="M15.5 10a5.5 5.5 0 1 1-1.6-3.9M15.5 3.5v3.2h-3.2"/></svg></button>
+  <button id="orb" class="orb" aria-label="Talk to Nova (Alt+Shift+A)" aria-pressed="false" title="Nova is listening when this is lit (Alt+Shift+A)"><i></i></button>
+  <form id="addr" class="addr" role="search">
+    <label for="address" class="vh">Address, or ask Nova</label>
+    <svg class="lock" viewBox="0 0 20 20" aria-hidden="true"><rect x="5" y="9" width="10" height="7.5" rx="1.6"/><path d="M7.3 9V6.8a2.7 2.7 0 0 1 5.4 0V9"/></svg>
+    <input id="address" autocomplete="off" spellcheck="false" placeholder="Ask Nova, or type an address">
+    <button type="button" id="star" class="star" aria-label="Bookmark this page (Ctrl+D)" aria-pressed="false" title="Bookmark this page (Ctrl+D)"><svg viewBox="0 0 20 20"><path d="M10 3l2.1 4.4 4.8.6-3.5 3.3.9 4.7L10 13.7 5.7 16l.9-4.7L3.1 8l4.8-.6Z"/></svg></button>
+  </form>
+  <button id="look" class="icon look" aria-label="How this page looks" title="How this page looks"><span aria-hidden="true">Aa</span></button>
+  <button id="dl" class="icon" aria-label="Downloads" title="Downloads"><svg viewBox="0 0 20 20"><path d="M10 3.5v9M6 9l4 4 4-4M4 16.5h12"/></svg></button>
+  <button id="sidebtn" class="icon" aria-label="Show or hide the sidebar" title="Sidebar"><svg viewBox="0 0 20 20"><rect x="3" y="3.5" width="14" height="13" rx="3"/><path d="M7.5 3.5v13"/></svg></button>
+  <button id="paint" class="icon" aria-label="Browser style: theme, colour, tabs" title="Browser style (say “make the browser purple”, “tabs on the side”)"><svg viewBox="0 0 20 20"><path d="M10 3a7 7 0 1 0 0 14c1.2 0 1.8-.8 1.4-1.9-.5-1.3.3-2.6 1.7-2.6H15a2.5 2.5 0 0 0 2-2.5C17 5.9 13.9 3 10 3Z"/><circle cx="6.6" cy="9" r="1"/><circle cx="9" cy="6.2" r="1"/><circle cx="12.6" cy="6.8" r="1"/></svg></button>
+  <button id="gear" class="icon" aria-label="Settings" title="Settings"><svg viewBox="0 0 20 20"><path d="M3.5 6h8M15 6h1.5M3.5 14h2M9 14h7.5"/><circle cx="13" cy="6" r="1.9"/><circle cx="7" cy="14" r="1.9"/></svg></button>
+</div>
+<nav id="bmbar" class="bmbar" aria-label="Bookmarks bar"></nav>
+<!-- the sidebar: a rail of buttons and the panel it opens (Nova, bookmarks, history, downloads, notes, web apps) -->
+<nav id="rail" class="rail" aria-label="Sidebar">
+  <button class="icon" data-panel="nova" aria-label="Nova's errands" title="Nova's errands"><svg viewBox="0 0 20 20"><circle cx="10" cy="10" r="6.5"/><circle cx="10" cy="10" r="2.4"/></svg></button>
+  <button class="icon" data-panel="bookmarks" aria-label="Bookmarks" title="Bookmarks"><svg viewBox="0 0 20 20"><path d="M6 3.5h8v13l-4-3-4 3Z"/></svg></button>
+  <button class="icon" data-panel="history" aria-label="History" title="History (Ctrl+H)"><svg viewBox="0 0 20 20"><circle cx="10" cy="10" r="6.5"/><path d="M10 6.5V10l2.5 1.5"/></svg></button>
+  <button class="icon" data-panel="downloads" aria-label="Downloads" title="Downloads (Ctrl+J)"><svg viewBox="0 0 20 20"><path d="M10 3.5v9M6 9l4 4 4-4M4 16.5h12"/></svg></button>
+  <button class="icon" data-panel="notes" aria-label="Notes" title="Notes"><svg viewBox="0 0 20 20"><path d="M5 3.5h10v13H5zM7.5 7.5h5M7.5 10.5h5M7.5 13.5h3"/></svg></button>
+  <hr>
+  <div id="apps" class="apps"></div>
+  <button class="icon" id="addapp" aria-label="Add this site to the sidebar" title="Add this site to the sidebar"><svg viewBox="0 0 20 20"><path d="M10 4.5v11M4.5 10h11"/></svg></button>
+  <span class="grow"></span>
+  <button class="icon" id="railgear" aria-label="Settings" title="Settings"><svg viewBox="0 0 20 20"><path d="M3.5 6h8M15 6h1.5M3.5 14h2M9 14h7.5"/><circle cx="13" cy="6" r="1.9"/><circle cx="7" cy="14" r="1.9"/></svg></button>
+</nav>
+<aside id="panel" class="panel" aria-label="Sidebar panel" hidden>
+  <header class="panel-h"><h2 id="panel-title"></h2><button class="icon" id="panel-x" aria-label="Close the panel">×</button></header>
+  <div id="panel-body" class="panel-body"></div>
+  <div id="webhole" class="webhole" hidden></div>
+</aside>
+<div id="col" class="col">
+  <form id="find" class="find" hidden role="search" aria-label="Find on this page">
+    <input id="find-q" placeholder="Find on this page" autocomplete="off" aria-label="Find on this page">
+    <span id="find-n" class="find-n" aria-live="polite"></span>
+    <button type="button" class="icon" id="find-prev" aria-label="Previous match"><svg viewBox="0 0 20 20"><path d="M5 12.5l5-5 5 5"/></svg></button>
+    <button type="button" class="icon" id="find-next" aria-label="Next match"><svg viewBox="0 0 20 20"><path d="M5 7.5l5 5 5-5"/></svg></button>
+    <button type="button" class="icon" id="find-x" aria-label="Close find">×</button>
+  </form>
+  <div id="hole" class="hole"></div>
+</div>
+<!-- what she hears and says, for screen readers (the ticker shows it to eyes); her questions are answered in the ticker -->
+<div id="line" class="line vh">
+  <div id="caption" role="status" aria-live="polite">
+    <p id="said" class="said"></p>
+    <p id="nova" class="nova">Press Alt Shift A and say what you want done.</p>
   </div>
-  <!-- what she hears and says, for screen readers (the ticker shows it to eyes); her questions are answered in the ticker -->
-  <div id="line" class="line vh">
-    <div id="caption" role="status" aria-live="polite">
-      <p id="said" class="said"></p>
-      <p id="nova" class="nova">Press Alt Shift A and say what you want done.</p>
-    </div>
-    <div id="ask" class="ask" hidden>
-      <button id="yes" class="yes">Yes, go ahead</button>
-      <button id="no" class="no">No</button>
-    </div>
-    <div class="voice" aria-hidden="true"></div>
+  <div id="ask" class="ask" hidden>
+    <button id="yes" class="yes">Yes, go ahead</button>
+    <button id="no" class="no">No</button>
   </div>
-  <!-- chibi Nova (chibi.js): perched on the tab strip; head and eyes follow the cursor. States come from body classes. -->
-  <div id="chibi" class="chibi" aria-hidden="true"></div>
-</header>
+  <div class="voice" aria-hidden="true"></div>
+</div>
+<!-- chibi Nova (chibi.js): sits behind the tab strip. States come from body classes. -->
+<div id="chibi" class="chibi" aria-hidden="true"></div>
+<!-- the startup splash -->
+<div id="splash" class="splash" hidden aria-hidden="true"><div class="burst"></div><div class="word">Novella</div></div>
 
 <div id="scrim" class="scrim" hidden></div>
 <section id="sheet-look" class="sheet" role="dialog" aria-labelledby="look-h" hidden>
@@ -69,10 +102,11 @@
 
 <section id="sheet-style" class="sheet" role="dialog" aria-labelledby="style-h" hidden>
   <h2 id="style-h">Your browser, your way</h2>
+  <p class="lede"><a href="#" id="more-settings">All settings</a></p>
   <p class="lede">Say it too: “make the browser purple”, “light theme”, “put the tabs on the side”, “hide your avatar”.</p>
   <div class="field"><span>Theme</span>
     <div class="seg" role="radiogroup" aria-label="Theme" data-key="theme">
-      <button role="radio" data-v="street" aria-checked="true">Street</button><button role="radio" data-v="day" aria-checked="false">Day</button><button role="radio" data-v="classic" aria-checked="false">Classic</button>
+      <button role="radio" data-v="mono" aria-checked="true">Mono</button><button role="radio" data-v="street" aria-checked="false">Neon</button><button role="radio" data-v="day" aria-checked="false">Day</button><button role="radio" data-v="classic" aria-checked="false">Classic</button>
     </div></div>
   <div class="field"><span>Colour</span>
     <div class="swatches" role="radiogroup" aria-label="Colour" id="swatches"></div>
@@ -93,25 +127,6 @@
   </div>
 </section>
 
-<section id="sheet-settings" class="sheet" role="dialog" aria-labelledby="set-h" hidden>
-  <h2 id="set-h">Your assistant</h2>
-  <p class="lede">You can change all of this by voice: “call yourself Aria”, “speak Tamil”, “just do what I say”, “stop narrating”, “use a smarter model”, “speak faster”.</p>
-  <label class="field"><span>Her name</span><input id="name" class="text" maxlength="24" autocomplete="off" spellcheck="false"></label>
-  <label class="field"><span>Language</span>
-    <select id="lang">
-      <option value="en-IN">English</option><option value="hi-IN">हिन्दी</option><option value="ta-IN">தமிழ்</option>
-      <option value="kn-IN">ಕನ್ನಡ</option><option value="te-IN">తెలుగు</option>
-    </select></label>
-  <label class="switch"><input type="checkbox" id="confirm"> <span>Ask me before paying, ordering, sending or deleting</span></label>
-  <label class="switch"><input type="checkbox" id="narrate"> <span>Tell me what you're doing as you go</span></label>
-  <div class="field"><span>Thinking</span>
-    <div class="seg" role="radiogroup" aria-label="Thinking">
-      <button role="radio" data-tier="cheap" aria-checked="true">Quick</button><button role="radio" data-tier="smart" aria-checked="false">Careful</button>
-    </div></div>
-  <label class="field"><span>Speaking speed <output id="rate-out">1.0×</output></span><input type="range" id="rate" min="0.7" max="1.6" step="0.1" value="1"></label>
-  <p class="note">Nova never types passwords, card numbers or one-time codes. She hands those to you.</p>
-  <button id="open-dash" class="plain">Open the dashboard: spending, memory, sign-ins</button>
-</section>
 <script src="chibi.js"></script>
 <script src="shell.js"></script>
 </body>

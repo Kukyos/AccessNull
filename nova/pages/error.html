@@ -1,0 +1,62 @@
+<!doctype html>
+<html lang="en" data-theme="mono">
+<head>
+<meta charset="utf-8">
+<title>Can't open this page</title>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Anton&family=Atkinson+Hyperlegible:wght@400;700&display=swap">
+<link rel="stylesheet" href="../theme.css">
+<link rel="stylesheet" href="common.css">
+<link rel="stylesheet" href="../chibi.css">
+<style>
+/* A page that wouldn't load: what happened, in plain words, and what to do. */
+html, body { height: 100%; }
+.err { min-height: 100%; display: grid; grid-template-columns: minmax(260px, .7fr) minmax(0, 1.3fr); }
+.left { display: grid; place-items: center; background: var(--panel); border-right: 1px solid var(--line); }
+.nova { width: min(80%, 260px); height: 380px; } .nova svg { width: 100%; height: 100%; overflow: visible; }
+.right { padding: 8vh 6vw; display: grid; align-content: center; gap: 18px; }
+h1 { font-size: clamp(48px, 6vw, 110px); }
+.what { font-size: 20px; max-width: 820px; }
+.where { color: var(--muted); word-break: break-all; }
+.acts { display: flex; gap: 10px; flex-wrap: wrap; }
+.btn { padding: 12px 22px; font-size: 17px; }
+code { color: var(--muted); font-size: 14px; }
+</style>
+</head>
+<body class="asking">
+<div class="err">
+  <div class="left"><div class="nova" id="nova" aria-hidden="true"></div></div>
+  <div class="right">
+    <h1 class="display" id="h">Can't open this page.</h1>
+    <p class="what" id="what"></p>
+    <p class="where" id="where"></p>
+    <div class="acts"><button class="btn go" id="retry">Try again</button><button class="btn" id="ask">Ask Nova to find it</button><button class="btn" id="home">Start page</button></div>
+    <code id="code"></code>
+  </div>
+</div>
+<script src="common.js"></script>
+<script src="../chibi.js"></script>
+<script>
+const q = new URLSearchParams(location.search), url = q.get('u') || '', code = +q.get('c'), desc = q.get('d') || '';
+const rig = Chibi.mount($('#nova'), { mode: 'preview' });
+get(['look']).then(s => rig.setLook(s.look));
+// Chromium's network error codes, said plainly
+const WHY = {
+  '-105': ['That address doesn\'t exist.', `There's no site at ${host(url)}. Check the spelling, or ask Nova to find the right one.`],
+  '-106': ['You\'re offline.', 'This computer isn\'t connected to the internet. Check the Wi-Fi or cable, then try again.'],
+  '-109': ['That site can\'t be reached.', `${host(url)} didn't answer. It may be down, or blocked on this network.`],
+  '-102': ['The site refused to connect.', `${host(url)} turned the connection away. It may be down for now.`],
+  '-118': ['The site took too long.', `${host(url)} didn't answer in time. Try again in a moment.`],
+  '-7': ['The site took too long.', `${host(url)} didn't answer in time. Try again in a moment.`],
+  '-200': ['This site isn\'t safe to open.', 'Its security certificate is wrong, so someone could be listening in. Novella won\'t open it.'],
+};
+const cert = code <= -200 && code > -300;
+const [h, what] = WHY[String(code)] || (cert ? WHY['-200'] : ['Can\'t open this page.', `${host(url) || 'The page'} didn't load.`]);
+$('#h').textContent = h; $('#what').textContent = what; $('#where').textContent = url; $('#code').textContent = `${desc} (${code})`;
+document.title = h;
+$('#retry').onclick = () => N.call('open', { url });
+$('#ask').onclick = () => N.call('say', { text: `I tried to open ${url} and it didn't load (${desc}). Find the right page for me.` });
+$('#home').onclick = () => N.call('open', { url: 'nova://start' });
+$('#retry').hidden = cert;
+</script>
+</body>
+</html>

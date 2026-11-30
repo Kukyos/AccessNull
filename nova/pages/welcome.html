@@ -1,0 +1,109 @@
+<!doctype html>
+<html lang="en" data-theme="mono">
+<head>
+<meta charset="utf-8">
+<title>Welcome to Novella</title>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Anton&family=Atkinson+Hyperlegible:wght@400;700&display=swap">
+<link rel="stylesheet" href="../theme.css">
+<link rel="stylesheet" href="common.css">
+<link rel="stylesheet" href="../chibi.css">
+<style>
+/* First run: Nova asks, you pick, and the browser around this page changes as you do. Skip at any point for the plain default. */
+html, body { height: 100%; overflow: hidden; }
+.walk { height: 100%; display: grid; grid-template-columns: minmax(300px, .8fr) minmax(0, 1.2fr); }
+.left { position: relative; display: grid; grid-template-rows: auto 1fr; padding: 26px 28px; background: var(--panel); border-right: 1px solid var(--line); overflow: hidden; }
+.steps { display: flex; flex-wrap: wrap; gap: 6px; }
+.steps button { border: 1px solid var(--line); background: none; border-radius: var(--radius); padding: 4px 11px; font-size: 13px; font-weight: 700; color: var(--muted); cursor: pointer; transform: skewX(var(--skew)); }
+.steps button.done { color: var(--ink); background: var(--wash); } .steps button.on { background: var(--accent); color: var(--on-accent); border-color: var(--outline); box-shadow: var(--pop); }
+.nova { align-self: center; justify-self: center; width: min(100%, 300px); height: min(56vh, 460px); }
+.nova svg { width: 100%; height: 100%; overflow: visible; }
+.right { display: grid; grid-template-rows: 1fr auto; padding: 40px 44px 28px; overflow: auto; }
+.q { align-self: center; }
+.bubble { position: relative; background: var(--ink); color: var(--bar); border-radius: 26px; padding: 26px 30px; box-shadow: var(--pop); max-width: 900px; }
+[data-theme=street] .bubble, [data-theme=day] .bubble { background: #F4F4EF; color: #0B0B0D; border: 3px solid var(--outline); }
+.bubble::before { content: ""; position: absolute; left: -20px; top: 44px; width: 22px; height: 26px; background: inherit; clip-path: polygon(0 50%, 100% 0, 100% 100%); }
+.bubble h1 { font-size: clamp(40px, 4.4vw, 76px); }
+.bubble p { margin: 12px 0 0; font-size: 19px; opacity: .8; }
+.opts { display: grid; grid-template-columns: repeat(auto-fill, minmax(200px, 1fr)); gap: 14px; margin-top: 26px; max-width: 1100px; }
+.opt { text-align: left; background: var(--panel); border: 1px solid var(--line); border-radius: calc(var(--radius) + 6px); padding: 16px; cursor: pointer; display: grid; gap: 6px; align-content: start; }
+.opt:hover { border-color: var(--muted); }
+.opt[aria-checked=true] { background: var(--accent); color: var(--on-accent); border-color: var(--outline); box-shadow: var(--pop); }
+.opt b { font-size: 19px; } .opt small { font-size: 14px; opacity: .75; }
+.opt .sw { width: 46px; height: 46px; border-radius: 50%; border: 2px solid var(--line); }
+.opt .wp { height: 70px; border-radius: 10px; border: 1px solid var(--line); }
+.field { margin-top: 26px; display: flex; gap: 10px; max-width: 600px; }
+.field .input { flex: 1; height: 52px; font-size: 20px; }
+.foot { display: flex; align-items: center; gap: 12px; margin-top: 22px; }
+.foot .grow { flex: 1; }
+.btn { padding: 12px 22px; font-size: 17px; }
+.ghost { border: 0; background: none; color: var(--muted); text-decoration: underline; cursor: pointer; font-size: 16px; }
+.mini { margin-top: 14px; color: var(--muted); }
+</style>
+</head>
+<body>
+<div class="walk">
+  <div class="left"><div class="steps" id="steps"></div><div class="nova" id="nova" aria-hidden="true"></div></div>
+  <div class="right">
+    <div class="q" aria-live="polite"><div class="bubble"><h1 class="display" id="h"></h1><p id="p"></p></div><div id="body"></div></div>
+    <div class="foot">
+      <button class="ghost" id="skip">Skip setup and use the plain default</button><span class="grow"></span>
+      <button class="btn" id="back">Back</button><button class="btn go" id="next">Next</button>
+    </div>
+  </div>
+</div>
+<script src="common.js"></script>
+<script src="../chibi.js"></script>
+<script>
+const ACCENTS = [['', 'Plain', '#FFFFFF'], ['#D4FF2A', 'Neon lime'], ['#FFD400', 'Yellow'], ['#FF7A1A', 'Orange'], ['#FF3B8D', 'Pink'], ['#A66BFF', 'Purple'], ['#4D8BFF', 'Blue'], ['#2AD4FF', 'Cyan'], ['#3DFF8B', 'Green']];
+const rig = Chibi.mount($('#nova'), { mode: 'preview' });
+let st = {}, step = 0;
+// a choice that writes a setting the moment you click it: the browser around this page changes straight away
+const choice = (key, opts, def) => el('div', { class: 'opts', role: 'radiogroup' }, ...opts.map(([v, b, small, extra]) => el('button', { class: 'opt', role: 'radio', 'aria-checked': String((st[key] ?? def) === v),
+  onclick: () => set({ [key]: v }) }, extra, el('b', { text: b }), small && el('small', { text: small }))));
+const STEPS = [
+  { name: 'Hello', h: 'Hi, I\'m Nova.', p: 'I live in this browser and do things for you when you ask: open things, read pages, book, fill forms, find. Let\'s set it up your way. Click, or just tell me.',
+    body: () => { const i = el('input', { class: 'input', placeholder: 'What should I call you?', value: st.userName || '', 'aria-label': 'Your name' }); i.onchange = () => set({ userName: i.value.trim() }); return el('div', { class: 'field' }, i); } },
+  { name: 'Bring your stuff', h: 'Bring your bookmarks?', p: 'From Chrome or Edge on this computer. Only bookmarks: those browsers lock saved passwords to themselves, so I\'ll offer to save each one the next time you log in.',
+    body: () => { const out = el('p', { class: 'mini' }); const imp = from => async () => { const r = await N.call('import', { from }); out.textContent = r.ok ? `Done: ${r.count} bookmark${r.count === 1 ? '' : 's'} brought over.` : r.error; };
+      return el('div', {}, el('div', { class: 'opts' }, el('button', { class: 'opt', onclick: imp('chrome') }, el('b', { text: 'From Chrome' })), el('button', { class: 'opt', onclick: imp('edge') }, el('b', { text: 'From Edge' })), el('button', { class: 'opt', onclick: () => go(1) }, el('b', { text: 'Start fresh' }))), out); } },
+  { name: 'Theme', h: 'Pick a look.', p: 'Mono is plain black and white. Neon is loud. You can switch any time: “use the neon theme”.',
+    body: () => choice('theme', [['mono', 'Mono', 'Black and white, nothing extra'], ['street', 'Neon', 'Loud stickers and slants'], ['day', 'Day', 'Neon on paper'], ['classic', 'Classic', 'Soft and light']], 'mono') },
+  { name: 'Colour', h: 'Your colour.', p: 'The one loud colour of your browser. “Make the browser pink” changes it later.',
+    body: () => choice('accent', ACCENTS.map(([v, n, show]) => [v, n, '', el('span', { class: 'sw', style: `background:${show || v}` })]), '') },
+  { name: 'Tabs', h: 'Tabs on top, or down the side?', p: 'Down the side fits more tabs and keeps their names readable.',
+    body: () => choice('tabLayout', [['top', 'On top', 'Like most browsers'], ['side', 'Down the side', 'A list on the left']], 'top') },
+  { name: 'Sidebar', h: 'Want a sidebar?', p: 'My errands, your bookmarks, history, downloads, notes, and apps like WhatsApp, one click away.',
+    body: () => choice('sidebar', [['left', 'On the left'], ['right', 'On the right'], ['off', 'No sidebar']], 'left') },
+  { name: 'Bookmarks', h: 'Where should bookmarks show?', p: 'A bar under the address box. You can always ask me for one instead.',
+    body: () => choice('bmbar', [['on', 'Always'], ['newtab', 'On new tabs', 'Like Chrome'], ['off', 'Never']], 'newtab') },
+  { name: 'Start page', h: 'What opens first?', p: 'My start page has your sites, my errands and a wallpaper.',
+    body: () => el('div', {}, choice('startup', [['restore', 'Where you left off', 'Your last tabs'], ['start', 'My start page', 'Always fresh']], 'restore'),
+      el('p', { class: 'mini', text: 'Wallpaper:' }), choice('wallpaper', Object.entries(WALLS).map(([id, w]) => [id, w.name, '', el('span', { class: 'wp', style: `background:${w.css}` })]), defaultWall())) },
+  { name: 'Vibe', h: 'Loud or calm?', p: 'Loud: a splash when you start, me fooling around on the tab bar, moving wallpapers. Calm: everything holds still unless you talk to me.',
+    body: () => choice('vibe', [['loud', 'Loud', 'The full show'], ['calm', 'Calm', 'Quiet, still']], 'loud') },
+  { name: 'My look', h: 'How do I look?', p: 'Pick a style. Hair, outfit and colours are all in Settings.',
+    body: () => el('div', { class: 'opts' }, ...Object.keys(Chibi.PRESETS).map(n => el('button', { class: 'opt', onclick: () => set({ look: Chibi.PRESETS[n] }) }, el('b', { text: n }))), el('button', { class: 'opt', onclick: () => set({ avatar: 'off' }) }, el('b', { text: 'Hide me' }), el('small', { text: 'I still listen' }))) },
+  { name: 'Listening', h: 'How do you call me?', p: 'With my name, nothing you say leaves this computer until it hears “Nova”. Or I can respond to everything.',
+    body: () => el('div', {}, choice('wake', [['on', 'Say my name first', 'Private, recommended'], ['off', 'Always listening', 'No name needed']], 'on')) },
+  { name: 'Done', h: 'All set!', p: 'Press Alt+Shift+A or the round button to talk. Try: “Nova, play lofi on YouTube”, “book a bus to Chennai”, “make the text bigger”.', body: () => null },
+];
+function go(d) { step = Math.max(0, Math.min(STEPS.length - 1, step + d)); draw(); }
+function draw() {
+  const s = STEPS[step];
+  $('#steps').replaceChildren(...STEPS.map((x, i) => el('button', { class: i < step ? 'done' : i === step ? 'on' : '', text: x.name, onclick: () => { step = i; draw(); } })));
+  const name = st.userName && step === 1 ? `Nice to meet you, ${st.userName}. ` : '';
+  $('#h').textContent = s.h; $('#p').textContent = name + s.p;
+  $('#body').replaceChildren(s.body() || '');
+  $('#back').disabled = step === 0;
+  $('#next').textContent = step === STEPS.length - 1 ? 'Start browsing' : 'Next';
+  if (step === STEPS.length - 1) rig.play?.('intro');
+}
+$('#next').onclick = () => step === STEPS.length - 1 ? finish() : go(1);
+$('#back').onclick = () => go(-1);
+$('#skip').onclick = finish;
+async function finish() { if (st.wake) await set({ wakeChosen: true }); N.call('setup-done'); }
+get(['userName', 'theme', 'accent', 'tabLayout', 'sidebar', 'bmbar', 'startup', 'wallpaper', 'vibe', 'look', 'wake']).then(s => { st = s; rig.setLook(s.look); draw(); });
+N.onChange(c => { for (const k in c) st[k] = c[k].newValue; if (c.look) rig.setLook(st.look); if (!c.userName) draw(); });
+</script>
+</body>
+</html>

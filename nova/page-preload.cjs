@@ -58,3 +58,15 @@ addEventListener('click', e => e.target?.closest?.('button,input[type=submit]') 
 const load = () => require(path.join(__dirname, '..', 'extension', 'content.js'));
 if (document.readyState === 'loading') window.addEventListener('DOMContentLoaded', load, { once: true });
 else load();
+
+// Novella's own pages (nova://start, settings, history…) get their door to main; websites never see it.
+// main checks the sender's address again on every call.
+const PAGES = require('node:url').pathToFileURL(path.join(__dirname, 'pages')).href + '/';
+if (location.href.startsWith(PAGES)) {
+  const changes = [];
+  ipcRenderer.on('storage-changed', (_e, c, area) => area === 'local' && changes.forEach(f => f(c)));
+  require('electron').contextBridge.exposeInMainWorld('novella', {
+    call: (op, data = {}) => ipcRenderer.invoke('internal', { op, ...data }),
+    onChange: f => changes.push(f),
+  });
+}

@@ -1,0 +1,142 @@
+<!doctype html>
+<html lang="en" data-theme="mono">
+<head>
+<meta charset="utf-8">
+<title>New tab</title>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Anton&family=Atkinson+Hyperlegible:wght@400;700&display=swap">
+<link rel="stylesheet" href="../theme.css">
+<link rel="stylesheet" href="common.css">
+<link rel="stylesheet" href="../chibi.css">
+<style>
+/* the start page: a wallpaper you pick, a greeting, Nova to ask, your sites, her errands and where you left off. Fills the window. */
+html, body { height: 100%; overflow: hidden; }
+.wall { position: fixed; inset: 0; z-index: -1; overflow: hidden; }
+.wall i { position: absolute; inset: -30%; animation: spin 140s linear infinite; }
+@keyframes spin { to { transform: rotate(360deg); } }
+.start { height: 100%; display: grid; grid-template-columns: minmax(0, 1.6fr) minmax(320px, 1fr); grid-template-rows: auto auto minmax(0, 1fr); gap: 22px 28px; padding: 30px 32px 26px; }
+.hello { align-self: end; }
+.hello h1 { font-size: clamp(54px, 7.2vw, 140px); }
+[data-theme=street] .hello h1, [data-theme=day] .hello h1 { text-shadow: 6px 6px 0 var(--outline); }
+.hello p { margin: 12px 0 0 4px; font-size: 19px; color: var(--muted); }
+.now { align-self: end; display: grid; grid-template-columns: 1fr 1fr; gap: 14px; }
+.now .card { padding: 14px 18px; }
+.big { font: var(--display-weight) 50px/1 var(--display); }
+.now .card.go { background: var(--accent); color: var(--on-accent); }
+.now .lbl { font-size: 14px; color: var(--muted); margin-top: 4px; } .now .card.go .lbl { color: inherit; opacity: .75; }
+.ask { grid-column: 1 / -1; display: flex; align-items: center; gap: 18px; }
+.nova { width: 104px; height: 140px; flex: none; }
+.nova svg { width: 100%; height: 100%; overflow: visible; }
+.bubble { position: relative; display: flex; align-items: center; gap: 12px; background: var(--ink); color: var(--bar); border-radius: 22px; padding: 10px 12px 10px 22px; box-shadow: var(--pop); }
+[data-theme=street] .bubble, [data-theme=day] .bubble { border: 3px solid var(--outline); background: #F4F4EF; color: #0B0B0D; }
+.bubble::before { content: ""; position: absolute; left: -16px; top: 50%; width: 18px; height: 20px; background: inherit; clip-path: polygon(0 50%, 100% 0, 100% 100%); transform: translateY(-50%); }
+.bubble input { flex: 1; border: 0; background: none; outline: none; font-size: 22px; font-weight: 700; color: inherit; min-width: 0; height: 46px; }
+.bubble input::placeholder { color: inherit; opacity: .55; font-weight: 400; }
+.bubble button { flex: none; width: 46px; height: 46px; border-radius: 50%; border: 0; background: var(--accent); color: var(--on-accent); cursor: pointer; display: grid; place-items: center; }
+[data-theme=mono] .bubble button, :root:not([data-theme]) .bubble button { background: var(--bar); color: var(--ink); }
+.bubble svg { width: 22px; height: 22px; fill: none; stroke: currentColor; stroke-width: 2.2; stroke-linecap: round; stroke-linejoin: round; }
+.asked { flex: 1; min-width: 0; }
+.tries { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 10px; }
+.try { border: 1px solid var(--line); background: color-mix(in srgb, var(--panel) 85%, transparent); border-radius: 999px; padding: 6px 14px; font-size: 14px; cursor: pointer; }
+.try:hover { border-color: var(--accent); }
+.dial { display: grid; grid-template-columns: repeat(auto-fill, minmax(120px, 1fr)); grid-auto-rows: 118px; gap: 16px; align-content: start; overflow: auto; padding: 4px 8px 8px 4px; }
+.tile { position: relative; display: grid; place-items: center; align-content: center; gap: 10px; background: var(--panel); border: 1px solid var(--line); border-radius: calc(var(--radius) + 6px);
+  cursor: pointer; transform: skewX(calc(var(--skew) * .6)); box-shadow: var(--pop); transition: transform .15s cubic-bezier(.2,.9,.3,1.6), box-shadow .15s; text-decoration: none; color: inherit; }
+[data-theme=street] .tile, [data-theme=day] .tile { border: 2px solid var(--outline); }
+.tile > * { transform: skewX(calc(var(--skew) * -.6)); }
+.tile:hover { transform: skewX(calc(var(--skew) * .6)) translate(-2px, -3px); }
+.tile .fav { width: 40px; height: 40px; border-radius: 10px; }
+.tile .fi { font-size: 20px; }
+.tile span { font-weight: 700; font-size: 14px; max-width: 100px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.tile .x { position: absolute; top: 4px; right: 4px; width: 22px; height: 22px; border: 0; border-radius: 50%; background: var(--wash); color: var(--muted); cursor: pointer; opacity: 0; }
+.tile:hover .x, .tile:focus-within .x { opacity: 1; }
+.tile.add { border-style: dashed; background: transparent; box-shadow: none; color: var(--muted); }
+.side { display: grid; grid-template-columns: minmax(0, 1fr); gap: 16px; align-content: start; overflow: auto; overflow-x: hidden; min-height: 0; }
+a.item { text-decoration: none; color: inherit; }
+.side h2 { font-size: 26px; margin-bottom: 8px; }
+.item { display: flex; align-items: center; gap: 10px; padding: 7px 0; border-top: 1px solid var(--line); cursor: pointer; }
+.item:first-of-type { border-top: 0; }
+.item .t { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.pill { flex: none; font-size: 12px; font-weight: 700; padding: 2px 10px; border-radius: 999px; background: var(--wash); color: var(--muted); }
+.pill.run { background: var(--accent); color: var(--on-accent); }
+.wallbtn { position: fixed; right: 18px; bottom: 14px; border: 1px solid var(--line); background: var(--panel); border-radius: 999px; padding: 6px 14px; font-size: 13px; cursor: pointer; color: var(--muted); }
+@media (max-width: 900px) { .start { grid-template-columns: 1fr; grid-template-rows: auto; overflow: auto; height: auto; } html, body { overflow: auto; } .now { grid-row: auto; } }
+</style>
+</head>
+<body>
+<div class="wall" id="wall"><i id="wall-i"></i></div>
+<main class="start">
+  <div class="hello"><h1 class="display" id="greet">Hello.</h1><p id="sub">What are we doing today?</p></div>
+  <div class="now">
+    <div class="card go"><div class="big" id="clock"></div><div class="lbl" id="date"></div></div>
+    <div class="card"><div class="big" id="tabsn">0</div><div class="lbl">errands done today</div></div>
+  </div>
+  <div class="ask">
+    <div class="nova" id="nova" aria-hidden="true"></div>
+    <div class="asked">
+      <form class="bubble" id="ask"><input id="q" aria-label="Ask Nova, or type an address" placeholder="Ask Nova anything, or type an address"><button aria-label="Ask"><svg viewBox="0 0 20 20"><path d="M4 10h11M11 5l5 5-5 5"/></svg></button></form>
+      <div class="tries" id="tries"></div>
+    </div>
+  </div>
+  <section class="dial" id="dial" aria-label="Your sites"></section>
+  <aside class="side">
+    <div class="card"><h2 class="display">Nova's errands</h2><div id="errands"></div></div>
+    <div class="card"><h2 class="display">Pick up where you left off</h2><div id="recent"></div></div>
+  </aside>
+</main>
+<button class="wallbtn" id="wallbtn">Change wallpaper</button>
+<script src="common.js"></script>
+<script src="../chibi.js"></script>
+<script>
+const DIAL = [['https://www.youtube.com/', 'YouTube'], ['https://mail.google.com/', 'Gmail'], ['https://web.whatsapp.com/', 'WhatsApp'], ['https://en.wikipedia.org/', 'Wikipedia'], ['https://maps.google.com/', 'Maps'], ['https://www.amazon.in/', 'Amazon']].map(([url, title]) => ({ url, title }));
+const TRIES = ['Play lofi on YouTube, no ads', 'Read my unread mail', 'Find the cheapest bus to Chennai tomorrow night', 'Make the text on this page bigger', 'Make the browser purple'];
+let st = {};
+const rig = Chibi.mount($('#nova'), { mode: 'preview' });
+function greet() {
+  const d = new Date(), h = d.getHours(), part = h < 5 ? 'Up late' : h < 12 ? 'Morning' : h < 17 ? 'Afternoon' : 'Evening';
+  $('#greet').textContent = st.userName ? `${part}, ${st.userName}.` : `${part}.`;
+  $('#clock').textContent = d.toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' }).replace(/\s?[ap]m/i, '');
+  $('#date').textContent = d.toLocaleDateString([], { weekday: 'long', day: 'numeric', month: 'long' });
+}
+function drawWall() { $('#wall').style.background = wallCss(st); $('#wall-i').style.background = WALLS[st.wallpaper || defaultWall()]?.spin ? WALLS[st.wallpaper || defaultWall()].css : 'none'; $('#wall').style.background = WALLS[st.wallpaper || defaultWall()]?.spin ? 'var(--wall)' : wallCss(st); }
+function drawDial() {
+  const list = st.dial || DIAL;
+  $('#dial').replaceChildren(...list.map((s, i) => {
+    const a = el('a', { class: 'tile', href: s.url, title: s.url }, fav(s.url, s.title), el('span', { text: s.title || host(s.url) }),
+      el('button', { class: 'x', 'aria-label': `Remove ${s.title}`, text: '×', onclick: e => { e.preventDefault(); set({ dial: list.filter((_, j) => j !== i) }); } }));
+    return a;
+  }), el('button', { class: 'tile add', onclick: addSite }, el('span', { class: 'fav fi', text: '+' }), el('span', { text: 'Add a site' })));
+}
+function addSite() {
+  const u = prompt('Address of the site to add:'); if (!u) return;
+  const url = /^https?:/.test(u) ? u : 'https://' + u.trim();
+  set({ dial: [...(st.dial || DIAL), { url, title: host(url).split('.')[0].replace(/^./, c => c.toUpperCase()) }] });
+}
+async function drawSide() {
+  const tasks = (await N.call('tasks').catch(() => [])) || [];
+  const today = new Date().toDateString();
+  const live = t => !t.ended && ['working', 'queued'].includes(t.state);
+  $('#tabsn').textContent = tasks.filter(t => !live(t) && t.state === 'done' && new Date(t.ended || t.t).toDateString() === today).length;
+  const list = [...tasks.filter(live), ...tasks.filter(t => !live(t)).slice(-4).reverse()].slice(0, 6);
+  $('#errands').replaceChildren(...(list.length ? list.map(t => el('div', { class: 'item' }, el('span', { class: 't', text: t.goal }),
+    el('span', { class: 'pill' + (live(t) ? ' run' : ''), text: !live(t) ? (t.state === 'done' ? 'Done' : 'Stopped') : t.state === 'queued' ? 'Up next' : 'Working' })))
+    : [el('p', { class: 'muted', text: 'Ask her for something and it shows up here.' })]));
+  const seen = new Set(), recent = (st.history || []).slice().reverse().filter(h => !seen.has(host(h.url)) && seen.add(host(h.url))).slice(0, 5);
+  $('#recent').replaceChildren(...(recent.length ? recent.map(h => el('a', { class: 'item', href: h.url }, fav(h.url, h.title), el('span', { class: 't', text: h.title || host(h.url) }), el('span', { class: 'pill', text: dayOf(h.t) === 'Today' ? clockOf(h.t) : dayOf(h.t) })))
+    : [el('p', { class: 'muted', text: 'The sites you visit show up here.' })]));
+}
+$('#tries').append(...TRIES.map(t => el('button', { class: 'try', text: t, onclick: () => N.call('say', { text: t }) })));
+$('#ask').onsubmit = e => {
+  e.preventDefault();
+  const q = $('#q').value.trim(); if (!q) return;
+  if (/^(https?:\/\/|www\.)|^[\w-]+(\.[\w-]+)+(\/\S*)?$/i.test(q)) N.call('open', { url: /^https?:/.test(q) ? q : 'https://' + q });
+  else N.call('say', { text: q }), $('#q').value = '';
+};
+$('#wallbtn').onclick = () => N.call('open', { url: 'nova://settings#look' });
+document.addEventListener('theme', () => { drawWall(); });
+get(['userName', 'dial', 'history', 'wallpaper', 'wallImage', 'look']).then(s => { st = s; rig.setLook(s.look); greet(); drawWall(); drawDial(); drawSide(); });
+N.onChange(c => { for (const k in c) st[k] = c[k].newValue; if (c.dial) drawDial(); if (c.wallpaper || c.wallImage) drawWall(); if (c.userName) greet(); if (c.look) rig.setLook(st.look); });
+setInterval(greet, 15000); setInterval(drawSide, 4000);
+$('#q').focus();
+</script>
+</body>
+</html>
