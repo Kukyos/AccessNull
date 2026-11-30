@@ -207,14 +207,16 @@
   function focusInfo() {
     let el = document.activeElement;
     while (el?.shadowRoot?.activeElement) el = el.shadowRoot.activeElement;
-    if (!el || el === document.body) return { label: '', button: false, secret: false, frame: false };
+    if (!el || el === document.body) return { label: '', button: false, secret: false, frame: false, text: false };
     const button = el.matches('button,a[href],summary,[role=button],[role=link],input[type=submit],input[type=button],input[type=image]');
-    return { label: labelFor(el), button, secret: isSecret(el), frame: /^I?FRAME$/.test(el.tagName) };
+    return { label: labelFor(el), button, secret: isSecret(el), frame: /^I?FRAME$/.test(el.tagName), type: el.type, role: el.getAttribute('role'),
+      text: el.isContentEditable || el.matches('textarea,[role=textbox],input:not([type=button]):not([type=submit])') };
   }
 
   async function act(a) {
     const el = a.i != null ? refs[a.i] : null;
     if (a.i != null && !el?.isConnected) return { ok: false, error: `element ${a.i} is gone, take a new snapshot` };
+    if (a.expect != null && el && labelFor(el) !== a.expect) return { ok: false, error: `the page changed: element ${a.i} is no longer "${a.expect}", take a new snapshot` };
     clearMarks();
     switch (a.type) {
       case 'click': {

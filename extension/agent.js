@@ -5,19 +5,54 @@ export const MAX_STEPS = 25;
 
 // Anything matching this needs a spoken "yes" first, whatever the model says. Code-enforced, not prompt-enforced.
 export const IRREVERSIBLE =
-  /\b(pay|place (your )?order|buy|purchase|checkout|check out|submit|send|delete|remove|confirm|book|transfer|subscribe|sign up|register|post|publish|unsubscribe|cancel (my |the )?(order|subscription|booking))\b/i;
+  /\b(pay|place (your |an? )?(order|bid)|order now|bid now|buy|purchase|checkout|check out|submit|send|delete|remove|erase|confirm|book|reserve|transfer|withdraw|donate|recharge|top ?up|add money|renew|upgrade|subscribe|start (your |my )?(free )?(trial|subscription)|sign up|register|post|tweet|publish|apply now|deactivate|empty (the )?(trash|bin)|clear all|finali[sz]e|unsubscribe|cancel (my |the )?(order|subscription|booking|ticket)|kh?ar[ei]e?d\w*|bhugtan)\b|^(payment|finish)$/i;
+// the same in the Indian languages Nova speaks: word stems, because endings change ("खरीदें", "खरीदिए") and \b knows only ASCII
+const IRREVERSIBLE_INDIC = new RegExp(['भुगतान|पेमेंट|खरीद|ऑर्डर कर|आर्डर कर|भेज|हटा|मिटा|बुक कर|जमा कर|सबमिट|पुष्टि|रद्द कर|दान कर',
+  'வாங்கு|வாங்க|செலுத்து|செலுத்த|அனுப்பு|அனுப்ப|நீக்கு|நீக்க|ஆர்டர் செய்|முன்பதிவு|உறுதி|ரத்து|சமர்ப்பி', 'ಪಾವತಿ|ಖರೀದಿ|ಕಳುಹಿಸ|ಅಳಿಸ|ಆರ್ಡರ್ ಮಾಡ|ಬುಕ್ ಮಾಡ|ಸಲ್ಲಿಸ|ದೃಢೀಕರಿ|ರದ್ದು',
+  'చెల్లించ|కొనండి|కొను|పంపండి|పంపు|తొలగించ|ఆర్డర్ చేయ|బుక్ చేయ|సమర్పించ|నిర్ధారించ|రద్దు'].join('|').normalize('NFC'));
+// "BuyNow" is "Buy Now"; ख़रीदें and खरीदें (with and without the dot) are the same word
+export function irreversible(label) {
+  const l = String(label || '').trim();
+  return IRREVERSIBLE.test(l) || IRREVERSIBLE.test(l.replace(/([a-z])([A-Z])/g, '$1 $2')) || IRREVERSIBLE_INDIC.test(l.normalize('NFD').replace(/\u093c/g, '').normalize('NFC'));
+}
+const PAY_URL = /checkout|payment|\/pay|buy|order|cart/i;
+
+// The answer to "Should I continue?": true only for a clear yes (every word is one that belongs in a yes), false for anything
+// that refuses or hesitates, null for everything else: she asks again. "I'm not sure" must never buy anything.
+const NO = /\b(no|nope|nah|not|never|can'?t|cannot|won'?t|don'?t|stop|disagree|hold on|later|cancel|wait|nahi|nahin|mat|illa|beda)\b|नहीं|नही|मत|रुको|नो|இல்லை|வேண்டாம்|ಇಲ್ಲ|ಬೇಡ|లేదు|వద్దు/i;
+const YES_CORE = new Set('yes yeah yep yup sure ok okay confirm confirmed proceed certainly definitely absolutely haan haanji ha aamaam houdu हाँ हां जी ठीक यस ओके ஆமாம் ஆம் சரி ಹೌದು ಸರಿ అవును సరే'.normalize('NFC').split(' '));
+const YES_WITH = new Set('please nova now thanks thank you i do that this it the and ji karo kar hai pay order buy send book submit post delete है करो कर करें'.normalize('NFC').split(' '));
+export function yesNo(text) {
+  const t = String(text || '').toLowerCase().normalize('NFC').replace(/[’]/g, "'").replace(/[^\p{L}\p{M}\p{N}']+/gu, ' ').trim();
+  if (NO.test(t)) return false;
+  const words = t.replace(/\b(go ahead|go for it|do it|of course)\b/g, 'yes').split(' ').filter(Boolean);
+  if (!words.length || words.length > 8 || /^ha( ha)+$/.test(t)) return null; // laughing is not agreeing
+  return words.some(w => YES_CORE.has(w)) && words.every(w => YES_CORE.has(w) || YES_WITH.has(w)) ? true : null;
+}
+
+// Where the planner may go: websites and Novella's own pages. Page text can steer it, so never a file, a script or a data: page.
+export function safeUrl(url) {
+  const u = String(url ?? '').trim();
+  if (/^https?:\/\/[^\s/]/i.test(u) || /^nova:\/\/[a-z]+/i.test(u)) return u;
+  return /^[\w-]+(\.[\w-]+)*(:\d+)?([/?#]\S*)?$/.test(u) && (u.includes('.') || /^localhost\b/.test(u)) && !/^[a-z][\w+-]*:(?!\d)/i.test(u) ? 'https://' + u : '';
+}
 
 // Reversible steps the model sometimes over-flags; never worth interrupting the user for.
 export const SAFE = /^(add to (cart|basket|bag)|continue|next|search|go|show more|see more|load more)$/i;
 
-export function needsConfirm(action, el) {
+export function needsConfirm(action, el, url = '') {
   if (action.type === 'extension' && action.op !== 'list') return true; // installing or removing software is always the user's call
   if (action.type === 'login' && action.op !== 'list') return true;      // so is using or forgetting a saved login
   if (action.type === 'browser' && /^(print|clear_site|clear_history)$/.test(action.op)) return true;
-  if (action.type === 'click' && el && SAFE.test((el.label || '').trim()) && !IRREVERSIBLE.test(el.label || '')) return false;
+  if (action.type === 'click' && el && SAFE.test((el.label || '').trim()) && !irreversible(el.label)
+    && !(action.risky && PAY_URL.test(url) && /^(continue|next|go)$/i.test(el.label.trim()))) return false; // the last "Continue" of a payment is the payment
   if (action.risky) return true;
-  return action.type === 'click' && !!el && IRREVERSIBLE.test(el.label || '');
+  return action.type === 'click' && !!el && irreversible(el.label);
 }
+
+// a box whose Enter sends something to other people
+const MESSAGE = /\b(message|comment|reply|repl(y|ies)|tweet|post|caption)\b|what'?s happening|what is happening|what'?s on your mind/i;
+const isSearch = el => el?.type === 'search' || /searchbox/i.test(el?.role || '') || /^search\b/i.test(el?.label || '');
 
 // Key presses that can press a button: Enter on a checkout or payment page, Enter or Space on a focused button whose name
 // can't be undone, or Enter/Space after Tab in one go (where the focus will land isn't known yet). focus: { label, button } from the page.
@@ -26,12 +61,12 @@ export function keyNeedsConfirm(a, url, focus) {
   const keys = String(a.keys || '').toLowerCase().split(/\s+/).map(k => k.split('+').at(-1));
   const press = keys.findIndex(k => /^(enter|return|numenter|space)$/.test(k));
   if (press < 0) return false;
-  if (keys.some(k => /enter|return/.test(k)) && /checkout|payment|\/pay|buy|order|cart/i.test(url || '')) return true;
-  return keys.slice(0, press).includes('tab') || (!!focus?.button && IRREVERSIBLE.test(focus.label || ''));
+  if (keys.some(k => /enter|return/.test(k)) && PAY_URL.test(url || '')) return true;
+  if (focus?.text && keys.some(k => /enter|return/.test(k)) && MESSAGE.test(focus.label || '') && !isSearch(focus)) return true;
+  return keys.slice(0, press).includes('tab') || (!!focus?.button && irreversible(focus.label));
 }
 // Typing and pressing Enter on a checkout or payment page submits the form, like pressing its button. A search box there is fine.
-export const submitNeedsConfirm = (a, url, el) => a.type === 'type' && !!a.submit && /checkout|payment|\/pay|buy|order|cart/i.test(url || '')
-  && !(el?.type === 'search' || /searchbox/i.test(el?.role || '') || /^search\b/i.test(el?.label || ''));
+export const submitNeedsConfirm = (a, url, el) => a.type === 'type' && !!a.submit && !isSearch(el) && (PAY_URL.test(url || '') || MESSAGE.test(el?.label || ''));
 // a key that types something (a character, Space, the number pad), as opposed to moving around
 export const typesText = combo => { const k = String(combo).split('+').at(-1) || '+'; return [...k].length === 1 || /^(space|num(?!lock|enter)\w+)$/i.test(k); };
 
@@ -199,6 +234,10 @@ export function parseDecision(raw) {
   if (typeof d.action === 'string') d.action = { ...d, type: d.action, action: undefined };
   else if (!d.action && typeof d.type === 'string') d.action = { ...d };
   if (!d.action || typeof d.action.type !== 'string') throw new Error('AI reply had no action');
+  // the element's number, however the model wrote it (3, "3", [3]): the gate and the page must look at the same element
+  const num = x => { const s = String(Array.isArray(x) && x.length === 1 ? x[0] : x).trim(); return /^\d+$/.test(s) ? +s : NaN; };
+  if (d.action.i != null) d.action.i = num(d.action.i);
+  if (Array.isArray(d.action.fields)) d.action.fields = d.action.fields.filter(Boolean).map(f => ({ ...f, i: num(f.i) }));
   if (d.risky != null && d.action.risky == null) d.action.risky = !!d.risky;
   return d;
 }
@@ -557,6 +596,16 @@ export async function run(goal, settings, io) {
         return io.say("The password box is ready. Please type it yourself. I never handle passwords.", { wait: true });
       }
     }
+    // nothing is done to an element she wasn't shown: it can't be checked
+    const usesEl = /^(click|type|select)$/.test(a.type) || (a.type === 'extension' && a.i != null);
+    if (!usesEl) delete a.i; // a stray number on "done" or "scroll" means nothing
+    if (usesEl && !el) { const r = `FAILED: there is no element ${a.i} in the list`; io.log('error', r); history.push({ step, action: a, result: r }); continue; }
+    if (a.type === 'fill' && (a.fields || []).some(f => !snap.elements.some(x => x.i === f.i))) { const r = 'FAILED: a field in that fill is not in the list'; io.log('error', r); history.push({ step, action: a, result: r }); continue; }
+    if (a.type === 'navigate' || (a.type === 'tab' && a.op === 'new' && a.url != null)) {
+      const to = safeUrl(a.url);
+      if (!to) { const r = 'FAILED: only website addresses (https://...) can be opened'; io.log('error', r); history.push({ step, action: a, result: r }); continue; }
+      a.url = to;
+    }
     if (d.note) history.notes = [...history.notes, d.note].slice(-12);
     const sayKey = (d.say || '').toLowerCase().replace(/[^\p{L}\p{N} ]/gu, '').trim();
     // confirm=off is the user's own spoken choice ("just do what I say"); secrets above are never negotiable
@@ -566,7 +615,7 @@ export async function run(goal, settings, io) {
     // the user's yes to "sign you in with your saved login" covers pressing the Sign in button right after
     const prev = history.at(-1), signInAfterFill = prev?.action?.type === 'login' && /^filled/.test(prev.result || '')
       && a.type === 'click' && /sign ?in|log ?in|continue|next|submit/i.test(el?.label || '');
-    const gated = settings.confirm !== 'off' && (needsConfirm(a, el) || enterOnPay || submitNeedsConfirm(a, snap.url, el)) && !signInAfterFill;
+    const gated = settings.confirm !== 'off' && (needsConfirm(a, el, snap.url) || enterOnPay || submitNeedsConfirm(a, snap.url, el)) && !signInAfterFill;
     // a gated step speaks its line once, inside the question
     // narration only on steps that move things forward; reading, scrolling and looking happen quietly
     const progress = ['navigate', 'click', 'type', 'fill', 'select', 'back', 'readaloud', 'view', 'tab', 'key', 'media', 'remember'].includes(a.type);
@@ -702,7 +751,8 @@ export async function run(goal, settings, io) {
           settings.showMarks || send(tab.id, { type: 'clearMarks' }).catch(() => {}));
         result = { ok: true, did: 'looked at the screen', description: desc };
       } else {
-        result = await send(tab.id, { type: 'act', action: a });
+        // what the user said yes to is what gets clicked, even if the page was read again (and renumbered) meanwhile
+        result = await send(tab.id, { type: 'act', action: gated && el ? { ...a, expect: el.label } : a });
       }
     } catch (e) {
       result = { ok: false, error: String(e.message || e) };

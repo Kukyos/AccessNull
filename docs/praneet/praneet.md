@@ -125,6 +125,18 @@ Two gaps found while doing this, both reproduced first, now closed:
 
 Suspected but not reproduced: a quick panel switch showing the wrong panel. A small guard was added anyway.
 
+### Second search, group A: safety (all 9 fixed)
+- **A1.** Element numbers sent as text skipped the gate. `parseDecision` makes them numbers, and `run()` refuses elements that aren't in the list.
+- **A2.** "I'm not sure" counted as yes. `yesNo` accepts only answers where every word belongs in a yes. Anything unclear is asked again; anything that refuses or hesitates is a no.
+- **A3.** More English labels, joined words ("BuyNow"), and Hindi, Tamil, Kannada and Telugu word stems. The stems were chosen without a native speaker: **please check them.** "Reply", "Share", "Accept", "I agree", "Block", "Unfollow" and "Log out" are still not asked about.
+- **A4.** A "Continue", "Next" or "Go" marked risky on a checkout page asks.
+- **A5.** Enter in a message, comment, reply or post box asks. It goes by the box's label, so an unlabelled box isn't covered.
+- **A6.** The planner can open only `http(s)` and `nova://` addresses.
+- **A7.** Only files Novella ships get the microphone without asking.
+- **A8.** A confirmed click carries its label, and the page refuses if the element has changed.
+- **A9.** Site notifications are read out only for sites allowed to send them.
+- **Checked:** `extension/gate.test.mjs` (new) runs the real loop. Each of its fixes was broken on purpose and the tests noticed. A7, A8, A9 and the shell's own microphone were checked in the app. Not tried with the live planner.
+
 ### Local only (not in git)
 - `extension/keys.local.json`: `smartModel` set to Haiku 5.5. Sonnet was used by Careful mode and by page cleanup. The backup and vision models are still GPT-4.1 mini.
 - The Voice ID model was downloaded into `nova/models/speaker/`.
@@ -132,21 +144,10 @@ Suspected but not reproduced: a quick panel switch showing the wrong panel. A sm
 ## Open
 - **Decisions:** two-word "PIN code" boxes; whether "stop everything" cancels timers; whether GPT-4.1 mini stays as backup and for screenshots.
 - **Not tested:** Windows, macOS, live voice and AI, a real saved login, a real store install.
-- **Next:** fix the list below, A first.
+- **Next:** fix the list below, B first.
 
 ## Found 30 Nov, second search (not fixed)
 **Proven** means the real code was run with stubs. **Read** means found by reading only. The old code has these too.
-
-**A. Safety**
-- A1 proven: an element number sent as text (`"1"`) skips the gate, because `run()` compares with `===`. "Place your order" was clicked without asking.
-- A2 proven: "I'm not sure", "I am not OK with that", "do not do it", "cannot proceed" and "is that OK?" all count as **yes**. So do Hindi words containing जी, such as जीवन.
-- A3 proven: no question for "Order now", "BuyNow", "Donate", "Reserve", "Withdraw", "Bid", "Recharge", "Upgrade", or any Hindi, Tamil, Kannada or Telugu pay/buy/delete label tried.
-- A4 proven: "Continue" on a payment page isn't asked about, even when the planner marks it risky.
-- A5 proven: typing a message and pressing Enter sends it unasked.
-- A6 proven: the planner can open `file:`, `javascript:` and `data:` addresses.
-- A7 read: any `file:` page gets the microphone and camera without asking (`permissions`).
-- A8 read: a page snapshot taken while a question is open renumbers the elements, so "yes" could click a different one.
-- A9 read: any site can make Nova read text aloud by faking the notification message, without permission.
 
 **B. Privacy and lost data**
 - B1 proven: forgetting the login for `x.com` also deletes `netflix.com` and `fedex.com`.
@@ -173,6 +174,7 @@ Suspected but not reproduced: a quick panel switch showing the wrong panel. A sm
 
 ## How to check
 - `cd nova && node platform.test.mjs`: keyring choice, safe files, unzip and bookmark paths, page scripts, keys, cookie sites, control characters (new; works on any system)
+- `cd extension && node gate.test.mjs`: the safety gate (new)
 - `cd extension && node tasks.test.mjs`: tasks, queues, stop and timers (new)
 - `cd extension && node test.mjs`, and `test.html` must say `ALL PASS`: all pass after 16
 - The app was driven in throwaway profiles, never the real one

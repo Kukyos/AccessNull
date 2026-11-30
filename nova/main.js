@@ -19,6 +19,7 @@ const HERE = path.dirname(fileURLToPath(import.meta.url));
 const EXT = path.join(HERE, '..', 'extension');
 // Novella's own pages live in nova/pages and are addressed as nova://name (start, settings, history, downloads, bookmarks, welcome)
 const PAGES = pathToFileURL(path.join(HERE, 'pages')).href + '/';
+const OURS = pathToFileURL(HERE).href + '/'; // everything Novella ships: the shell, the ticker, its pages
 const START = PAGES + 'start.html';
 const page = name => PAGES + name + '.html';
 // nova://settings#look → the file; the old dashboard is now part of Settings
@@ -830,7 +831,10 @@ ipcMain.on('want-view', pushView);
 ipcMain.on('site-note', (e, n) => {
   let host = '';
   try { host = new URL(e.sender.getURL()).hostname; } catch {}
+  // the page only claims it: a site the user never allowed notifications for can't make Nova talk, nor can a private tab
+  let allowed = false; try { allowed = areas.local.sitePerms?.[new URL(e.sender.getURL()).origin]?.notifications === true; } catch {}
   const t = tabOf(e.sender);
+  if (!allowed || t?.private) return;
   if (t) t.notifies = true; // keep it awake from now on
   toBrain({ type: 'siteNote', title: String(n.title || '').slice(0, 120), body: String(n.body || '').slice(0, 200), host });
 });
@@ -938,8 +942,9 @@ ipcMain.on('login-seen', (e, d) => {
 });
 function permissions(s, priv) {
   // Nova's own pages (the voice line with her microphone, the dashboard) are files we ship, never a website: always allowed
-  const ours = url => /^file:/.test(url || '');
-  s.setPermissionCheckHandler((_wc, perm, origin, d) => ours(d?.requestingUrl || origin) || ['fullscreen', 'clipboard-sanitized-write'].includes(perm) || (!priv && areas.local.sitePerms?.[origin]?.[perm] === true));
+  // (a file: page that isn't ours, such as a saved web page, gets nothing)
+  const ours = url => String(url || '').startsWith(OURS);
+  s.setPermissionCheckHandler((wc, perm, origin, d) => ours(d?.requestingUrl || (/^file:/.test(origin) ? wc?.getURL() : origin)) || ['fullscreen', 'clipboard-sanitized-write'].includes(perm) || (!priv && areas.local.sitePerms?.[origin]?.[perm] === true));
   s.setPermissionRequestHandler(async (_wc, perm, cb, d) => {
     if (ours(d?.requestingUrl) || ['fullscreen', 'clipboard-sanitized-write'].includes(perm)) return cb(true);
     if (!ASKED[perm] || !askUser) return cb(false);

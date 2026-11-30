@@ -1,11 +1,9 @@
 // AccessNull — the brain (Nova, the assistant). Lives in the service worker so a task survives page loads with no UI open.
 // Pages show a small glass pill (content.js); voice plays from an offscreen document (offscreen.js).
-import { run, activeTab, send, settle, matchLabel, needsConfirm, isEcho, look, goalLang, remodel, viewCommand, addressed, remember, unspell, STOP, isStop, politeCore, isDashboard, wantsBackground, stripBackground, looksLikeRequest } from './agent.js';
+import { run, activeTab, send, settle, matchLabel, needsConfirm, isEcho, look, goalLang, remodel, viewCommand, addressed, remember, unspell, STOP, isStop, politeCore, isDashboard, wantsBackground, stripBackground, looksLikeRequest, yesNo } from './agent.js';
 
 const LANGS = { 'en-IN': 'English', 'hi-IN': 'Hindi', 'ta-IN': 'Tamil', 'kn-IN': 'Kannada', 'te-IN': 'Telugu' };
 // JS \b only knows ASCII letters, so Indian-script words sit outside it
-const YES = /\b(yes|yeah|yep|yup|sure|go ahead|go for it|do it|okay|ok|confirm|proceed|haan|ha|aamaam|houdu)\b|हाँ|हां|जी|ठीक है|यस|ओके|ஆமாம்|சரி|ಹೌದು|ಸರಿ|అవును|సరే/i;
-const NO = /\b(no|nope|not yet|not now|hold on|later|don'?t|cancel|wait|nahi|nahin|illa|beda)\b|नहीं|नही|मत|रुको|नो|இல்லை|வேண்டாம்|ಇಲ್ಲ|ಬೇಡ|లేదు|వద్దు/i;
 // "talk to me in Hindi" / "हिंदी में बात करो": each language's name as people say it, in either script
 const LANG_NAMES = { 'en-IN': /english|इंग्लिश|अंग्रेज़ी|अंग्रेजी|ஆங்கில|ಇಂಗ್ಲಿಷ್|ఇంగ్లీష్/i, 'hi-IN': /hindi|हिंदी|हिन्दी/i, 'ta-IN': /tamil|தமிழ்/i, 'kn-IN': /kannada|ಕನ್ನಡ/i, 'te-IN': /telugu|తెలుగు/i };
 const SWITCHED = { 'en-IN': "Okay, I'll speak English now.", 'hi-IN': 'ठीक है, अब मैं हिंदी में बात करूँगी।', 'ta-IN': 'சரி, இனி தமிழில் பேசுகிறேன்.', 'kn-IN': 'ಸರಿ, ಇನ್ನು ಮುಂದೆ ಕನ್ನಡದಲ್ಲಿ ಮಾತನಾಡುತ್ತೇನೆ.', 'te-IN': 'సరే, ఇకపై తెలుగులో మాట్లాడతాను.' };
@@ -338,8 +336,8 @@ async function heard(text, typed = false) {
   if ((rest === null || pending?.kind === 'confirm') && isEcho(t, lastSaid, speaking > 0, Date.now() - lastSpokeAt, pending?.kind === 'confirm')) return trace('echo', { text });
 
   if (pending?.kind === 'confirm') {
-    if (NO.test(t)) return answer(false);
-    if (YES.test(t)) return answer(true);
+    const said = yesNo(t);
+    if (said !== null) return answer(said);
     return io.say('Please say yes or no.');
   }
   if (pending?.kind === 'ask' && pending.job && looksLikeRequest(t) && t.split(/\s+/).length > 3) answer('(the user moved on to something else without answering: finish now with done, briefly)');
@@ -537,7 +535,7 @@ async function quick(t, onlyBrowser = false) {
     const r = await send(tab.id, { type: 'label', i: n });
     if (!r?.label) return reply(`There's no number ${n}.`);
     if (needsConfirm({ type: 'click' }, { label: r.label }) && !(await io.confirm(`"${r.label}" may not be undoable. Should I go ahead?`))) return reply('Okay, not doing that.');
-    await send(tab.id, { type: 'act', action: { type: 'click', i: n } });
+    await send(tab.id, { type: 'act', action: { type: 'click', i: n, expect: r.label } });
     reply(`Clicked ${r.label}.`);
     await settle(tab.id);
     if (numbersOn) await send(tab.id, { type: 'snapshot', marks: true });
