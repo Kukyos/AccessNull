@@ -1,6 +1,6 @@
 // The transcript ticker. Your words appear as the recogniser hears them; Nova's appear word by word at the moment
 // she says each one (ElevenLabs timestamps), so the line rolls at her speaking pace and never runs ahead of the voice.
-// Hover pauses it; Windows "reduce motion" makes it jump instead of glide. It hides itself 5 s after the talking stops.
+// Hover pauses it; the system's "reduce motion" makes it jump instead of glide. It hides itself 5 s after the talking stops.
 const $ = id => document.getElementById(id);
 const body = document.body, strip = $('strip'), lane = $('lane');
 const reduced = matchMedia('(prefers-reduced-motion: reduce)');

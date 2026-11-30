@@ -2,7 +2,7 @@
 // Nova's brain is the same code as the extension (extension/background.js + agent.js); this file gives it a
 // `chrome` it can talk to (tabs, storage, messaging, screenshots), her ears (Speko streaming speech-to-text)
 // and her voice (ElevenLabs), and draws the window: Nova's voice line on top, the page below.
-import { app, BaseWindow, WebContentsView, ipcMain, session, shell as desktop, Notification, safeStorage, screen, Menu, clipboard, dialog } from 'electron';
+import { app, BaseWindow, WebContentsView, ipcMain, session, shell as desktop, Notification, safeStorage, screen, systemPreferences, Menu, clipboard, dialog } from 'electron';
 import * as extensions from './extensions.js';
 import * as vault from './vault.js';
 import * as features from './features.js';
@@ -12,6 +12,8 @@ import { fileURLToPath, pathToFileURL } from 'node:url';
 import WebSocket from 'ws';
 import { createWake } from './wake.js';
 import * as voiceid from './voiceid.js';
+import { linuxPasswordStore, bookmarkFiles, uaSystem, asPcKey } from './platform.js';
+import { readSealed, writeSealed } from './safefile.js';
 
 const HERE = path.dirname(fileURLToPath(import.meta.url));
 const EXT = path.join(HERE, '..', 'extension');
@@ -32,7 +34,7 @@ const isOurs = u => String(u || '').startsWith(PAGES);
 const internalName = u => isOurs(u) ? 'nova://' + String(u).slice(PAGES.length).replace(/\.html.*$/, '') : null;
 const SEARCH = { google: 'https://www.google.com/search?q=', duckduckgo: 'https://duckduckgo.com/?q=', bing: 'https://www.bing.com/search?q=', brave: 'https://search.brave.com/search?q=' };
 const searchUrl = q => (SEARCH[areas.local.search] || SEARCH.google) + encodeURIComponent(q);
-const UA = `Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/${process.versions.chrome} Safari/537.36`;
+const UA = `Mozilla/5.0 (${uaSystem(process.platform)}) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/${process.versions.chrome} Safari/537.36`;
 // Google sign-in is the exception: it rejects a Chromium-looking UA from Electron but accepts Electron's honest one
 // (freedom-browser#1326, orca#11518). ponytail: host list + UA swap; if Google tightens again, hand sign-in to the system browser.
 const STOCK_UA = app.userAgentFallback;
@@ -43,6 +45,8 @@ app.userAgentFallback = UA; // sites (WhatsApp, Google) turn away browsers they 
 app.setPath('userData', path.join(app.getPath('appData'), 'AccessNull'));
 app.setName('Novella');
 app.setAppUserModelId?.('Novella.Nova');
+const keyring = linuxPasswordStore(process.platform, process.env, app.commandLine.getSwitchValue('password-store'));
+if (keyring) app.commandLine.appendSwitch('password-store', keyring); // must be set before the app is ready
 // automated runs get their own profile, so tests never touch the user's logins or settings
 if (process.env.NOVA_QUIET || process.env.NOVA_DEBUG) app.setPath('userData', app.getPath('userData') + '-test'); // its own taskbar entry and icon, not Electron's
 // tests: feed a WAV file in as the microphone
@@ -56,15 +60,15 @@ const SIDE_W = 340; // the floating task pills, top right over the page // fullT
 const log = (...a) => process.env.NOVA_DEBUG && console.log('[nova]', ...a);
 
 // ---------- storage: chrome.storage.local in a JSON file, session in memory ----------
-// encrypted at rest with the Windows login (DPAPI via safeStorage): memory, history and settings are unreadable to other accounts
+// encrypted at rest with the computer's login (safeStorage: DPAPI on Windows, Keychain on macOS, the keyring on Linux): memory, history and settings are unreadable to other accounts
 const STORE = () => path.join(app.getPath('userData'), 'nova-storage.bin');
 const OLD_STORE = () => path.join(app.getPath('userData'), 'nova-storage.json');
 function loadStore() {
-  try { return JSON.parse(safeStorage.decryptString(fs.readFileSync(STORE()))); } catch {}
-  let d = {};
-  try { d = JSON.parse(fs.readFileSync(OLD_STORE(), 'utf8')); } catch { return d; }
-  try { fs.rmSync(OLD_STORE()); } catch {} // one-time move from the plaintext file; a failed delete must not lose the settings
-  return d;
+  const r = readSealed(STORE(), b => safeStorage.decryptString(b));
+  if (r.data) return r.data;
+  storeUnreadable = r.unreadable;
+  if (r.unreadable) log('settings file could not be opened; it is kept beside the new one');
+  try { const d = JSON.parse(fs.readFileSync(OLD_STORE(), 'utf8')); oldStore = true; persist(); return d; } catch { return {}; } // one-time move from the plaintext file
 }
 const areas = { local: {}, session: {} };
 const storageListeners = [];
@@ -92,7 +96,21 @@ function area(name) {
   };
 }
 let persistTimer;
-function persist() { clearTimeout(persistTimer); persistTimer = setTimeout(() => fs.writeFileSync(STORE(), safeStorage.encryptString(JSON.stringify(areas.local))), 300); }
+let saveFailed = false, storeUnreadable = false, oldStore = false;
+function saveStore() {
+  persistTimer = null;
+  try {
+    writeSealed(STORE(), safeStorage.encryptString(JSON.stringify(areas.local)), { unreadable: storeUnreadable });
+    saveFailed = storeUnreadable = false;
+    if (oldStore) { oldStore = false; try { fs.rmSync(OLD_STORE()); } catch {} } // only once the settings are safely in the new file
+  }
+  catch (e) { // no keyring, or a full disk: never plaintext instead, never a crash, and the user is told once
+    if (!saveFailed) caption({ kind: 'error', text: "I can't save your settings on this computer. Check that its keyring is installed and unlocked." });
+    saveFailed = !!win && !!ticker; // said before the window could show it: say it again
+    log('settings not saved:', e.message);
+  }
+}
+function persist() { clearTimeout(persistTimer); persistTimer = setTimeout(saveStore, 300); }
 
 // the transcript lands on disk as plain text only for test runs or when the user turns on "keep debug logs"
 let txWritten = 0;
@@ -369,7 +387,7 @@ globalThis.chrome = {
   runtime: {
     getURL: p => 'nova-ext:' + p,
     onMessage: event(brainListeners),
-    getPlatformInfo: async () => ({ os: 'win' }),
+    getPlatformInfo: async () => ({ os: { win32: 'win', darwin: 'mac' }[process.platform] || 'linux' }),
     openOptionsPage: () => openSheet('settings'),
     async sendMessage(msg) {
       if (msg.target === 'offscreen') return msg.type === 'speak' ? speak(msg.text, msg.settings) : hush();
@@ -412,9 +430,15 @@ globalThis.chrome = {
       const NAMES = { arrowup: 'Up', arrowdown: 'Down', arrowleft: 'Left', arrowright: 'Right', enter: 'Enter', return: 'Enter', escape: 'Escape', esc: 'Escape', tab: 'Tab', space: 'Space', ' ': 'Space', pagedown: 'PageDown', pageup: 'PageUp', home: 'Home', end: 'End', backspace: 'Backspace', delete: 'Delete' };
       for (const combo of String(keys).split(/\s+/).filter(Boolean)) {
         const parts = combo.split('+');
+        const types = keyTypesText(combo);
         const key = NAMES[parts.at(-1).toLowerCase()] || parts.at(-1);
         const modifiers = parts.slice(0, -1).map(m => m.toLowerCase().replace(/^ctrl$/, 'control').replace(/^cmd$/, 'meta'));
         for (let n = 0; n < Math.min(20, times || 1); n++) {
+          // checked before every character, because a Tab or the page itself can move the focus. No answer from a website: not typed.
+          if (types && /^https?:/.test(wc.getURL())) {
+            const f = await toPage(tabId, { type: 'focus' }, 2000).catch(() => null);
+            if (!f || f.secret || (f.frame && /\d/.test(key))) return { ok: false, error: 'refused: passwords, codes and card details must be typed by the user' };
+          }
           wc.sendInputEvent({ type: 'keyDown', keyCode: key, modifiers });
           if (key.length === 1 && !modifiers.length) wc.sendInputEvent({ type: 'char', keyCode: key });
           wc.sendInputEvent({ type: 'keyUp', keyCode: key, modifiers });
@@ -562,8 +586,8 @@ function hush() {
 }
 
 // "Noah, play music" is shown as "Nova, play music": the recogniser's guess at her name is not worth showing
-let addressedFn = null;
-import(pathToFileURL(path.join(EXT, 'agent.js')).href).then(m => (addressedFn = m.addressed));
+let addressedFn = null, keyTypesText = () => true; // until the brain has loaded, every key counts as typing
+import(pathToFileURL(path.join(EXT, 'agent.js')).href).then(m => { addressedFn = m.addressed; keyTypesText = m.typesText; });
 function named(text) {
   const name = areas.local.name || 'Nova';
   const rest = addressedFn?.(text, name);
@@ -577,6 +601,10 @@ const ears = {
   async key() { return (await (await globalThis.fetch('nova-ext:keys.local.json')).json()).spekoKey; },
   async listen(on) {
     this.on = on;
+    // macOS asks the user once, for the whole app; without it the microphone opens but hears only silence
+    if (on && process.platform === 'darwin' && !(await systemPreferences.askForMediaAccess('microphone').catch(() => false)))
+      caption({ kind: 'error', text: "I can't hear you: macOS is blocking the microphone. Allow it in System Settings, Privacy and Security, Microphone." });
+    if (this.on !== on) return; // switched again while macOS was asking
     shell?.webContents.send('mic', on);
     if (!on) return this.close();
     this.lang = SPEKO_LANG[(await area('local').get('lang')).lang || 'en-IN'] || 'en';
@@ -843,6 +871,7 @@ function openSheet(which) { shell?.webContents.send('open-sheet', which); }
 // ---------- keys: Alt+Shift+A talk, Esc stop, Ctrl+L address, Ctrl+T/W tabs ----------
 function keys(e, input) {
   if (input.type !== 'keyDown') return;
+  input = asPcKey(process.platform, input);
   const k = input.key.toLowerCase();
   if (input.alt && input.shift && k === 'a') { e.preventDefault(); commandListeners.forEach(f => f('toggle-listen')); }
   else if (input.control && k === 'l') { e.preventDefault(); shell.webContents.focus(); shell.webContents.send('focus-address'); }
@@ -1006,9 +1035,8 @@ ipcMain.handle('internal', async (e, m) => {
 });
 // Chrome and Edge keep bookmarks in a plain JSON file; passwords and history are locked or in SQLite, so only bookmarks come over
 function importBookmarks(from) {
-  const base = from === 'edge' ? 'Microsoft/Edge' : 'Google/Chrome';
-  const file = path.join(process.env.LOCALAPPDATA || '', base, 'User Data', 'Default', 'Bookmarks');
-  if (!fs.existsSync(file)) return { ok: false, error: `${from === 'edge' ? 'Edge' : 'Chrome'} has no bookmarks on this computer.` };
+  const file = bookmarkFiles(process.platform, process.env, app.getPath('home'), from, path.join).find(f => fs.existsSync(f));
+  if (!file) return { ok: false, error: `${from === 'edge' ? 'Edge' : 'Chrome'} has no bookmarks on this computer.` };
   const out = [], walk = (n, folder) => { if (n.type === 'url') out.push({ url: n.url, title: n.name, folder, t: Date.now() }); for (const c of n.children || []) walk(c, n.type === 'folder' && n.name !== 'Bookmarks bar' && n.name !== 'Favorites bar' ? n.name : folder); };
   const roots = JSON.parse(fs.readFileSync(file, 'utf8')).roots || {};
   walk(roots.bookmark_bar || {}, 'Bookmarks bar'); walk(roots.other || {}, 'Imported'); walk(roots.synced || {}, 'Imported');
@@ -1016,6 +1044,9 @@ function importBookmarks(from) {
   area('local').set({ bookmarks: [...(areas.local.bookmarks || []), ...fresh] });
   return { ok: true, count: fresh.length };
 }
+// a Mac takes copy, paste, hide and quit from the app's menu. No close or reload items: those keys are Novella's own (keys())
+if (process.platform === 'darwin') app.whenReady().then(() => Menu.setApplicationMenu(Menu.buildFromTemplate([{ role: 'appMenu' }, { role: 'editMenu' },
+  { label: 'Window', submenu: [{ role: 'minimize' }, { role: 'zoom' }, { type: 'separator' }, { role: 'front' }] }])));
 app.whenReady().then(async () => {
   Object.assign(areas.local, loadStore());
   features.init(areas.local, () => area('local').set({ bookmarks: areas.local.bookmarks || [] })); // a save also tells the shell (bookmarks bar, star)
@@ -1040,14 +1071,17 @@ app.whenReady().then(async () => {
   permissions(priv, true); // private tabs ask every time and remember nothing
   watchDownloads(priv);
   await extensions.loadAll(); // before the first tab, so content scripts reach it
-  win = new BaseWindow({ width: 1440, height: 900, minWidth: 720, minHeight: 480, title: 'Novella', icon: path.join(HERE, 'icon.ico'),
+  win = new BaseWindow({ width: 1440, height: 900, minWidth: 720, minHeight: 480, title: 'Novella', icon: path.join(HERE, process.platform === 'win32' ? 'icon.ico' : 'icon.png'), ...(process.platform === 'darwin' && { trafficLightPosition: { x: 16, y: 19 } }),
     titleBarStyle: 'hidden', titleBarOverlay: { color: '#0B0B0D', symbolColor: '#F4F4EF', height: 52 }, backgroundColor: '#141418' }); // Street colours until the shell sends the theme's
   shell = new WebContentsView({ webPreferences: { preload: path.join(HERE, 'shell-preload.cjs'), contextIsolation: true, sandbox: true } });
   shell.setBackgroundColor('#00000000');
   shell.webContents.on('before-input-event', (e, input) => keys(e, input));
   shell.webContents.on('console-message', e => log('line:', e.message));
   win.contentView.addChildView(shell);
-  await shell.webContents.loadFile(path.join(HERE, 'shell.html'));
+  // ready once its own scripts have run: waiting for the full load meant waiting for web fonts, and no network meant no browser
+  const shellUp = new Promise(ok => shell.webContents.once('dom-ready', ok));
+  shell.webContents.loadFile(path.join(HERE, 'shell.html')).catch(e => log('shell:', e.message));
+  await shellUp;
   // chibi Nova's eyes follow the cursor over the page too, not only over the voice line (the shell only gets its own pointer events)
   // ponytail: 20 Hz poll while the window has focus; an input hook would need a native module
   let lastCur = '';
@@ -1084,6 +1118,7 @@ app.whenReady().then(async () => {
   if (!process.env.NOVA_QUIET) setTimeout(() => commandListeners.forEach(f => f('toggle-listen')), 600);
 });
 app.on('window-all-closed', () => app.quit());
+app.on('will-quit', () => { if (persistTimer) { clearTimeout(persistTimer); saveStore(); } }); // the last change before quitting isn't lost
 
 // test hooks (Playwright's Electron driver reaches main-process globals)
 globalThis.__nova = {

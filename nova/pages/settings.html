@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8">
 <title>Settings</title>
-<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Anton&family=Atkinson+Hyperlegible:wght@400;700&display=swap">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Anton&family=Atkinson+Hyperlegible:wght@400;700&display=swap" media="print" onload="this.media='all'">
 <link rel="stylesheet" href="../theme.css">
 <link rel="stylesheet" href="common.css">
 <link rel="stylesheet" href="../chibi.css">
@@ -162,7 +162,7 @@ section('privacy', 'Privacy',
 // Passwords
 const vaultList = list('vault');
 section('passwords', 'Passwords',
-  card('Saved logins', 'Encrypted with your Windows login. Nova fills them only on the exact site, after you say yes.', vaultList, 'log me in'));
+  card('Saved logins', 'Encrypted with your computer login. Nova fills them only on the exact site, after you say yes.', vaultList, 'log me in'));
 
 // Downloads
 const dlDir = el('span', { class: 't' });
@@ -189,7 +189,7 @@ const KEYS = [['Alt+Shift+A', 'Talk to Nova'], ['Esc', 'Stop Nova / close find']
   ['Ctrl+Tab', 'Next tab'], ['Ctrl+1…9', 'Go to tab'], ['Ctrl+F', 'Find on page'], ['Ctrl+D', 'Bookmark this page'], ['Ctrl+Shift+B', 'Bookmarks bar'], ['Ctrl+H', 'History'], ['Ctrl+J', 'Downloads'], ['Ctrl+R / F5', 'Reload'],
   ['Alt+Left', 'Back'], ['Ctrl + / − / 0', 'Zoom']];
 section('shortcuts', 'Keyboard shortcuts',
-  card('Keys', 'Every one of these is also something you can say.', el('table', {}, el('tbody', {}, ...KEYS.map(([k, d]) => el('tr', {}, el('td', {}, el('kbd', { text: k })), el('td', { text: d })))))));
+  card('Keys', 'Every one of these is also something you can say.', el('table', {}, el('tbody', {}, ...KEYS.map(([k, d]) => el('tr', {}, el('td', {}, el('kbd', { text: keyName(k) })), el('td', { text: d })))))));
 
 // Plan and spending
 const stats = el('div', { class: 'stats' }), models = el('p', { class: 'muted' });

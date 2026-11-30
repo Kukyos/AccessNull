@@ -25,7 +25,9 @@ npm start
 - `npm run fetch-model` downloads the on-device wake-word model (17 MB) into `nova/models/`, which git ignores.
 - Put Armaan's keys file at `extension/keys.local.json`. `extension/keys.example.json` lists the fields.
 - **Never commit `keys.local.json`.** It's git-ignored; keep it that way. The keys spend Armaan's credit.
-- Settings, history and logins live in `%APPDATA%\AccessNull`.
+- Settings, history and logins live in `%APPDATA%\AccessNull` (Windows), `~/.config/AccessNull` (Linux) or `~/Library/Application Support/AccessNull` (macOS).
+- **Linux:** needs a running keyring (GNOME Keyring or KWallet) to save settings and logins.
+- **macOS:** allow the microphone when asked. Shortcuts use Cmd instead of Ctrl. Written for macOS but not yet run on one.
 
 ## Where things are
 | Area | Files |

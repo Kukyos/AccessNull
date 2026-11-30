@@ -1,24 +1,28 @@
 // Saved logins. Private by construction:
-// - the file is encrypted with the OS (safeStorage: DPAPI on Windows), separate from Nova's storage, which is broadcast to pages
+// - the file is encrypted with the OS (safeStorage: DPAPI on Windows, Keychain on macOS, the keyring on Linux), separate from Nova's storage, which is broadcast to pages
 // - usernames and passwords never leave this module: the planner, the transcript, the logs and her voice get only the site name
 //   (boxes it fills are marked data-nova-secret, so Nova's page reading shows them as "(filled, hidden)")
 // - a login fills only into a tab whose origin is exactly the one it was saved from, and only after a spoken yes
 // ponytail: "yes" is consent, not identity. Voice identification will gate this later.
 import { app, safeStorage } from 'electron';
-import fs from 'node:fs';
 import path from 'node:path';
+import { readSealed, writeSealed } from './safefile.js';
 
 const FILE = () => path.join(app.getPath('userData'), 'vault.bin');
 const offers = new Map(); // origin → { username, password, t }: a login the user just typed themselves, waiting for "save it?"
 const site = origin => { try { return new URL(origin).hostname.replace(/^www\./, ''); } catch { return 'this site'; } };
 const originOf = url => { try { const u = new URL(url); return /^https?:$/.test(u.protocol) ? u.origin : ''; } catch { return ''; } };
 
+let unreadable = false; // the file is there but would not open: kept aside before anything new is written
 function read() {
-  try { return JSON.parse(safeStorage.decryptString(fs.readFileSync(FILE()))); } catch { return {}; }
+  const r = readSealed(FILE(), b => safeStorage.decryptString(b));
+  unreadable = r.unreadable;
+  return r.data || {};
 }
 function write(all) {
   if (!safeStorage.isEncryptionAvailable()) throw new Error('this computer cannot encrypt saved logins');
-  fs.writeFileSync(FILE(), safeStorage.encryptString(JSON.stringify(all)));
+  writeSealed(FILE(), safeStorage.encryptString(JSON.stringify(all)), { unreadable });
+  unreadable = false;
 }
 
 export const has = url => !!read()[originOf(url)];

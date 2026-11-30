@@ -65,6 +65,8 @@ body[data-tabs=side] .newtab::after { content: " New tab"; white-space: pre; }
 /* ---------- toolbar ---------- */
 .bar { grid-area: bar; display: flex; align-items: center; gap: 4px; padding: 0 12px; background: var(--bar); min-width: 0; }
 body[data-tabs=side] .bar { padding-right: 150px; -webkit-app-region: drag; } body[data-tabs=side] .bar > * { -webkit-app-region: no-drag; }
+/* macOS: the window buttons are on the left */
+body[data-os=mac][data-tabs=top] .tabs { padding: 0 12px 0 88px; } body[data-os=mac] .brand { padding-left: 88px; } body[data-os=mac][data-tabs=side] .bar { padding-right: 12px; }
 .look span { font-size: 18px; font-weight: 700; letter-spacing: -.02em; }
 .look.on { background: var(--accent); color: var(--on-accent); }
 .addr { flex: 1; position: relative; margin: 0 8px; min-width: 120px; }

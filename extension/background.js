@@ -536,6 +536,7 @@ async function quick(t, onlyBrowser = false) {
     const n = +num[1] || ['one', 'two', 'three', 'four', 'five', 'six', 'seven', 'eight', 'nine', 'ten'].indexOf(num[1]) + 1;
     const r = await send(tab.id, { type: 'label', i: n });
     if (!r?.label) return reply(`There's no number ${n}.`);
+    if (needsConfirm({ type: 'click' }, { label: r.label }) && !(await io.confirm(`"${r.label}" may not be undoable. Should I go ahead?`))) return reply('Okay, not doing that.');
     await send(tab.id, { type: 'act', action: { type: 'click', i: n } });
     reply(`Clicked ${r.label}.`);
     await settle(tab.id);

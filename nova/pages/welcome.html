@@ -3,21 +3,21 @@
 <head>
 <meta charset="utf-8">
 <title>Welcome to Novella</title>
-<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Anton&family=Atkinson+Hyperlegible:wght@400;700&display=swap">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Anton&family=Atkinson+Hyperlegible:wght@400;700&display=swap" media="print" onload="this.media='all'">
 <link rel="stylesheet" href="../theme.css">
 <link rel="stylesheet" href="common.css">
 <link rel="stylesheet" href="../chibi.css">
 <style>
 /* First run: Nova asks, you pick, and the browser around this page changes as you do. Skip at any point for the plain default. */
 html, body { height: 100%; overflow: hidden; }
-.walk { height: 100%; display: grid; grid-template-columns: minmax(300px, .8fr) minmax(0, 1.2fr); }
-.left { position: relative; display: grid; grid-template-rows: auto 1fr; padding: 26px 28px; background: var(--panel); border-right: 1px solid var(--line); overflow: hidden; }
+.walk { height: 100%; display: grid; grid-template-columns: minmax(300px, .8fr) minmax(0, 1.2fr); grid-template-rows: minmax(0, 1fr); }
+.left { position: relative; display: grid; grid-template-columns: minmax(0, 1fr); grid-template-rows: auto minmax(0, 1fr); min-height: 0; padding: 26px 28px; background: var(--panel); border-right: 1px solid var(--line); overflow: hidden; }
 .steps { display: flex; flex-wrap: wrap; gap: 6px; }
 .steps button { border: 1px solid var(--line); background: none; border-radius: var(--radius); padding: 4px 11px; font-size: 13px; font-weight: 700; color: var(--muted); cursor: pointer; transform: skewX(var(--skew)); }
 .steps button.done { color: var(--ink); background: var(--wash); } .steps button.on { background: var(--accent); color: var(--on-accent); border-color: var(--outline); box-shadow: var(--pop); }
-.nova { align-self: center; justify-self: center; width: min(100%, 300px); height: min(56vh, 460px); }
+.nova { align-self: center; justify-self: center; width: min(100%, 300px); height: min(56vh, 460px); max-height: 100%; }
 .nova svg { width: 100%; height: 100%; overflow: visible; }
-.right { display: grid; grid-template-rows: 1fr auto; padding: 40px 44px 28px; overflow: auto; }
+.right { display: grid; grid-template-columns: minmax(0, 1fr); grid-template-rows: 1fr auto; padding: 40px 44px 28px; overflow: auto; }
 .q { align-self: center; }
 .bubble { position: relative; background: var(--ink); color: var(--bar); border-radius: 26px; padding: 26px 30px; box-shadow: var(--pop); max-width: 900px; }
 [data-theme=street] .bubble, [data-theme=day] .bubble { background: #F4F4EF; color: #0B0B0D; border: 3px solid var(--outline); }
@@ -85,9 +85,9 @@ const STEPS = [
     body: () => el('div', { class: 'opts' }, ...Object.keys(Chibi.PRESETS).map(n => el('button', { class: 'opt', onclick: () => set({ look: Chibi.PRESETS[n] }) }, el('b', { text: n }))), el('button', { class: 'opt', onclick: () => set({ avatar: 'off' }) }, el('b', { text: 'Hide me' }), el('small', { text: 'I still listen' }))) },
   { name: 'Listening', h: 'How do you call me?', p: 'With my name, nothing you say leaves this computer until it hears “Nova”. Or I can respond to everything.',
     body: () => el('div', {}, choice('wake', [['on', 'Say my name first', 'Private, recommended'], ['off', 'Always listening', 'No name needed']], 'on')) },
-  { name: 'Your voice', h: 'Teach me your voice?', p: 'Read three sentences and I'll only listen to you: not the TV, not friends, not my own voice. It stays on this computer. You can skip this.',
+  { name: 'Your voice', h: 'Teach me your voice?', p: 'Read three sentences and I\'ll only listen to you: not the TV, not friends, not my own voice. It stays on this computer. You can skip this.',
     body: () => voiceIdWidget() },
-  { name: 'Done', h: 'All set!', p: 'Press Alt+Shift+A or the round button to talk. Try: “Nova, play lofi on YouTube”, “book a bus to Chennai”, “make the text bigger”.', body: () => null },
+  { name: 'Done', h: 'All set!', p: keyName('Press Alt+Shift+A') + ' or the round button to talk. Try: “Nova, play lofi on YouTube”, “book a bus to Chennai”, “make the text bigger”.', body: () => null },
 ];
 function go(d) { step = Math.max(0, Math.min(STEPS.length - 1, step + d)); draw(); }
 function draw() {
@@ -105,7 +105,9 @@ $('#back').onclick = () => go(-1);
 $('#skip').onclick = finish;
 async function finish() { if (st.wake) await set({ wakeChosen: true }); N.call('setup-done'); }
 get(['userName', 'theme', 'accent', 'tabLayout', 'sidebar', 'bmbar', 'startup', 'wallpaper', 'vibe', 'look', 'wake']).then(s => { st = s; rig.setLook(s.look); draw(); });
-N.onChange(c => { for (const k in c) st[k] = c[k].newValue; if (c.look) rig.setLook(st.look); if (!c.userName) draw(); });
+// only a choice shown on these steps redraws: anything else (a tab opening, a voice take) would wipe a half-typed name or restart enrolment
+const DRAWN = ['theme', 'accent', 'tabLayout', 'sidebar', 'bmbar', 'startup', 'wallpaper', 'vibe', 'wake'];
+N.onChange(c => { for (const k in c) st[k] = c[k].newValue; if (c.look) rig.setLook(st.look); if (DRAWN.some(k => k in c)) draw(); });
 </script>
 </body>
 </html>

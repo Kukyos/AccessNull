@@ -144,3 +144,15 @@ for (const s of ['just open my dashboard', 'No, the dashboard to see my costs.',
 for (const s of ['open my aws billing dashboard', 'search amazon for a dashboard camera', 'open youtube'])
   assert.ok(!isDashboard(s), `not dashboard: ${s}`);
 console.log('dashboard phrasings ok');
+
+import { keyNeedsConfirm, typesText } from './agent.js';
+const key = keys => ({ type: 'key', keys }), pay = { label: 'Place your order', button: true };
+assert.ok(keyNeedsConfirm(key('Enter'), 'https://x.in/checkout', null), 'Enter on checkout, as before');
+for (const k of ['Enter', 'Return', 'Space', 'Control+Enter']) assert.ok(keyNeedsConfirm(key(k), 'https://x.in/a', pay), `${k} on a pay button`);
+for (const k of ['Tab Enter', 'Tab Tab Space']) assert.ok(keyNeedsConfirm(key(k), 'https://x.in/a', null), `${k}: unknown landing place`);
+assert.ok(!keyNeedsConfirm(key('Space'), 'https://youtube.com/watch', { label: '', button: false }), 'space pauses a video');
+assert.ok(!keyNeedsConfirm(key('Enter'), 'https://x.in/a', { label: 'Search', button: true }));
+assert.ok(!keyNeedsConfirm(key('Tab Tab'), 'https://x.in/checkout', pay) && !keyNeedsConfirm({ type: 'click' }, 'https://x.in/checkout', pay));
+for (const k of ['a', '5', 'Shift+A', 'Space', 'num1', 'numadd', '+', 'é']) assert.ok(typesText(k), `${k} types`);
+for (const k of ['Enter', 'Tab', 'ArrowLeft', 'Escape', 'PageDown', 'F5', 'Backspace']) assert.ok(!typesText(k), `${k} does not type`);
+console.log('key gate ok');

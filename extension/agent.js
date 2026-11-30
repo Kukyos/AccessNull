@@ -19,6 +19,19 @@ export function needsConfirm(action, el) {
   return action.type === 'click' && !!el && IRREVERSIBLE.test(el.label || '');
 }
 
+// Key presses that can press a button: Enter on a checkout or payment page, Enter or Space on a focused button whose name
+// can't be undone, or Enter/Space after Tab in one go (where the focus will land isn't known yet). focus: { label, button } from the page.
+export function keyNeedsConfirm(a, url, focus) {
+  if (a.type !== 'key') return false;
+  const keys = String(a.keys || '').toLowerCase().split(/\s+/).map(k => k.split('+').at(-1));
+  const press = keys.findIndex(k => /^(enter|return|numenter|space)$/.test(k));
+  if (press < 0) return false;
+  if (keys.some(k => /enter|return/.test(k)) && /checkout|payment|\/pay|buy|order|cart/i.test(url || '')) return true;
+  return keys.slice(0, press).includes('tab') || (!!focus?.button && IRREVERSIBLE.test(focus.label || ''));
+}
+// a key that types something (a character, Space, the number pad), as opposed to moving around
+export const typesText = combo => { const k = String(combo).split('+').at(-1) || '+'; return [...k].length === 1 || /^(space|num(?!lock|enter)\w+)$/i.test(k); };
+
 const SYSTEM = `You are {NAME}, the voice assistant inside the Novella browser: a web agent for blind, low-vision and motor-impaired people. The user cannot see or use a mouse. You act on the real web page on their behalf and keep them informed by voice.
 
 Each turn you get: the user's goal, anything they said since it started (said_meanwhile: follow it, it can change the goal), your notes so far, the steps taken so far, the current page (url, title, scroll, visible text), and its interactive elements, one per line: N role:type "label" =current value [options] (offscreen). N is the element number you act on.
@@ -545,7 +558,8 @@ export async function run(goal, settings, io) {
     const sayKey = (d.say || '').toLowerCase().replace(/[^\p{L}\p{N} ]/gu, '').trim();
     // confirm=off is the user's own spoken choice ("just do what I say"); secrets above are never negotiable
     // Enter on a checkout or payment page can place an order as surely as a click on "Pay": same spoken yes
-    const enterOnPay = a.type === 'key' && /enter/i.test(a.keys || '') && /checkout|payment|\/pay|buy|order|cart/i.test(snap.url || '');
+    const focus = a.type === 'key' ? await send(tab.id, { type: 'focus' }).catch(() => null) : null;
+    const enterOnPay = keyNeedsConfirm(a, snap.url, focus);
     // the user's yes to "sign you in with your saved login" covers pressing the Sign in button right after
     const prev = history.at(-1), signInAfterFill = prev?.action?.type === 'login' && /^filled/.test(prev.result || '')
       && a.type === 'click' && /sign ?in|log ?in|continue|next|submit/i.test(el?.label || '');

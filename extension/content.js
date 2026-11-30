@@ -201,6 +201,15 @@
     return el.type === 'password' || el.dataset?.novaSecret === '1' || /cc-|card|cvv|cvc|otp|one-time|passcode|m?pin|upi.?pin|wallet/i.test(ac);
   }
 
+  // what a key press would land on: Nova never types into a secret box, and asks before pressing a button that can't be undone
+  function focusInfo() {
+    let el = document.activeElement;
+    while (el?.shadowRoot?.activeElement) el = el.shadowRoot.activeElement;
+    if (!el || el === document.body) return { label: '', button: false, secret: false, frame: false };
+    const button = el.matches('button,a[href],summary,[role=button],[role=link],input[type=submit],input[type=button],input[type=image]');
+    return { label: labelFor(el), button, secret: isSecret(el), frame: /^I?FRAME$/.test(el.tagName) };
+  }
+
   async function act(a) {
     const el = a.i != null ? refs[a.i] : null;
     if (a.i != null && !el?.isConnected) return { ok: false, error: `element ${a.i} is gone, take a new snapshot` };
@@ -287,6 +296,7 @@
         return { ok: true, did: `${a.op}${v != null ? ' ' + v : ''}: ${m.paused ? 'paused' : 'playing'}, volume ${Math.round(m.volume * 100)}%${m.muted ? ' (muted)' : ''}` };
       }
       case 'key': {
+        if (focusInfo().secret) return { ok: false, error: 'refused: passwords and card details must be typed by the user' };
         const target = document.activeElement || document.body;
         const [mods, key] = (() => { const parts = String(a.keys).split('+'); return [parts.slice(0, -1).map(x => x.toLowerCase()), parts.at(-1)]; })();
         for (let n = 0; n < Math.min(20, a.times || 1); n++)
@@ -498,6 +508,7 @@
         else if (msg.type === 'listen') reply((listen(msg.on), render(msg.ui, msg.on)));
         // the extension itself (never the page) can inject a heard phrase: used by the demo recorder
         else if (msg.type === 'heard') reply(chrome.runtime.sendMessage({ type: 'heard', text: msg.text }));
+        else if (msg.type === 'focus') reply(focusInfo());
         else if (msg.type === 'readable') reply(readable());
         else if (msg.type === 'highlight') reply(highlight(msg.i));
         else if (msg.type === 'snapshot') reply(snapshot(msg));

@@ -4,7 +4,7 @@
 import { app, session } from 'electron';
 import fs from 'node:fs';
 import path from 'node:path';
-import { execFile } from 'node:child_process';
+import { unzip } from './unzip.js';
 
 const DIR = path.join(app.getPath('userData'), 'extensions');
 const ses = () => session.fromPartition('persist:nova');
@@ -33,9 +33,6 @@ export function crxToZip(buf) {
   return v === 3 ? buf.subarray(12 + buf.readUInt32LE(8)) : buf.subarray(16 + buf.readUInt32LE(8) + buf.readUInt32LE(12));
 }
 
-const unzip = (zip, dest) => new Promise((ok, no) =>
-  execFile(path.join(process.env.SystemRoot || 'C:\\Windows', 'System32', 'tar.exe'), ['-xf', zip, '-C', dest], e => e ? no(e) : ok()));
-
 // '' when the source can be installed, otherwise why not. Checked before she asks the user, so a wrong link never costs a "yes".
 export function check(source = '') {
   source = String(source).trim();
@@ -61,9 +58,8 @@ export async function install(source = '') {
 
   const tmp = fs.mkdtempSync(path.join(app.getPath('temp'), 'nova-ext-'));
   try {
-    fs.writeFileSync(path.join(tmp, 'x.zip'), crxToZip(buf));
     fs.mkdirSync(path.join(tmp, 'out'));
-    await unzip(path.join(tmp, 'x.zip'), path.join(tmp, 'out'));
+    try { unzip(crxToZip(buf), path.join(tmp, 'out')); } catch (e) { return { ok: false, error: e.message }; }
     // a release zip usually wraps everything in one folder
     let root = path.join(tmp, 'out');
     const top = fs.readdirSync(root);
@@ -92,11 +88,15 @@ export function list() {
   return all.length ? all.map(e => `${e.name} ${e.version}`).join(', ') : 'no extensions installed';
 }
 
+// only a folder directly in the extensions folder is ever deleted: the name can come from the planner ("..", "../x")
+const inside = p => path.dirname(path.resolve(p)) === path.resolve(DIR);
+
 export async function remove(name = '', { quiet } = {}) {
   const q = String(name).toLowerCase();
   if (!q) return { ok: false, error: 'which extension?' };
   const hits = ses().extensions.getAllExtensions().filter(e => e.name.toLowerCase().includes(q) || path.basename(e.path).toLowerCase() === q);
-  for (const e of hits) { ses().extensions.removeExtension(e.id); if (path.resolve(e.path).startsWith(DIR)) fs.rmSync(e.path, { recursive: true, force: true }); }
-  if (!hits.length && fs.existsSync(path.join(DIR, name))) fs.rmSync(path.join(DIR, name), { recursive: true, force: true });
+  for (const e of hits) { ses().extensions.removeExtension(e.id); if (inside(e.path)) fs.rmSync(e.path, { recursive: true, force: true }); }
+  const left = path.join(DIR, String(name));
+  if (!hits.length && inside(left) && fs.existsSync(left)) fs.rmSync(left, { recursive: true, force: true });
   return quiet ? null : hits.length ? { ok: true, did: `removed ${hits.map(e => e.name).join(', ')}` } : { ok: false, error: `no installed extension called ${name}` };
 }

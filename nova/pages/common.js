@@ -1,6 +1,9 @@
 // Shared by Novella's own pages: the theme (from settings, live), and small helpers. `novella` comes from page-preload.cjs.
 const N = window.novella;
 const $ = s => document.querySelector(s), $$ = s => [...document.querySelectorAll(s)];
+// shortcuts are written the PC way; on a Mac they read as Mac keys (see asPcKey in platform.js)
+const MAC = /^Mac/.test(navigator.platform);
+const keyName = s => !MAC ? s : s.replace(/Ctrl\+H\b/g, 'Cmd+Y').replace(/Alt\+Left/g, 'Cmd+[').replace(/Ctrl\+Tab/g, '\u2303Tab').replace(/Ctrl(?=[+ ])/g, 'Cmd').replace(/Alt\+/g, 'Option+').replace(/Alt Shift/g, 'Option Shift');
 const THEMES = ['mono', 'street', 'day', 'classic'];
 // text on the accent: whichever of near-black or white contrasts more (same rule as the toolbar)
 function onAccent(hex) {

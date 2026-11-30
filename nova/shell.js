@@ -1,5 +1,13 @@
 // Nova's voice line: captions, the orb, yes/no, the address box, sheets, the microphone and her voice.
 const $ = id => document.getElementById(id);
+// shortcuts are written the PC way; on a Mac they read as Mac keys (see asPcKey in platform.js)
+const MAC = /^Mac/.test(navigator.platform);
+const keyName = s => !MAC ? s : s.replace(/Ctrl\+H\b/g, 'Cmd+Y').replace(/Alt\+Left/g, 'Cmd+[').replace(/Ctrl\+Tab/g, '\u2303Tab').replace(/Ctrl(?=[+ ])/g, 'Cmd').replace(/Alt\+/g, 'Option+').replace(/Alt Shift/g, 'Option Shift');
+if (MAC) {
+  document.body.dataset.os = 'mac';
+  for (const e of document.querySelectorAll('[title], [aria-label]')) for (const a of ['title', 'aria-label']) if (e.hasAttribute(a)) e.setAttribute(a, keyName(e.getAttribute(a)));
+  $('nova').textContent = keyName($('nova').textContent);
+}
 const said = $('said'), novaLine = $('nova'), body = document.body;
 
 // ---------- the page's spot: main puts the page view exactly over #hole, and a sidebar web app over #webhole ----------
@@ -116,7 +124,7 @@ nova.on('tabs', ({ tabs, activeId, groups = {} }) => {
     b.onauxclick = e => e.button === 1 && nova.send('close', { id: t.id });
     b.oncontextmenu = e => { e.preventDefault(); nova.send('tab-menu', { id: t.id }); };
     return b;
-  }), Object.assign(document.createElement('button'), { className: 'newtab', textContent: '+', ariaLabel: 'New tab (Ctrl+T)', onclick: () => nova.send('newTab') }),
+  }), Object.assign(document.createElement('button'), { className: 'newtab', textContent: '+', ariaLabel: keyName('New tab (Ctrl+T)'), onclick: () => nova.send('newTab') }),
   Object.assign(document.createElement('span'), { className: 'cb-slot' }));
   if (!$('sheet-look').hidden) nova.wantView();
   placeChibi();
@@ -126,8 +134,8 @@ nova.on('tabs', ({ tabs, activeId, groups = {} }) => {
 function placeChibi() {
   const slot = $('tabs').querySelector('.cb-slot');
   if (body.dataset.tabs === 'side' || !slot) return;
-  // too many tabs to shrink: the slot overflows the strip, so she sits at its end, before the window buttons (150 px)
-  const max = $('tabs').getBoundingClientRect().right - 150 - slot.offsetWidth;
+  // too many tabs to shrink: the slot overflows the strip, so she sits at its end, before the window buttons (150 px; on a Mac they are on the left)
+  const max = $('tabs').getBoundingClientRect().right - (MAC ? 12 : 150) - slot.offsetWidth;
   $('chibi').style.setProperty('--cb-x', Math.round(Math.min(slot.getBoundingClientRect().left, max)) + 'px');
 }
 addEventListener('resize', placeChibi);
@@ -336,7 +344,7 @@ function drawBookmarks() {
   starState();
   if (panelName === 'bookmarks') drawPanel();
 }
-function starState() { const on = bookmarks.some(b => b.url === pageUrl); $('star').setAttribute('aria-pressed', String(on)); $('star').hidden = !/^https?:/.test(pageUrl); $('star').ariaLabel = on ? 'Remove bookmark' : 'Bookmark this page (Ctrl+D)'; }
+function starState() { const on = bookmarks.some(b => b.url === pageUrl); $('star').setAttribute('aria-pressed', String(on)); $('star').hidden = !/^https?:/.test(pageUrl); $('star').ariaLabel = on ? 'Remove bookmark' : keyName('Bookmark this page (Ctrl+D)'); }
 $('star').onclick = () => nova.send('bookmark');
 nova.get('local', ['bookmarks']).then(s => { bookmarks = s.bookmarks || []; drawBookmarks(); });
 nova.on('storage-changed', c => { if (c.bookmarks) { bookmarks = c.bookmarks.newValue || []; drawBookmarks(); } });
