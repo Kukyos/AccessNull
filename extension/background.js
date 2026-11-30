@@ -99,7 +99,8 @@ const io = {
     if (kind === 'error' || kind === 'stop') show('done', text);
   },
   async confirm(question) {
-    await freeSlot();
+    do await freeSlot(); while (pending); // two asking at the same moment: the second finds it taken and waits on
+    if (running && abort) return false; // stopped while waiting its turn: not asked any more
     const answered = new Promise(resolve => (pending = { kind: 'confirm', resolve })); // taken before speaking, so a background question can't slip in
     await show('confirm', question);
     await speak(question, { wait: true });
@@ -108,7 +109,8 @@ const io = {
     return ok;
   },
   async ask(question) {
-    await freeSlot();
+    do await freeSlot(); while (pending);
+    if (running && abort) return 'stop';
     const answered = new Promise(resolve => (pending = { kind: 'ask', resolve }));
     await show('ask', question);
     await speak(question, { wait: true });
@@ -821,7 +823,7 @@ async function startBackground(goal, rec = null, extra = '') {
     // a question from the background waits until the user isn't already answering one, then names its task
     async confirm(question) {
       Object.assign(rec, { state: 'asking', step: question }); publish();
-      await quietTurn();
+      do await quietTurn(); while (pending && !job.abort);
       if (job.abort) return false; // stopped while waiting its turn: never ask, never act
       const before = ui;
       const answered = new Promise(resolve => (pending = { kind: 'confirm', resolve, job }));
@@ -834,7 +836,7 @@ async function startBackground(goal, rec = null, extra = '') {
     },
     async ask(question) {
       Object.assign(rec, { state: 'asking', step: question }); publish();
-      await quietTurn();
+      do await quietTurn(); while (pending && !job.abort);
       if (job.abort) return 'stop';
       const before = ui;
       const answered = new Promise(resolve => (pending = { kind: 'ask', resolve, job }));
@@ -845,6 +847,7 @@ async function startBackground(goal, rec = null, extra = '') {
       if (running) show(before.state, before.text);
       return reply;
     },
+    gone() { job.abort = true; rec.step = 'Its tab was closed.'; },
     aborted: () => job.abort,
     inbox: job.inbox,
     set: setSetting,
@@ -863,7 +866,7 @@ async function startBackground(goal, rec = null, extra = '') {
     chrome.nova?.busy?.(job.tab, false);
     rec.state = job.abort ? 'stopped' : rec.failed ? 'error' : 'done';
     rec.ended = Date.now();
-    if (job.abort) rec.step = 'Stopped.';
+    if (job.abort && rec.step !== 'Its tab was closed.') rec.step = 'Stopped.';
     rec.ended = Date.now();
     publish();
     trace('end', { text: `[bg ${rec.id}]` });
@@ -961,13 +964,15 @@ async function siteNote({ title = '', body = '', host = '' }) {
 function remindIn(n, unit, what) {
   const mins = (+n || NUMWORD[n] || 1) * (/hour/.test(unit) ? 60 : /sec/.test(unit) ? 1 / 60 : 1);
   const rec = addTask(what ? `Remind me to ${what}` : `Timer: ${n} ${unit}`, 'scheduled', `In ${n} ${unit}`); // not a pill until it goes off
-  rec.timer = setTimeout(() => { // kept so "cancel the timer" really stops it
+  // one setTimeout holds at most 24 days; asked for longer, it goes off at once
+  const until = Date.now() + mins * 60000, later = f => { const left = until - Date.now(); rec.timer = left > 2e9 ? setTimeout(() => later(f), 2e9) : setTimeout(f, Math.max(0, left)); };
+  later(() => { // kept so "cancel the timer" really stops it
     const line = what ? `Reminder: ${what}.` : `Your ${n} ${unit} timer is done.`;
     Object.assign(rec, { state: 'done', step: line, ended: Date.now() });
     publish();
     chrome.nova?.notify?.('Nova', line);
     speak(line);
-  }, mins * 60000);
+  });
 }
 
 // browser-level instant commands: background tasks, tabs, sound, find, reminders. Also answered while a background tab is in front.

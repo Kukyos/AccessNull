@@ -45,8 +45,8 @@ nova.on('brain', m => {
 });
 // live words from the ears, before the brain has them
 nova.on('caption', c => {
-  if (c.kind === 'partial') { said.className = 'said live'; said.textContent = c.text; }
-  else if (c.kind === 'heard') { said.className = 'said'; said.textContent = c.text; }
+  if (c.kind === 'partial') return; // this is the screen readers' line: the finished sentence, once (the ticker shows the words as they come)
+  if (c.kind === 'heard') { said.className = 'said'; said.textContent = c.text; }
   else { novaLine.className = 'nova'; novaLine.textContent = c.text; }
 });
 
@@ -226,9 +226,12 @@ nova.get('local', STYLE_KEYS).then(applyStyle);
 nova.on('storage-changed', c => { const s = {}; for (const k of STYLE_KEYS) if (k in c) s[k] = c[k].newValue; if (Object.keys(s).length) applyStyle(s); });
 
 // ---------- sheets ----------
+let sheetFrom = null;
 function openSheet(which) {
   if (which === 'settings') return closeSheets(), nova.send('open', { url: 'nova://settings' }); // a page of its own now, not a sheet
+  const from = document.activeElement;
   closeSheets(false);
+  sheetFrom = from;
   $('scrim').hidden = false;
   $(`sheet-${which}`).hidden = false;
   nova.send('sheet', { open: true });
@@ -239,7 +242,8 @@ function closeSheets(tell = true) {
   const was = !$('scrim').hidden;
   for (const s of document.querySelectorAll('.sheet')) s.hidden = true;
   $('scrim').hidden = true;
-  if (was && tell) nova.send('sheet', { open: false });
+  if (was && tell) { nova.send('sheet', { open: false }); sheetFrom?.focus?.(); } // back to the button that opened it
+  sheetFrom = null;
 }
 $('scrim').onclick = () => closeSheets();
 $('look').onclick = () => ($('sheet-look').hidden ? openSheet('look') : closeSheets());

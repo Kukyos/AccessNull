@@ -26,6 +26,6 @@
 }
 [data-theme=classic] {
   --strip: #F1F0F6; --bar: #FBFBFD; --panel: #FFFFFF; --ink: #1C1B22; --muted: #6B6A75; --line: #E6E5EC; --wash: #F1F0F6;
-  --accent: #5E5CE6; --on-accent: #FFFFFF; --outline: transparent; --hot: #FF375F; --focus: #0A84FF; --dots: transparent;
+  --accent: #5E5CE6; --on-accent: #FFFFFF; --outline: transparent; --hot: #D81B4A; --focus: #0A84FF; --dots: transparent;
   --wall: #F4F3F9; --cb-line: #2B2440; color-scheme: light; --radius: 12px;
 }

@@ -125,12 +125,12 @@ section('start', 'Start and search',
   card('Your sites', 'The tiles on the start page. Hover a tile there to remove it, or add one with “Add a site”.', el('button', { class: 'btn', text: 'Open the start page', onclick: () => N.call('open', { url: 'nova://start' }) })));
 
 // Nova
-const novaName = el('input', { class: 'input', maxlength: 24 }), persona = el('input', { class: 'input', placeholder: 'e.g. cheerful and brief' });
+const novaName = el('input', { class: 'input', maxlength: 24, 'aria-label': 'Her name' }), persona = el('input', { class: 'input', 'aria-label': 'Personality', placeholder: 'e.g. cheerful and brief' });
 novaName.onchange = () => { const n = novaName.value.trim().replace(/\b\w/g, c => c.toUpperCase()).slice(0, 24); if (n) set({ name: n }); };
 persona.onchange = () => set({ personality: persona.value.trim().slice(0, 200) });
-const lang = el('select', { class: 'input' }, ...[['en-IN', 'English'], ['hi-IN', 'हिन्दी'], ['ta-IN', 'தமிழ்'], ['kn-IN', 'ಕನ್ನಡ'], ['te-IN', 'తెలుగు']].map(([v, t]) => el('option', { value: v, text: t })));
+const lang = el('select', { class: 'input', 'aria-label': 'Language' }, ...[['en-IN', 'English'], ['hi-IN', 'हिन्दी'], ['ta-IN', 'தமிழ்'], ['kn-IN', 'ಕನ್ನಡ'], ['te-IN', 'తెలుగు']].map(([v, t]) => el('option', { value: v, text: t })));
 lang.onchange = () => set({ lang: lang.value });
-const rate = el('input', { type: 'range', min: '0.7', max: '1.6', step: '0.1', style: 'width:100%;accent-color:var(--accent)' }), rateOut = el('output');
+const rate = el('input', { type: 'range', 'aria-label': 'How fast she talks', min: '0.7', max: '1.6', step: '0.1', style: 'width:100%;accent-color:var(--accent)' }), rateOut = el('output');
 rate.oninput = () => { rateOut.textContent = `${(+rate.value).toFixed(1)}×`; set({ rate: rate.value }); };
 const prefs = list('prefs');
 const prefIn = el('input', { class: 'input', placeholder: 'e.g. I like indie music', style: 'flex:1' });
@@ -148,7 +148,7 @@ section('nova', 'Nova',
 
 // Privacy
 const perms = list('perms'), sites = list('sites'), views = list('views');
-const keep = el('select', { class: 'input' }, ...[['0', 'Keep nothing'], ['1', 'One day'], ['7', 'A week'], ['30', 'A month']].map(([v, t]) => el('option', { value: v, text: t })));
+const keep = el('select', { class: 'input', 'aria-label': 'Keep the conversation log for' }, ...[['0', 'Keep nothing'], ['1', 'One day'], ['7', 'A week'], ['30', 'A month']].map(([v, t]) => el('option', { value: v, text: t })));
 keep.onchange = () => set({ keepDays: +keep.value, ...(+keep.value === 0 && { transcript: [] }) });
 section('privacy', 'Privacy',
   card('Site permissions', 'Microphone, camera, location and notifications, as you answered them.', perms),

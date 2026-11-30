@@ -374,6 +374,7 @@ function toPage(tabId, msg, ms = 6000) {
 }
 
 // ---------- the brain's world: a `chrome` with just what background.js and agent.js use ----------
+let askFocus = false; // a question has the keyboard
 const brainListeners = [], commandListeners = [], clickListeners = [];
 function toBrain(msg, sender = {}) {
   return new Promise(resolve => {
@@ -398,7 +399,9 @@ globalThis.chrome = {
       shell?.webContents.send('brain', msg); // 'ui' and 'listen' are for the voice line
       if (msg.type === 'ui') {
         ticker?.webContents.send('ticker', { kind: 'ui', ui: msg.ui }); // her questions wait in the ticker
-        if (msg.ui?.state === 'confirm') ticker?.webContents.focus(); // so Tab and Enter reach its Yes/No
+        // Tab reaches its Yes and No; once answered, the keyboard goes back to the page
+        if (msg.ui?.state === 'confirm') { askFocus = true; ticker?.webContents.focus(); }
+        else if (askFocus) { askFocus = false; if (ticker?.webContents.isFocused()) active()?.view.webContents.focus(); }
       }
       if (msg.type === 'tasks') side?.webContents.send('brain', msg);
     },

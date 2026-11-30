@@ -10,7 +10,7 @@
 <!-- the moving words are for eyes only: screen readers get each finished sentence once, from the shell's live region -->
 <div id="drawer">
   <div id="lane" aria-hidden="true"><div id="strip"></div></div>
-  <div id="ask" hidden>
+  <div id="ask" role="alertdialog" aria-labelledby="q" tabindex="-1" hidden>
     <p id="q"></p>
     <button id="yes">Yes, go ahead</button>
     <button id="no">No</button>

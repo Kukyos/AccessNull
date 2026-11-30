@@ -51,7 +51,7 @@ function draw() {
     const d = dayOf(h.t); if (d !== day) out.push(el('div', { class: 'day', text: (day = d) }));
     const r = el('div', { class: 'r', role: 'link', tabindex: 0, title: h.url }, el('span', { class: 'when', text: clockOf(h.t) }), fav(h.url, h.title), el('span', { class: 't', text: h.title || h.url }), el('span', { class: 'h', text: host(h.url) }),
       el('button', { class: 'del', 'aria-label': 'Delete from history', text: '×', onclick: e => { e.stopPropagation(); get(['history']).then(s => set({ history: (s.history || []).filter(x => !(x.t === h.t && x.url === h.url)) })); /* from the list as it is now: this one may be seconds old */ } }));
-    r.onclick = () => N.call('open', { url: h.url }); r.onkeydown = e => e.key === 'Enter' && r.onclick();
+    r.onclick = () => N.call('open', { url: h.url }); r.onkeydown = e => e.target === r && e.key === 'Enter' && r.onclick(); // not the delete button's Enter
     r.onauxclick = e => e.button === 1 && N.call('open', { url: h.url, newTab: true });
     out.push(r);
   }

@@ -85,7 +85,7 @@
 
   function pageText(limit) {
     // an open dialog (a seat picker, a sign-in popup) is what's in front: read that, not the page behind it
-    const dlg = [...document.querySelectorAll('[role=dialog],[aria-modal=true],dialog[open]')].find(d => d.offsetParent !== null && clean(d.innerText).length > 200);
+    const dlg = [...document.querySelectorAll('[role=dialog],[aria-modal=true],dialog[open]')].find(d => visible(d) && clean(d.innerText).length > 200);
     if (dlg) return clean(dlg.innerText).slice(0, limit);
     const body = clean(document.body?.innerText);
     // <main>/<article> is the content, unless it's a small box (a promo, a cookie notice) on a page with far more
@@ -178,9 +178,15 @@
     el.dispatchEvent(new Event('change', { bubbles: true }));
   }
 
+  // a date or number box silently empties itself when the text isn't in its own format
+  const FORMAT = { date: 'Use YYYY-MM-DD.', time: 'Use HH:MM (24 hours).', month: 'Use YYYY-MM.', week: 'Use YYYY-Www.', 'datetime-local': 'Use YYYY-MM-DDTHH:MM.', number: 'Digits only.' };
+  const refusedValue = (el, text) => el.type in FORMAT && String(text ?? '') !== '' && el.value === '';
+
   function pressEnter(el) {
+    let free = true; // the page handled Enter itself (a chat box sending): submitting the form as well would do it twice
     for (const type of ['keydown', 'keypress', 'keyup'])
-      el.dispatchEvent(new KeyboardEvent(type, { key: 'Enter', code: 'Enter', keyCode: 13, which: 13, bubbles: true }));
+      free = el.dispatchEvent(new KeyboardEvent(type, { key: 'Enter', code: 'Enter', keyCode: 13, which: 13, bubbles: true, cancelable: true })) && free;
+    if (!free) return;
     const form = el.form || el.closest?.('form');
     if (form) form.requestSubmit ? form.requestSubmit() : form.submit();
   }
@@ -200,6 +206,10 @@
     const ac = [el.autocomplete, el.name, el.id, el.placeholder, el.getAttribute?.('aria-label'), el.dataset?.novaWallet].join(' ');
     // a PIN as a word of its own (PIN, mPIN, atmPin, atm_pin, "PIN code"), not the letters inside shipping, pincode or opinion
     const pin = /(^|[^a-z])m?pin(?![a-z])/i.test(ac.replace(/([a-z])(?=[A-Z])/g, '$1 '));
+    // a site may name the box only in its visible label ("Enter OTP"), or split a code over one-letter boxes
+    const label = /^(INPUT|TEXTAREA)$/.test(el.tagName) ? labelFor(el) : '';
+    if (/\b(password|passcode|cvv|cvc|otp|one[- ]time (password|passcode|code|pin)|card (number|no)|(debit|credit) card( number)?|upi ?pin|atm ?pin|m?pin(?! ?code))\b/i.test(label)) return true;
+    if (el.maxLength === 1) for (let p = el.parentElement, k = 0; p && k < 3; p = p.parentElement, k++) if ([...p.querySelectorAll('input')].filter(x => x.maxLength === 1).length >= 4) return true;
     return el.type === 'password' || el.dataset?.novaSecret === '1' || /cc-|card|cvv|cvc|otp|one-time|passcode|upi.?pin|wallet/i.test(ac) || (el.autocomplete !== 'postal-code' && pin);
   }
 
@@ -220,6 +230,7 @@
     clearMarks();
     switch (a.type) {
       case 'click': {
+        if (el.disabled || el.getAttribute('aria-disabled') === 'true') return { ok: false, error: `"${labelFor(el)}" is disabled (greyed out): something else has to be filled in or chosen first` };
         el.scrollIntoView({ block: 'center', behavior: 'instant' });
         flash(el);
         await new Promise(r => setTimeout(r, 250));
@@ -236,6 +247,7 @@
         flash(el);
         const before = new Set(suggestionItems().filter(x => x.getBoundingClientRect().height > 4)); // already showing before typing
         setValue(el, a.text ?? '');
+        if (refusedValue(el, a.text)) return { ok: false, error: `"${labelFor(el)}" did not accept "${a.text}". ${FORMAT[el.type] || ''}` };
         if (a.submit) pressEnter(el);
         // an autocomplete box (city, airport, address): most such sites ignore typed text until a suggestion is picked
         const sugg = a.submit ? [] : await suggestionsBelow(el, before);
@@ -251,13 +263,16 @@
           el.scrollIntoView({ block: 'center', behavior: 'instant' });
           flash(el);
           if (f.check != null) {
-            if (el.checked !== !!f.check) el.click();
+            if ((el.checked ?? el.getAttribute('aria-checked') === 'true') !== !!f.check) el.click(); // a drawn checkbox says so in aria-checked
           } else if (f.option != null && el.tagName === 'SELECT') {
             const opt = [...el.options].find(o => clean(o.text).toLowerCase().includes(String(f.option).toLowerCase()));
             if (!opt) { failed.push(`no option "${f.option}"`); continue; }
             el.value = opt.value;
             el.dispatchEvent(new Event('change', { bubbles: true }));
-          } else setValue(el, f.text ?? '');
+          } else {
+            setValue(el, f.text ?? '');
+            if (refusedValue(el, f.text)) { failed.push(`"${labelFor(el)}" did not accept "${f.text}". ${FORMAT[el.type] || ''}`); continue; }
+          }
           done.push(labelFor(el));
           await new Promise(r => setTimeout(r, 180)); // visible, one field at a time
         }
@@ -434,7 +449,7 @@
       .orb::after { background: rgba(30,30,32,.9); }
       .heard .text { color: #ccc; } .yes { background: #f5f5f7; color: #111; } .no { background: rgba(255,255,255,.12); color: #f5f5f7; } .x { color: #aaa; }
     }`;
-  let host = null, pillEl = null;
+  let host = null, pillEl = null, askedAt = 0, askedText = '';
   function pill() {
     if (host?.isConnected) return pillEl;
     host = document.createElement('accessnull-pill');
@@ -446,8 +461,9 @@
           <div class="btns"><button class="yes">Yes</button><button class="no">No</button></div>
           <button class="x" aria-label="Close Nova">×</button></div></div>`;
     pillEl = root.querySelector('.wrap');
-    root.querySelector('.yes').onclick = () => chrome.runtime.sendMessage({ type: 'confirm', ok: true });
-    root.querySelector('.no').onclick = () => chrome.runtime.sendMessage({ type: 'confirm', ok: false });
+    const meant = e => e.isTrusted && Date.now() - askedAt > 800;
+    root.querySelector('.yes').onclick = e => meant(e) && chrome.runtime.sendMessage({ type: 'confirm', ok: true });
+    root.querySelector('.no').onclick = e => e.isTrusted && chrome.runtime.sendMessage({ type: 'confirm', ok: false });
     root.querySelector('.x').onclick = () => chrome.runtime.sendMessage({ type: 'close' });
     document.documentElement.appendChild(host);
     return pillEl;
@@ -464,7 +480,9 @@
     const text = w.querySelector('.text');
     text.textContent = state === 'heard' ? `“${ui.text}”` : ui?.text || IDLE_TEXT;
     text.classList.toggle('long', text.textContent.length > 70);
-    if (state === 'confirm') w.querySelector('.yes').focus();
+    // the question takes the focus, not its Yes: an Enter already on its way from the page must not answer it
+    if (state === 'confirm' && (!askedAt || text.textContent !== askedText)) { askedAt = Date.now(); askedText = text.textContent; w.tabIndex = -1; w.focus(); }
+    if (state !== 'confirm') askedAt = 0;
     // a finished answer stays long enough to read, then the pill relaxes back to listening
     if (state === 'done') hideTimer = setTimeout(() => render({ state: 'idle' }, listening), 9000);
   }

@@ -18,17 +18,17 @@ function pill(t) {
     li.innerHTML = '<span class="dot" aria-hidden="true"></span><span class="label"><b></b> <span class="step"></span></span><button class="x" aria-label="Fold">×</button>';
     li.querySelector('.x').onclick = e => { e.stopPropagation(); folded.add(t.id); render(); };
     li.tabIndex = 0;
-    li.onkeydown = e => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); li.click(); } };
+    li.onkeydown = e => { if (e.target === li && (e.key === 'Enter' || e.key === ' ')) { e.preventDefault(); li.click(); } };
     pills.set(t.id, li);
     born.set(t.id, Date.now());
   }
   const finished = !RUNNING.includes(t.state);
   const open = (Date.now() - born.get(t.id) < PEEK) || (finished && Date.now() - (t.ended || t.t) < PEEK) || (!finished && t.tab != null && t.tab === activeId && !folded.has(t.id));
   li.className = [t.state, t.bg && 'bg', t.repeat && 'repeat', open && 'open'].filter(Boolean).join(' ');
-  li.querySelector('b').textContent = t.goal;
-  li.querySelector('.step').textContent = t.step || LABEL[t.state];
-  li.title = `${t.goal}: ${t.step || LABEL[t.state]}`;
-  li.ariaLabel = li.title;
+  // only what changed: this runs every second, and a rewritten line is read out again by screen readers
+  const put = (e, v) => { if (e.textContent !== v) e.textContent = v; }, line = `${t.goal}: ${t.step || LABEL[t.state]}`;
+  put(li.querySelector('b'), t.goal); put(li.querySelector('.step'), t.step || LABEL[t.state]);
+  if (li.title !== line) li.ariaLabel = li.title = line;
   // a closed pill opens on click; an open one takes you to its tab (or goes away once finished)
   li.onclick = () => {
     if (!li.classList.contains('open')) { folded.delete(t.id); born.set(t.id, Date.now()); return render(); }
@@ -60,6 +60,6 @@ setInterval(() => render(), 1000); // peeks tuck in, finished pills leave
 nova.get('local', ['accent', 'theme']).then(s => paint(s));
 nova.on('storage-changed', c => { if ('accent' in c || 'theme' in c) nova.get('local', ['accent', 'theme']).then(paint); });
 function paint(s) {
-  document.body.dataset.theme = ['street', 'day', 'classic'].includes(s.theme) ? s.theme : 'street';
+  document.body.dataset.theme = ['mono', 'street', 'day', 'classic'].includes(s.theme) ? s.theme : 'mono';
   if (/^#[0-9a-f]{6}$/i.test(s.accent || '')) document.body.style.setProperty('--accent', s.accent); else document.body.style.removeProperty('--accent');
 }

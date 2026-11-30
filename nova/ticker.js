@@ -51,10 +51,14 @@ nova.on('ticker', m => {
   } else if (m.kind === 'nova-end') { if (voice) finish(); }
   else if (m.kind === 'hush') { if (voice) { voice.span.classList.add('cut'); voice = null; } }
   else if (m.kind === 'ui') {
+    const fresh = m.ui?.state === 'confirm' && (!asking || $('q').textContent !== (m.ui.text || ''));
     asking = m.ui?.state === 'confirm';
     $('ask').hidden = !asking;
     body.classList.toggle('asking', asking);
-    if (asking) { $('q').textContent = m.ui.text || ''; wake(); $('yes').focus(); }
+    if (asking) { $('q').textContent = m.ui.text || ''; wake(); }
+    // the question takes the keyboard, not its Yes: an Enter already being typed on the page must not answer it. Tab reaches Yes, then No
+    if (fresh) { askedAt = Date.now(); $('ask').focus(); }
+    if (open) requestAnimationFrame(() => nova.send('ticker', { show: true, h: asking ? Math.max(H, $('q').offsetHeight + 20) : H }));
   }
 });
 function finish() {
@@ -62,7 +66,8 @@ function finish() {
   voice = null;
   last = Date.now();
 }
-$('yes').onclick = () => nova.send('confirm', { ok: true });
+let askedAt = 0;
+$('yes').onclick = () => Date.now() - askedAt > 800 && nova.send('confirm', { ok: true });
 $('no').onclick = () => nova.send('confirm', { ok: false });
 lane.onmouseenter = () => (hovering = true);
 lane.onmouseleave = () => { hovering = false; last = Date.now(); };
@@ -107,7 +112,7 @@ function onAccent(hex) {
 let style = {};
 function applyStyle(s) {
   style = { ...style, ...s };
-  body.dataset.theme = ['street', 'day', 'classic'].includes(style.theme) ? style.theme : 'street';
+  body.dataset.theme = ['mono', 'street', 'day', 'classic'].includes(style.theme) ? style.theme : 'mono';
   const ok = /^#[0-9a-f]{6}$/i.test(style.accent || '');
   for (const [k, v] of [['--accent', style.accent], ['--on-accent', ok && onAccent(style.accent)]]) ok ? body.style.setProperty(k, v) : body.style.removeProperty(k);
   // your words in the accent: on Day's pale paper a bright accent is too faint to read, so there it stays the dark default

@@ -552,7 +552,7 @@ export async function run(goal, settings, io) {
     // a background task stays in its own tab; a foreground task follows the user's
     const pinned = io.tabId?.() ?? null;
     const tab = pinned != null ? await chrome.tabs.get(pinned).catch(() => null) : await activeTab();
-    if (!tab?.id) return io.say("Sorry, I can't find the browser tab.");
+    if (!tab?.id) return pinned != null ? io.gone?.() : io.say("Sorry, I can't find the browser tab."); // the user closed the errand's tab: that ends it, quietly
 
     let snap;
     // Nova's home page and browser pages can't be scripted: the planner just navigates away from them
@@ -568,6 +568,7 @@ export async function run(goal, settings, io) {
         await settle(tab.id);
       }
     } catch (e) {
+      if (pinned != null && !(await chrome.tabs.get(pinned).catch(() => null))) return io.gone?.();
       io.log('error', `Can't read this page (${e.message}).`);
       return io.say("Sorry, I can't read this page.");
     }
@@ -764,6 +765,7 @@ export async function run(goal, settings, io) {
     } catch (e) {
       result = { ok: false, error: String(e.message || e) };
     }
+    result ||= { ok: false, error: 'the page did not answer' };
     io.log(result.ok ? 'act' : 'error', result.did || result.error);
     // full page text is only useful for the very next decision; keep history small
     const key = `${snap.url}|${JSON.stringify({ ...a, risky: undefined })}`;

@@ -1,5 +1,6 @@
 /* The transcript drawer: one line that rolls right to left like a news ticker. What you say is in the accent colour,
    what Nova says in the ink colour. It slides over the top of the page (never pushes it) and only while someone talks. */
+body[data-theme=mono] { --bg: #0C0C0C; --ink: #F5F5F5; --muted: #9C9C9C; --line: #2B2B2B; --wash: #1B1B1B; --accent: #FFFFFF; --on-accent: #000000; --outline: #FFFFFF; --focus: #7FB2FF; --you: #7FB2FF; }
 body[data-theme=street] { --bg: #141418; --ink: #F4F4EF; --muted: #A9A9B4; --line: #33333C; --wash: #25252C; --accent: #D4FF2A; --on-accent: #0B0B0D; --outline: #000; --focus: #2AD4FF; --you: var(--accent); }
 body[data-theme=day] { --bg: #F7F5EE; --ink: #111114; --muted: #57555F; --line: #D3CFC1; --wash: #ECE8DC; --accent: #FFD400; --on-accent: #111114; --outline: #111114; --focus: #0057FF; --you: #8A5A00; }
 body[data-theme=classic] { --bg: #FBFBFD; --ink: #1C1B22; --muted: #6B6A75; --line: #E6E5EC; --wash: #F1F0F6; --accent: #5E5CE6; --on-accent: #fff; --outline: transparent; --focus: #0A84FF; --you: #5E5CE6; }
@@ -19,8 +20,11 @@ body.open #drawer { transform: none; }
 /* when she asks, the line stops and the question waits with its buttons */
 #ask { flex: none; display: flex; align-items: center; gap: 10px; max-width: 70%; }
 #ask[hidden] { display: none; }
-body.asking #lane { flex: 0 1 30%; opacity: .45; }
-#q { margin: 0; font-size: 19px; font-weight: 700; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+body.asking #lane { flex: 0 1 15%; opacity: .45; }
+#q { margin: 0; font-size: 19px; font-weight: 700; line-height: 1.25; overflow-wrap: anywhere; }
+#ask:focus { outline: none; }
+body.asking #ask { flex: 1; max-width: none; }
+body.asking #q { flex: 1; } /* the whole question, however long: never cut off at the amount */
 #ask button { flex: none; border: 2px solid var(--outline); border-radius: 11px; padding: 8px 18px; font: inherit; font-size: 16px; font-weight: 700; cursor: pointer; }
 #yes { background: var(--accent); color: var(--on-accent); }
 #no { background: var(--wash); color: var(--ink); }

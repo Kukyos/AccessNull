@@ -159,6 +159,34 @@ Suspected but not reproduced: a quick panel switch showing the wrong panel. A sm
 - **D5.** Settings shows Nova's avatar as off when it is off, and an empty start address isn't saved as `https://` (the avatar was run in the app, the address wasn't).
 - **Checked:** `extension/test.mjs`; 25 checks failed before.
 
+### Third search: page reading, accessibility, errands (reproduced on the old code unless marked)
+**Privacy and safety**
+1. **Card numbers, CVV, OTP and UPI PIN were sent to the AI** when a site named the box only in its visible label. `isSecret` now reads the label too, and treats codes split over 4 or more one-letter boxes as secret. "Pin code", "Full name" and "Gift card message" are still readable.
+2. **A question took the keyboard with Yes focused**, so an Enter already being typed approved it. The question itself takes the focus now; Tab reaches Yes, then No, and Yes ignores the first 0.8 s. Afterwards the keyboard returns to the page. The extension's pill got the same (not run).
+3. The question was cut off on one line, so an amount could be hidden. It wraps, and the drawer grows.
+4. Typing with Enter submitted twice on pages that handle Enter themselves.
+
+**Page reading**
+5. Fixed-position dialogs weren't read; the page behind was.
+6. Clicking a disabled button, or typing words in a date or number box, was reported as done.
+7. "Tick this" unticked drawn checkboxes that were already ticked.
+8. An action the page didn't answer crashed the task.
+
+**Accessibility**
+9. Screen readers were given the task list again every second, and (by reading) every partial word heard.
+10. Enter on a pill's fold button or a history line's delete button did something else.
+11. Mono showed Neon's drawer and pills. Classic's red text was too faint (3.5:1).
+12. By reading: names for four settings controls, a focus ring on the start page's box, and focus returning after a style sheet closes.
+
+**Errands and timers**
+13. Two questions at the same moment lost one forever.
+14. A reminder more than 24 days ahead went off at once.
+15. Closing an errand's tab made Nova apologise aloud. It ends quietly.
+16. By reading: after "stop", a question waiting its turn was still asked.
+
+**Known limits, not fixed:** elements in shadow DOM and iframes aren't seen (shown by test). `look` sends a screenshot to the vision model, including anything visible in card or OTP boxes.
+**Checked:** `extension/reading.test.html` (new; 11 of 15 fail on the old code), headless pages for the drawer, pills and history, stubs for errands, and one app run: same as the baseline, and the question drawer works by keyboard. No real screen reader was used.
+
 ### Local only (not in git)
 - `extension/keys.local.json`: `smartModel` set to Haiku 5.5. Sonnet was used by Careful mode and by page cleanup. The backup and vision models are still GPT-4.1 mini.
 - The Voice ID model was downloaded into `nova/models/speaker/`.
@@ -166,11 +194,12 @@ Suspected but not reproduced: a quick panel switch showing the wrong panel. A sm
 ## Open
 - **Decisions:** two-word "PIN code" boxes; whether "stop everything" cancels timers; whether GPT-4.1 mini stays as backup and for screenshots.
 - **Not tested:** Windows, macOS, live voice and AI, a real saved login, a real store install.
-- **Next:** the rest of Phase 3: background errands, accessibility, reading pages with iframes and shadow DOM.
+- **Next:** reading iframes and shadow DOM; a real screen reader; live voice and AI.
 
 ## How to check
 - `cd nova && node platform.test.mjs`: keyring choice, safe files, unzip and bookmark paths, page scripts, keys, cookie sites, control characters (new; works on any system)
 - `cd nova && node parts.test.mjs`: logins, memories, bookmarks, downloads, microphone, voice (new)
+- `extension/reading.test.html` in a fresh browser profile must say `ALL PASS` (new)
 - `cd extension && node gate.test.mjs`: the safety gate (new)
 - `cd extension && node tasks.test.mjs`: tasks, queues, stop and timers (new)
 - `cd extension && node test.mjs`, and `test.html` must say `ALL PASS`: all pass after 16
