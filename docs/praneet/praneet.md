@@ -21,7 +21,8 @@ Work on branch `bug-hunt`, started 30 Nov 2026 from `38619c4`. Newest status fir
 | 1.9, 1.11 | User agent per system; wording and setup doc | Done on Linux |
 | Safety 1 to 4 | See "Safety fixes" | Done on Linux |
 | Safety gaps, 5, 6, 7 | See "Data and privacy" | Done on Linux |
-| Next | Number 8 in "Found, not fixed yet" | To do |
+| 8 to 11 | See "Tasks" | Done (brain code, same on every system) |
+| Next | Number 12 in "Found, not fixed yet" | To do |
 
 Nothing has been run on **Windows or macOS** yet. Please check 1.1 to 1.4, 1.12, 1.13 and the safety fixes on Windows, because they change shared code. Committed on `bug-hunt` after each big milestone; not pushed.
 
@@ -89,6 +90,13 @@ Two gaps found while doing this, both reproduced first, now closed:
 - **6. Sign out:** cookies were grouped as `co.in`, so signing out of one site cleared all of them, and `google.com` also cleared `notgoogle.com`. `siteOf` in `platform.js` fixes both. It's a short list of country endings, not the full public suffix list.
 - **7. Permission requests** from sandboxed frames threw and were never answered. They're refused now.
 
+### Tasks (8 to 11, all reproduced first in `background.js`)
+- **8.** Cancelling one background errand lost the next queued one. The next now starts.
+- **9.** A request made right after "stop" stayed queued forever. It now runs.
+- **10.** After "stop everything", timers vanished from the list but still went off. They now stay listed, and "cancel the timer" works. They still go off unless cancelled. **Say if "stop everything" should cancel them too.**
+- **11.** Two requests heard at once could both run in front; the second now waits or goes to the background. A "stop" while a task was starting was ignored. A missing API key left the task "working" forever; it now ends as an error.
+- `extension/tasks.test.mjs` is new: the real brain with a stubbed browser and planner.
+
 ### Local only (not in git)
 - `extension/keys.local.json`: `smartModel` set to Haiku 5.5. Sonnet was used by Careful mode and by page cleanup. The backup and vision models are still GPT-4.1 mini.
 - The Voice ID model was downloaded into `nova/models/speaker/`.
@@ -96,19 +104,16 @@ Two gaps found while doing this, both reproduced first, now closed:
 ## Found, not fixed yet
 Found by reading the code; each gets reproduced before it's fixed. Worst first.
 
-8. Cancelling one background errand drops the next queued one.
-9. A request queued just after "stop" is lost.
-10. "Stop everything" hides timers, but they still go off.
-11. Two quick requests can start two tasks; a missing API key leaves one stuck.
 12. "shipping" contains "pin", so shipping address boxes are refused as secrets. **`pincode` is refused too: decision needed.**
 13. `window.open('about:blank')` replaces the user's page.
 14. "Open downloads" ignores a custom folder.
 15. Timers don't accept "three"; long speech is cut at 60 s.
 16. Careful mode has a hardcoded Sonnet fallback (`background.js`).
 
-Numbers follow the plan; 1 to 7 are done.
+Numbers follow the plan; 1 to 11 are done.
 
 ## How to check
 - `cd nova && node platform.test.mjs`: keyring choice, safe files, unzip and bookmark paths, page scripts, keys (new; works on any system)
+- `cd extension && node tasks.test.mjs`: tasks, queues, stop and timers (new)
 - `cd extension && node test.mjs`, and `test.html` must say `ALL PASS`: both pass after the safety fixes
 - The app was driven in throwaway profiles, never the real one

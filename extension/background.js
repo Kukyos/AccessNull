@@ -694,21 +694,32 @@ async function describe() {
 }
 
 async function startTask(goal, task = null) {
+  // two requests heard at once both got past the "is she busy" check: the second waits its turn
+  if (running) {
+    const rec = task || addTask(goal, 'queued', 'Up next');
+    rec.state = 'queued';
+    queue.push(rec);
+    return publish();
+  }
+  running = true; // taken before anything is awaited, so a "stop" from here on is kept
+  abort = false;
+  io.inbox = [];
   current = task || addTask(goal, 'working', 'Thinking…');
   current.state = 'working';
-  const settings = await getSettings();
+  const settings = await getSettings().catch(() => ({}));
   if (!settings.apiKey) {
+    for (const t of [current, ...queue.splice(0)]) Object.assign(t, { state: 'error', step: 'No AI API key yet.', ended: Date.now() });
+    running = false;
+    current = null;
+    publish();
     chrome.runtime.openOptionsPage();
     return io.say("Add an AI API key in Nova's settings first.");
   }
-  running = true;
-  abort = false;
-  io.inbox = [];
   // answer in the language of this request: Indian scripts, or Hinglish typed by the English recogniser
   const spoken = goalLang(goal);
   if (spoken) settings.langName = spoken;
   settings.showMarks = numbersOn;
-  taskTab = (await activeTab())?.id;
+  taskTab = (await activeTab().catch(() => null))?.id;
   if (current) current.tab ??= taskTab; // its pill opens up whenever this tab is in front
   // keep the worker alive through slow model calls and long confirmations
   const alive = setInterval(() => chrome.runtime.getPlatformInfo(), 20000);
@@ -733,7 +744,7 @@ async function startTask(goal, task = null) {
     current = null;
     publish();
     const next = queue.shift();
-    if (next && !abort) startTask(next.goal, next);
+    if (next) startTask(next.goal, next); // a stop empties the queue itself: whatever is in it was asked for after
   }
 }
 
@@ -742,7 +753,7 @@ function stopAll(t = '') {
   // or the user says "stop everything" / "cancel the background task"
   const bgToo = /\b(all|everything|every ?thing|background|both|errands?|checking)\b/.test(t);
   if (bgToo) for (const j of bgJobs.values()) if (!j.ended) j.abort = true;
-  if (bgToo) tasks = tasks.filter(x => ['working', 'asking'].includes(x.state));
+  if (bgToo) tasks = tasks.filter(x => ['working', 'asking', 'scheduled'].includes(x.state)); // timers still go off, so they stay listed: "cancel the timer" ends them
   if (bgToo) { for (const q of bgQueue.splice(0)) (q.state = 'stopped'), (q.step = 'Cancelled.'); for (const r of repeats.splice(0)) clearInterval(r.timer); }
   abort = true;
   for (const q of queue.splice(0)) (q.state = 'stopped'), (q.step = 'Cancelled.');
@@ -856,7 +867,7 @@ async function startBackground(goal, rec = null, extra = '') {
     if (rec.repeat) { if (!/^nothing new/i.test(rec.step)) rec.repeat.last = rec.step; chrome.tabs.remove(job.tab).catch(() => {}); bgJobs.delete(job.tab); } // a repeating check leaves no tabs behind
     else if (!job.abort) chrome.nova?.notify?.('Nova', `${label}: ${rec.step}`);
     const next = bgQueue.shift();
-    if (next && !job.abort) startBackground(next.goal, next, next.extra);
+    if (next) startBackground(next.goal, next, next.extra); // cancelling one errand doesn't cancel the next ("stop everything" empties the queue)
   }
 }
 
