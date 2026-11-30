@@ -527,6 +527,25 @@ async function quick(t, onlyBrowser = false) {
   }
   // describe what's on screen (photos, charts, pages with no text): the vision model, no planner step
   if (DESCRIBE.test(t)) return describe(), true;
+  // pinned tabs and tab groups: instant
+  if (chrome.nova?.groups) {
+    const G = async (op, name) => { const r = chrome.nova.groups(op, name, tab.id); return reply(r.ok ? r.did.replace(/^./, c => c.toUpperCase()) + '.' : r.error.replace(/^./, c => c.toUpperCase()) + '.'); };
+    let g;
+    if (/^pin (this|the|this) tab$|^pin (it|this)$/.test(t)) return G('pin');
+    if (/^unpin (this|the) tab$|^unpin (it|this)$/.test(t)) return G('unpin');
+    if (/^(stack|group|organi[sz]e|sort|tidy)( up)?( all)?( my| the)? tabs( by site| by website)?$/.test(t)) return G('stack');
+    if ((g = t.match(/^(?:put|move|add) (?:this tab|this|it) (?:in|into|to) (?:a |the )?(?:new )?(?:group )?(?:called |named )?(.+?)(?: group)?$|^group (?:this tab|this|it) (?:as|under|into|in) (?:a |the )?(?:group )?(?:called |named )?(.+?)(?: group)?$/))) return G('group', g[1] || g[2]);
+    if (/^ungroup (all|everything|every group|all tabs)$/.test(t)) return G('ungroup', 'all');
+    if ((g = t.match(/^(collapse|hide|fold|expand|show|open|unfold|close|ungroup|remove) (?:the |my )?(.+?) group$/))) {
+      const op = { collapse: 'collapse', hide: 'collapse', fold: 'collapse', expand: 'expand', show: 'expand', open: 'expand', unfold: 'expand', close: 'close_group', ungroup: 'ungroup', remove: 'ungroup' }[g[1]];
+      return G(op, g[2]);
+    }
+    if (/^(take|remove) (this tab|it|this) out of (its|the|this) group$|^ungroup (this|it|this tab)$/.test(t)) return G('ungroup');
+    if (/^(what|which) (tab )?groups( do i have| are there)?$|^(list|read|show)( me)? my (tab )?groups$/.test(t)) {
+      const r = chrome.nova.groups('list');
+      return reply(r.text === 'no groups' ? 'You have no tab groups.' : r.text.split('\n').join('. ') + '.');
+    }
+  }
   // everyday browser features (features.js in the browser): instant, no planner
   const feat = await featureCommand(t, tab, reply);
   if (feat) return true;

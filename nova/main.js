@@ -95,12 +95,76 @@ const tabs = [];
 let activeId = null, nextId = 1;
 const active = () => tabs.find(t => t.id === activeId);
 const tabOf = wc => tabs.find(t => t.view.webContents === wc);
+// ---------- tab groups and pinned tabs (Chrome's model): pinned first, each group's tabs side by side ----------
+// ponytail: groups and pins last for the session; session restore brings back the tabs only
+const groups = new Map(); let nextGroup = 1;
+const GROUP_COLOURS = ['#4D8BFF', '#FF3B8D', '#3DFF8B', '#FFD400', '#A66BFF', '#FF7A1A', '#2AD4FF', '#FF4545'];
+const groupNamed = name => [...groups.entries()].find(([, g]) => g.name.toLowerCase() === String(name || '').toLowerCase().trim())?.[0];
+function arrange() {
+  const firstAt = new Map();
+  tabs.forEach((t, i) => t.group && !firstAt.has(t.group) && firstAt.set(t.group, i));
+  const key = (t, i) => [t.pinned ? 0 : 1, t.group ? firstAt.get(t.group) : i, i];
+  const order = tabs.map((t, i) => [key(t, i), t]).sort(([a], [b]) => a[0] - b[0] || a[1] - b[1] || a[2] - b[2]).map(([, t]) => t);
+  tabs.splice(0, tabs.length, ...order);
+  for (const id of groups.keys()) if (!tabs.some(t => t.group === id)) groups.delete(id); // an empty group goes away
+}
+function groupOp(op, name, tabId) {
+  const t = tabs.find(x => x.id === tabId) || active(), host = x => { try { return new URL(info(x).url).hostname.replace(/^www\./, ''); } catch { return ''; } };
+  const say = (did) => (arrange(), pushTabs(), { ok: true, did });
+  const gid = groupNamed(name), g = groups.get(gid);
+  switch (op) {
+    case 'pin': if (!t) break; t.pinned = true; t.group = null; return say('pinned the tab');
+    case 'unpin': if (!t) break; t.pinned = false; return say('unpinned the tab');
+    case 'group': {
+      if (!t) break;
+      const n = String(name || '').trim() || host(t) || 'group';
+      const id = gid || nextGroup++;
+      if (!gid) groups.set(id, { name: n, color: GROUP_COLOURS[(id - 1) % GROUP_COLOURS.length], collapsed: false });
+      t.group = id; t.pinned = false;
+      return say(`put the tab in the ${groups.get(id).name} group`);
+    }
+    case 'stack': { // every site with two or more loose tabs becomes a group named after it
+      const by = new Map();
+      for (const x of tabs) if (!x.pinned && !x.group && host(x)) by.set(host(x), [...(by.get(host(x)) || []), x]);
+      const made = [];
+      for (const [h, list] of by) if (list.length > 1) {
+        const n = h.split('.').slice(-2, -1)[0] || h, id = groupNamed(n) || nextGroup++;
+        if (!groups.has(id)) groups.set(id, { name: n, color: GROUP_COLOURS[(id - 1) % GROUP_COLOURS.length], collapsed: false });
+        for (const x of list) x.group = id;
+        made.push(`${n} (${list.length})`);
+      }
+      return made.length ? say(`stacked: ${made.join(', ')}`) : { ok: false, error: 'no site has two or more tabs to stack' };
+    }
+    case 'ungroup':
+      if (/^(all|everything|every group)$/i.test(name || '')) { for (const x of tabs) x.group = null; return say('ungrouped every tab'); }
+      if (!g) { if (t?.group) { t.group = null; return say('took the tab out of its group'); } break; }
+      for (const x of tabs) if (x.group === gid) x.group = null;
+      return say(`ungrouped ${g.name}`);
+    case 'collapse': case 'expand': case 'toggle':
+      if (!g) break;
+      g.collapsed = op === 'toggle' ? !g.collapsed : op === 'collapse';
+      if (g.collapsed && active()?.group === gid) { const other = tabs.find(x => x.group !== gid); if (other) select(other.id); }
+      return say(`${g.collapsed ? 'collapsed' : 'expanded'} the ${g.name} group`);
+    case 'close_group': {
+      if (!g) break;
+      const ids = tabs.filter(x => x.group === gid).map(x => x.id);
+      if (ids.length === tabs.length) newTab();
+      for (const id of ids) closeTab(id);
+      return say(`closed the ${g.name} group (${ids.length} tabs)`);
+    }
+    case 'list':
+      return { ok: true, did: 'listed groups', text: [...groups.values()].map(x => `${x.name}: ${tabs.filter(y => groups.get(y.group) === x).map(y => info(y).title).join(', ')}${x.collapsed ? ' (collapsed)' : ''}`).join('\n') || 'no groups' };
+  }
+  return { ok: false, error: name ? `there is no ${name} group` : 'which tab?' };
+}
+
 function info(t) {
   const wc = t.view.webContents;
   const z = t.asleep; // a sleeping tab still shows what it was
   return { id: t.id, windowId: 1, active: t.id === activeId, url: z?.url || wc.getURL() || t.pending || START, title: z?.title || wc.getTitle(), status: !z && wc.isLoading() ? 'loading' : 'complete', lastAccessed: t.seen,
     favicon: z?.favicon || t.favicon, canBack: wc.navigationHistory.canGoBack(), canForward: wc.navigationHistory.canGoForward(),
-    audible: wc.isCurrentlyAudible(), muted: wc.isAudioMuted(), busy: !!t.busy, private: !!t.private, asleep: !!z };
+    audible: wc.isCurrentlyAudible(), muted: wc.isAudioMuted(), busy: !!t.busy, private: !!t.private, asleep: !!z,
+    pinned: !!t.pinned, group: t.group || null, groupName: groups.get(t.group)?.name || null };
 }
 // opts.activate=false: a background task's tab, loaded out of sight; opts.private: its own throwaway cookies, no history
 function newTab(url = START, { activate = true, private: priv = false } = {}) {
@@ -190,7 +254,7 @@ function layout() {
   }
 }
 function pushTabs() {
-  shell?.webContents.send('tabs', { tabs: tabs.map(info), activeId });
+  shell?.webContents.send('tabs', { tabs: tabs.map(info), activeId, groups: Object.fromEntries(groups) });
   side?.webContents.send('tabs', { tabs: [], activeId }); // the pill of a task working in this tab opens up
   clearTimeout(pushTabs.timer);
   pushTabs.timer = setTimeout(() => {
@@ -288,6 +352,7 @@ globalThis.chrome = {
   // what only a browser can do for her: real key presses, true full screen, her own dashboard
   nova: {
     extensions: { install: extensions.install, check: extensions.check, list: extensions.list, remove: extensions.remove },
+    groups: (op, name, tabId) => groupOp(op, name, tabId),
     browser: (op, arg, tabId) => features.run(op, arg, tabs.find(x => x.id === tabId)?.view.webContents),
     vault: {
       has: url => vault.has(url), sites: () => vault.sites(), forget: name => vault.forget(name),
@@ -581,6 +646,7 @@ ipcMain.on('shell', async (_e, m) => {
   else if (m.type === 'dashboard') chrome.nova.openDashboard();
   else if (m.type === 'panel') area('local').set({ panel: (m.on ?? areas.local.panel === 'off') ? 'on' : 'off' });
   else if (m.type === 'select') select(m.id);
+  else if (m.type === 'group-toggle') groupOp('toggle', groups.get(m.id)?.name);
   else if (m.type === 'close') closeTab(m.id);
   else if (m.type === 'mute') chrome.nova.mute(m.id, !tabs.find(x => x.id === m.id)?.view.webContents.isAudioMuted());
   else if (m.type === 'stopAll') toBrain({ type: 'stop', all: true });

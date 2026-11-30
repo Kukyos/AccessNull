@@ -35,7 +35,7 @@ Reply with ONLY one JSON object:
    {"type":"scroll","dir":"down"|"up"|"top"|"bottom"}
    {"type":"navigate","url":"https://..."}                  // go straight to a site you know
    {"type":"back"}
-   {"type":"tab","op":"new"|"switch"|"close"|"close_others"|"close_all","url":"https://...","n":N}   // tabs: new (url optional: an empty tab), switch to tab N (from 1, left to right), close this one, close every other tab, close all
+   {"type":"tab","op":"new"|"switch"|"close"|"close_others"|"close_all"|"pin"|"unpin"|"group"|"ungroup"|"stack"|"collapse"|"expand"|"close_group","url":"https://...","n":N,"name":"..."}   // tabs: new (url optional: an empty tab), switch to tab N (from 1, left to right), close this one, close every other tab, close all; pin/unpin this tab; group = put this tab in the group called name (made if new); ungroup name (or "all", or this tab); stack = group every site with 2+ tabs; collapse/expand/close_group the group called name
    {"type":"key","keys":"ArrowUp","times":N}              // press real keys on the page, like a person at the keyboard: Enter, Escape, Tab, Space, ArrowUp/Down/Left/Right, PageDown, letters, or combos like "Control+a". Use a site's own shortcuts (YouTube: k play/pause, f full screen, m mute, ArrowUp/Down volume, j/l back/forward 10 s)
    {"type":"media","op":"play"|"pause"|"mute"|"unmute"|"volume"|"seek"|"fullscreen"|"exit_fullscreen","value":N}   // control the page's main video or audio directly: volume 0-100, "up"/"down", "half" or "double" (relative to page.media's volume), seek to N seconds or "+10"/"-10"
    {"type":"wait","seconds":N}                            // wait up to 15 s for something to appear or finish (a Skip button, a page loading), then look again
@@ -639,6 +639,8 @@ export async function run(goal, settings, io) {
         else result = await (a.op === 'remove' ? x.remove(a.name) : x.install(a.source || (el?.href ? new URL(el.href, snap.url).href : '')));
       } else if (a.type === 'history') {
         result = { ok: true, did: 'searched history', text: await searchHistory(a.q) };
+      } else if (a.type === 'tab' && /^(pin|unpin|group|ungroup|stack|collapse|expand|close_group)$/.test(a.op)) {
+        result = chrome.nova?.groups ? chrome.nova.groups(a.op, a.name, tab.id) : { ok: false, error: 'only in the AccessNull browser' };
       } else if (a.type === 'tab') {
         const all = await chrome.tabs.query({ currentWindow: true });
         if (a.op === 'new') await chrome.tabs.create(a.url ? { url: a.url } : {}), (result = { ok: true, did: `opened ${a.url || 'an empty tab'} in a new tab` });

@@ -69,7 +69,7 @@ $('address').onblur = () => { $('address').value = ''; };
 nova.on('focus-address', () => $('address').focus());
 
 // ---------- tabs ----------
-nova.on('tabs', ({ tabs, activeId }) => {
+nova.on('tabs', ({ tabs, activeId, groups = {} }) => {
   const cur = tabs.find(t => t.id === activeId);
   pageUrl = cur?.url || '';
   // the lock is the truth: closed only for https (bad certificates never load), open and red for plain http
@@ -79,9 +79,23 @@ nova.on('tabs', ({ tabs, activeId }) => {
   if (document.activeElement !== $('address')) $('address').placeholder = /^https?:/.test(pageUrl) ? pageUrl.replace(/^https:\/\/(www\.)?/, '').replace(/\/$/, '') : 'Ask Nova, or type an address';
   $('back').disabled = !cur?.canBack;
   $('fwd').disabled = !cur?.canForward;
-  $('tabs').replaceChildren(...tabs.map(t => {
+  // a group's chip goes before its first tab; a collapsed group shows only its chip (and its tab, if that one is open)
+  const strip = [];
+  let lastGroup = null;
+  for (const t of tabs) {
+    const g = groups[t.group];
+    if (t.group && t.group !== lastGroup && g) strip.push(Object.assign(document.createElement('button'), {
+      className: 'gchip' + (g.collapsed ? ' collapsed' : ''), textContent: g.name, title: g.collapsed ? 'Show this group' : 'Hide this group',
+      ariaLabel: `${g.name} group, ${tabs.filter(x => x.group === t.group).length} tabs, ${g.collapsed ? 'collapsed' : 'expanded'}`, ariaExpanded: String(!g.collapsed),
+      style: `--g:${g.color}`, onclick: () => nova.send('group-toggle', { id: t.group }) }));
+    lastGroup = t.group;
+    if (!(g?.collapsed && t.id !== activeId)) strip.push(t);
+  }
+  $('tabs').replaceChildren(...strip.map(t => {
+    if (t instanceof HTMLElement) return t;
     const b = document.createElement('div');
-    b.className = 'tab' + (t.status === 'loading' ? ' loading' : '') + (t.busy ? ' busy' : '') + (t.private ? ' private' : '') + (t.asleep ? ' asleep' : '');
+    b.className = 'tab' + (t.status === 'loading' ? ' loading' : '') + (t.busy ? ' busy' : '') + (t.private ? ' private' : '') + (t.asleep ? ' asleep' : '') + (t.pinned ? ' pinned' : '');
+    if (groups[t.group]) { b.dataset.g = ''; b.style.setProperty('--g', groups[t.group].color); }
     b.setAttribute('role', 'tab');
     b.tabIndex = 0;
     b.setAttribute('aria-selected', String(t.id === activeId));
@@ -90,7 +104,7 @@ nova.on('tabs', ({ tabs, activeId }) => {
     const name = /^https?:/.test(t.url) ? t.title || hostOf(t.url) : t.private ? 'Private tab' : 'New tab';
     const title = Object.assign(document.createElement('span'), { className: 't', textContent: name });
     // what a screen reader hears for this tab: its name plus whatever it's doing
-    b.ariaLabel = [name, t.busy && 'Nova is working here', (t.audible || t.muted) && (t.muted ? 'muted' : 'playing sound'), t.private && 'private', t.asleep && 'sleeping'].filter(Boolean).join(', ');
+    b.ariaLabel = [name, t.pinned && 'pinned', groups[t.group] && `in the ${groups[t.group].name} group`, t.busy && 'Nova is working here', (t.audible || t.muted) && (t.muted ? 'muted' : 'playing sound'), t.private && 'private', t.asleep && 'sleeping'].filter(Boolean).join(', ');
     const parts = [icon, title];
     if (t.audible || t.muted) parts.push(Object.assign(document.createElement('button'), { className: 'snd' + (t.muted ? ' muted' : ''), ariaLabel: t.muted ? 'Unmute tab' : 'Mute tab', title: t.muted ? 'Unmute tab' : 'Mute tab',
       innerHTML: `<svg viewBox="0 0 20 20"><path d="M4 8h3l4-3.5v11L7 12H4z"/>${t.muted ? '<path d="M14 8l4 4m0-4l-4 4"/>' : '<path d="M14 7.5a3.5 3.5 0 0 1 0 5M16 5.5a6.5 6.5 0 0 1 0 9"/>'}</svg>`,
