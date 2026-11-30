@@ -132,7 +132,44 @@ Suspected but not reproduced: a quick panel switch showing the wrong panel. A sm
 ## Open
 - **Decisions:** two-word "PIN code" boxes; whether "stop everything" cancels timers; whether GPT-4.1 mini stays as backup and for screenshots.
 - **Not tested:** Windows, macOS, live voice and AI, a real saved login, a real store install.
-- **Next:** Phase 3, six areas left: Novella's pages, voice, agent and page reading, background errands, accessibility, the standalone extension.
+- **Next:** fix the list below, A first.
+
+## Found 30 Nov, second search (not fixed)
+**Proven** means the real code was run with stubs. **Read** means found by reading only. The old code has these too.
+
+**A. Safety**
+- A1 proven: an element number sent as text (`"1"`) skips the gate, because `run()` compares with `===`. "Place your order" was clicked without asking.
+- A2 proven: "I'm not sure", "I am not OK with that", "do not do it", "cannot proceed" and "is that OK?" all count as **yes**. So do Hindi words containing जी, such as जीवन.
+- A3 proven: no question for "Order now", "BuyNow", "Donate", "Reserve", "Withdraw", "Bid", "Recharge", "Upgrade", or any Hindi, Tamil, Kannada or Telugu pay/buy/delete label tried.
+- A4 proven: "Continue" on a payment page isn't asked about, even when the planner marks it risky.
+- A5 proven: typing a message and pressing Enter sends it unasked.
+- A6 proven: the planner can open `file:`, `javascript:` and `data:` addresses.
+- A7 read: any `file:` page gets the microphone and camera without asking (`permissions`).
+- A8 read: a page snapshot taken while a question is open renumbers the elements, so "yes" could click a different one.
+- A9 read: any site can make Nova read text aloud by faking the notification message, without permission.
+
+**B. Privacy and lost data**
+- B1 proven: forgetting the login for `x.com` also deletes `netflix.com` and `fedex.com`.
+- B2 proven: "forget that I like tea" deletes every memory containing "like".
+- B3 proven: removing the bookmark "ma" deletes 4 bookmarks; removing uBlock Origin also removes uBlock Origin Lite.
+- B4 read: downloads in private tabs are kept in the downloads list.
+- B5 read: turning the mic off while it is starting leaves it on (`startMic`).
+- B6 read: "Forget everything" keeps notes, the downloads list and the user's name.
+- B7 read: deleting a history line writes back a list up to 5 s old, losing newer visits.
+
+**C. Voice**
+- C1 proven: changing language while listening opens a second speech connection and leaks the first; three quick opens make three. Likely double billing.
+- C2 proven: in the standalone extension "stop" doesn't drop queued lines, and the system voice ignores the speed setting.
+- C3 read: steady noise above the threshold never ends an utterance.
+- C4 read: the transcript drawer stays open if words are heard but never finished.
+
+**D. Wrong behaviour**
+- D1 proven: "cancel my Amazon order", "quiet cafes near me" and "silence of the lambs" are taken as **stop**.
+- D2 proven: "the giant panda" and "who invented dark mode" restyle the page; "show my account on Amazon" opens Nova's dashboard.
+- D3 proven: "plan a for today" becomes "plan a"; "double a battery" becomes "a a battery".
+- D4 proven: "click close" picks "Close account" over "×"; "buy" picks "Purchase history".
+- D5 read: Settings shows Nova's avatar as on when it is off by default; an empty start address is saved as `https://`.
+- D6 read: downloads interrupted by a restart show as downloading forever; two same-named files starting together can overwrite each other.
 
 ## How to check
 - `cd nova && node platform.test.mjs`: keyring choice, safe files, unzip and bookmark paths, page scripts, keys, cookie sites, control characters (new; works on any system)
