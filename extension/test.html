@@ -46,6 +46,10 @@ r.addEventListener('input', () => (window.reactSaw = r.value !== tracked ? r.val
   A.snapshot();
   await A.act({ type: 'click', i: A.snapshot({ marks: false }).elements.find(e => e.label === 'Place order').i });
   ok(window.clicked === 'buy', 'click fires handler');
+  const box = (attr, val, type = 'text') => { const i = document.createElement('input'); i.type = type; i.setAttribute(attr, val); return A.isSecret(i); };
+  for (const v of ['pin', 'PIN', 'mPIN', 'mpin', 'atmPin', 'atm_pin', 'atmPIN', 'loginPIN', 'card-pin', 'upi-pin', 'shipping-pin', 'Enter your PIN', 'PIN code', 'shipping_card_number', 'otp', 'cvv']) ok(box('name', v), 'secret: ' + v);
+  for (const v of ['shipping-address', 'shippingCity', 'pincode', 'opinion', 'shopping', 'spin', 'pinterest', 'topping', 'address']) ok(!box('name', v), 'not secret: ' + v);
+  ok(!box('autocomplete', 'postal-code'), 'a postal code by autocomplete is not a secret');
   document.getElementById('out').textContent = out.join('\n');
   document.title = out.some(l => l.startsWith('FAIL')) ? 'FAIL' : 'ALL PASS';
 })();

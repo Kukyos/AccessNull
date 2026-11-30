@@ -198,7 +198,9 @@
 
   function isSecret(el) {
     const ac = [el.autocomplete, el.name, el.id, el.placeholder, el.getAttribute?.('aria-label'), el.dataset?.novaWallet].join(' ');
-    return el.type === 'password' || el.dataset?.novaSecret === '1' || /cc-|card|cvv|cvc|otp|one-time|passcode|m?pin|upi.?pin|wallet/i.test(ac);
+    // a PIN as a word of its own (PIN, mPIN, atmPin, atm_pin, "PIN code"), not the letters inside shipping, pincode or opinion
+    const pin = /(^|[^a-z])m?pin(?![a-z])/i.test(ac.replace(/([a-z])(?=[A-Z])/g, '$1 '));
+    return el.type === 'password' || el.dataset?.novaSecret === '1' || /cc-|card|cvv|cvc|otp|one-time|passcode|upi.?pin|wallet/i.test(ac) || (el.autocomplete !== 'postal-code' && pin);
   }
 
   // what a key press would land on: Nova never types into a secret box, and asks before pressing a button that can't be undone

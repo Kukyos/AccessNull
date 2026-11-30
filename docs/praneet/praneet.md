@@ -22,7 +22,8 @@ Work on branch `bug-hunt`, started 30 Nov 2026 from `38619c4`. Newest status fir
 | Safety 1 to 4 | See "Safety fixes" | Done on Linux |
 | Safety gaps, 5, 6, 7 | See "Data and privacy" | Done on Linux |
 | 8 to 11 | See "Tasks" | Done (brain code, same on every system) |
-| Next | Number 12 in "Found, not fixed yet" | To do |
+| 12 to 16 | See "Everyday use". **12 was a wrong finding that hid a safety hole** | Done on Linux |
+| Next | Phase 3: searching each area for new bugs | To do |
 
 Nothing has been run on **Windows or macOS** yet. Please check 1.1 to 1.4, 1.12, 1.13 and the safety fixes on Windows, because they change shared code. Committed on `bug-hunt` after each big milestone; not pushed.
 
@@ -97,23 +98,28 @@ Two gaps found while doing this, both reproduced first, now closed:
 - **11.** Two requests heard at once could both run in front; the second now waits or goes to the background. A "stop" while a task was starting was ignored. A missing API key left the task "working" forever; it now ends as an error.
 - `extension/tasks.test.mjs` is new: the real brain with a stubbed browser and planner.
 
+### Everyday use (12 to 16)
+- **12 was wrong.** The claim was that shipping addresses and postal codes were refused. They weren't. The secret pattern's two `\b` had been saved as invisible backspace characters, so **PIN boxes were never treated as secret and Nova could type into them**. Fixed: PIN, mPIN, atmPin, atm_pin and "PIN code" are refused; shipping, pincode, opinion and `autocomplete=postal-code` are not. **A postal box labelled "PIN code" as two words is now refused, unless the site marks it `postal-code`: decision needed.**
+- The same corruption in `background.js` made repeating checks treat any answer starting "nothing new…" as no news only if a backspace followed it. Fixed, and `platform.test.mjs` now rejects control characters in source files.
+- **13.** A blank popup no longer wipes the page. Sites that open a blank window and fill it later still don't work: they get no window.
+- **14.** "Open downloads" and Nova's messages use the chosen folder. Spoken folder paths match whatever their case, and one phrase that could never match now does.
+- **15.** Timers and reminders accept three, four, six to nine, forty, fifty, sixty and ninety. Long speech isn't cut off at 60 s (by reading: not listened to).
+- **16.** Careful mode falls back to the planner's model instead of Sonnet.
+- One run printed GPU "SharedImage" errors. 6 more runs, old and new, printed none.
+
+**Test warning:** run `test.html` from a fresh port or browser profile. Chromium caches `content.js` and can report `ALL PASS` for an old file; that happened here. The committed versions were rerun uncached and do pass.
+
 ### Local only (not in git)
 - `extension/keys.local.json`: `smartModel` set to Haiku 5.5. Sonnet was used by Careful mode and by page cleanup. The backup and vision models are still GPT-4.1 mini.
 - The Voice ID model was downloaded into `nova/models/speaker/`.
 
-## Found, not fixed yet
-Found by reading the code; each gets reproduced before it's fixed. Worst first.
-
-12. "shipping" contains "pin", so shipping address boxes are refused as secrets. **`pincode` is refused too: decision needed.**
-13. `window.open('about:blank')` replaces the user's page.
-14. "Open downloads" ignores a custom folder.
-15. Timers don't accept "three"; long speech is cut at 60 s.
-16. Careful mode has a hardcoded Sonnet fallback (`background.js`).
-
-Numbers follow the plan; 1 to 11 are done.
+## Open
+- **Decisions:** two-word "PIN code" boxes; whether "stop everything" cancels timers; whether GPT-4.1 mini stays as backup and for screenshots.
+- **Not tested:** Windows, macOS, live voice and AI, a real saved login, a real store install.
+- **Next:** Phase 3, searching seven areas for new bugs.
 
 ## How to check
-- `cd nova && node platform.test.mjs`: keyring choice, safe files, unzip and bookmark paths, page scripts, keys (new; works on any system)
+- `cd nova && node platform.test.mjs`: keyring choice, safe files, unzip and bookmark paths, page scripts, keys, cookie sites, control characters (new; works on any system)
 - `cd extension && node tasks.test.mjs`: tasks, queues, stop and timers (new)
-- `cd extension && node test.mjs`, and `test.html` must say `ALL PASS`: both pass after the safety fixes
+- `cd extension && node test.mjs`, and `test.html` must say `ALL PASS`: all pass after 16
 - The app was driven in throwaway profiles, never the real one

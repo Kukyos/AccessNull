@@ -9,6 +9,18 @@ const FOLDERS = { downloads: 'downloads', desktop: 'desktop', documents: 'docume
 const host = wc => { try { return new URL(wc.getURL()).hostname; } catch { return ''; } };
 const safeName = s => String(s || 'page').replace(/[<>:"/\\|?*\x00-\x1f]+/g, ' ').replace(/\s+/g, ' ').trim().slice(0, 80) || 'page';
 
+// what the user said arrives in lower case, and Linux folders care: /home/ravi/videos is found as /home/ravi/Videos
+function realCase(p) {
+  if (fs.existsSync(p)) return p;
+  let at = path.parse(p).root;
+  for (const part of p.slice(at.length).split(/[\\/]+/).filter(Boolean)) {
+    let names = []; try { names = fs.readdirSync(at); } catch {}
+    const hit = names.includes(part) ? part : names.find(n => n.toLowerCase() === part.toLowerCase());
+    at = path.join(at, hit || part);
+  }
+  return at;
+}
+
 let store, save; // the browser's local storage area and its persist()
 export function init(local, persist) { store = local; save = persist; }
 
@@ -24,7 +36,7 @@ export async function run(op, arg, wc) {
   switch (op) {
     case 'download_folder': {
       const a = String(arg || '').trim(), key = FOLDERS[a.toLowerCase().replace(/^(my|the) /, '').replace(/ folder$/, '')];
-      const dir = key ? app.getPath(key) : path.isAbsolute(a) ? a : '';
+      const dir = key ? app.getPath(key) : path.isAbsolute(a) ? realCase(a) : '';
       if (!dir) return { ok: false, error: `I can save downloads to Downloads, Desktop, Documents, Music, Pictures or Videos, or a full folder path. "${a}" isn't one of them.` };
       if (!fs.existsSync(dir)) return { ok: false, error: `there is no folder ${dir}` };
       store.downloadDir = dir; save();

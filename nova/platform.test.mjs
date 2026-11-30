@@ -101,3 +101,11 @@ import { siteOf } from './platform.js';
 for (const [d, s] of [['.amazon.co.in', 'amazon.co.in'], ['www.flipkart.co.in', 'flipkart.co.in'], ['mail.google.com', 'google.com'], ['notgoogle.com', 'notgoogle.com'],
   ['a.b.gov.in', 'b.gov.in'], ['bbc.co.uk', 'bbc.co.uk'], ['x.com', 'x.com'], ['www.x.ai', 'x.ai'], ['localhost', 'localhost'], ['127.0.0.1', '127.0.0.1']]) assert.equal(siteOf(d), s);
 console.log('cookie sites ok');
+
+// an invisible control character once turned the PIN check off: none in any source file
+let sources = 0;
+for (const d of [here, path.join(here, 'pages'), path.join(here, '..', 'extension')]) for (const f of fs.readdirSync(d).filter(x => /\.(m?js|cjs|html|css)$/.test(x))) {
+  sources++; assert.ok(!/[\x00-\x08\x0b\x0c\x0e-\x1f]/.test(fs.readFileSync(path.join(d, f), 'utf8')), `control character in ${f}`);
+}
+assert.ok(sources > 20);
+console.log('no control characters ok');

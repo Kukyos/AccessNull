@@ -219,7 +219,7 @@ function newTab(url = START, { activate = true, private: priv = false } = {}) {
   wc.on('audio-state-changed', () => pushTabs());
   wc.on('page-title-updated', () => !priv && visited(wc));
   wc.on('did-navigate', () => features.applyZoom(wc)); // each site keeps its own zoom
-  wc.setWindowOpenHandler(({ url }) => { wc.loadURL(url); return { action: 'deny' }; }); // no surprise windows: one journey, one tab
+  wc.setWindowOpenHandler(({ url }) => { if (!/^(about|javascript):/i.test(url)) wc.loadURL(url); return { action: 'deny' }; }); // a blank popup must not wipe the page the user is on: // no surprise windows: one journey, one tab
   for (const ev of ['did-start-loading', 'did-stop-loading', 'page-title-updated', 'did-navigate', 'did-navigate-in-page']) wc.on(ev, () => pushTabs());
   wc.on('page-favicon-updated', (_e, icons) => { t.favicon = icons[0]; pushTabs(); });
   // a video asking for full screen gets the whole window, not just the page area
@@ -310,7 +310,7 @@ function webApp(url) {
   appOn = url;
   if (url && !appViews.has(url)) {
     const v = new WebContentsView({ webPreferences: { preload: path.join(HERE, 'page-preload.cjs'), partition: 'persist:nova', contextIsolation: true, sandbox: false } });
-    v.webContents.setWindowOpenHandler(({ url: u }) => { newTab(u); return { action: 'deny' }; }); // links from WhatsApp open as tabs
+    v.webContents.setWindowOpenHandler(({ url: u }) => { if (!/^(about|javascript):/i.test(u)) newTab(u); return { action: 'deny' }; }); // links from WhatsApp open as tabs
     v.webContents.on('context-menu', (_e, p) => pageMenu(v.webContents, p));
     v.webContents.loadURL(url);
     appViews.set(url, v);
@@ -498,7 +498,7 @@ globalThis.chrome = {
       return r;
     },
     downloads: () => downloads.slice(-3).map(({ name, state, percent }) => ({ name, state, percent })),
-    openDownloads: () => desktop.openPath(app.getPath('downloads')),
+    openDownloads: () => desktop.openPath(features.downloadDir()),
     async openDashboard() { openPage('settings', 'nova'); },
   },
   commands: { onCommand: event(commandListeners) },
@@ -556,7 +556,7 @@ function speak(text, settings = {}) {
     await new Promise(resolve => {
       played.set(id, resolve);
       shell.webContents.send('play', { id, audio, text, align, rate: settings.rate || 1, lang: settings.lang || 'en-IN' });
-      setTimeout(resolve, 60000);
+      setTimeout(resolve, Math.max(60000, (text.length * 130) / (settings.rate || 1))); // only a safety net: about twice as long as the text takes to say
     });
     duck(false);
   }).catch(() => {});
@@ -919,7 +919,7 @@ function watchDownloads(ses) {
       const kb = item.getReceivedBytes() / 1024;
       d.size = kb > 1024 ? `${(kb / 1024).toFixed(1)} MB` : `${Math.round(kb)} KB`;
       save();
-      toBrain({ type: 'downloaded', name: d.name, ok: state === 'completed', size: kb > 1024 ? `${(kb / 1024).toFixed(1)} MB` : `${Math.round(kb)} KB` });
+      toBrain({ type: 'downloaded', name: d.name, folder: path.basename(dir), ok: state === 'completed', size: kb > 1024 ? `${(kb / 1024).toFixed(1)} MB` : `${Math.round(kb)} KB` });
     });
   });
 }

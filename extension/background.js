@@ -24,7 +24,7 @@ export async function getSettings() {
   for (const k in saved) if (saved[k] === '') delete saved[k];
   const { confirm } = await chrome.storage.session.get('confirm'); // "just do what I say" lasts until the browser closes
   const s = { ...file, ...saved, confirm: confirm || 'on' };
-  if (s.tier === 'smart') s.model = s.smartModel || 'anthropic/claude-sonnet-5';
+  if (s.tier === 'smart') s.model = s.smartModel || s.model;
   s.lang ||= 'en-IN';
   s.langName = LANGS[s.lang];
   s.rate = +s.rate || 1;
@@ -445,7 +445,7 @@ async function featureCommand(t, tab, reply) {
     await chrome.tabs.update(tab.id, { url: r.url });
     return reply(`Opening ${r.did}.`);
   }
-  if ((m = t.match(/^(?:save|put|send|keep) (?:my |all )?(?:downloads|downloaded files|files I download) (?:to|in|into|on) (?:the |my )?(.+?)(?: folder)?$|^(?:change|set|move) (?:the |my )?download(?:s)? (?:folder|location|place) to (?:the |my )?(.+?)(?: folder)?$/)))
+  if ((m = t.match(/^(?:save|put|send|keep) (?:my |all )?(?:downloads|downloaded files|files i download) (?:to|in|into|on) (?:the |my )?(.+?)(?: folder)?$|^(?:change|set|move) (?:the |my )?download(?:s)? (?:folder|location|place) to (?:the |my )?(.+?)(?: folder)?$/)))
     return run('download_folder', m[1] || m[2]);
   if (/^(clear|delete|remove|wipe) (the |my )?(cookies|site data|data|saved data|cookies and data)( for| on| of| from)? (this|the) (site|page|website)$/.test(t)) {
     const host = (tab.url || '').replace(/^https?:\/\/(www\.)?/, '').split('/')[0];
@@ -637,7 +637,7 @@ async function quick(t, onlyBrowser = false) {
     const to = (await tabsNow()).find(x => (x.title + ' ' + x.url).toLowerCase().includes(tt[1]));
     if (to) { await chrome.tabs.update(to.id, { active: true }); return reply(to.title); }
   }
-  if (/^(open|show)( me)? (the |my )?downloads?( folder)?$/.test(t) && chrome.nova) return chrome.nova.openDownloads(), reply('Opening your Downloads folder.');
+  if (/^(open|show)( me)? (the |my )?downloads?( folder)?$/.test(t) && chrome.nova) return chrome.nova.openDownloads(), reply('Opening your downloads folder.');
   if (isDashboard(t) && /\b(spent|spend|spending|cost|costs|balance|credits)\b/.test(t) && chrome.nova?.spend) {
     const s = await chrome.nova.spend();
     await (chrome.nova.openDashboard());
@@ -864,7 +864,7 @@ async function startBackground(goal, rec = null, extra = '') {
     rec.ended = Date.now();
     publish();
     trace('end', { text: `[bg ${rec.id}]` });
-    if (rec.repeat) { if (!/^nothing new/i.test(rec.step)) rec.repeat.last = rec.step; chrome.tabs.remove(job.tab).catch(() => {}); bgJobs.delete(job.tab); } // a repeating check leaves no tabs behind
+    if (rec.repeat) { if (!/^nothing new\b/i.test(rec.step)) rec.repeat.last = rec.step; chrome.tabs.remove(job.tab).catch(() => {}); bgJobs.delete(job.tab); } // a repeating check leaves no tabs behind
     else if (!job.abort) chrome.nova?.notify?.('Nova', `${label}: ${rec.step}`);
     const next = bgQueue.shift();
     if (next) startBackground(next.goal, next, next.extra); // cancelling one errand doesn't cancel the next ("stop everything" empties the queue)
@@ -882,7 +882,7 @@ async function switchTo(tabId) {
 
 // "every 15 minutes, check my mail for job replies": the same errand again and again, speaking only when something changed
 const repeats = [];
-const NUMWORD = { a: 1, an: 1, one: 1, two: 2, three: 3, five: 5, ten: 10, fifteen: 15, twenty: 20, thirty: 30, half: 0.5 };
+const NUMWORD = { a: 1, an: 1, one: 1, two: 2, three: 3, four: 4, five: 5, six: 6, seven: 7, eight: 8, nine: 9, ten: 10, fifteen: 15, twenty: 20, thirty: 30, forty: 40, fifty: 50, sixty: 60, ninety: 90, half: 0.5 };
 function repeatEvery(n, unit, goal) {
   const mins = (+n || NUMWORD[n] || 1) * (/hour/.test(unit) ? 60 : 1);
   const r = { goal, mins, last: '' };
@@ -1018,13 +1018,13 @@ async function browserQuick(t, tab, reply) {
     for (const r of repeats.splice(0)) clearInterval(r.timer);
     return reply(n ? 'Okay, I stopped checking.' : "I wasn't checking anything.");
   }
-  const rm = t.match(/^remind me (?:in|after) (\d+|a|an|one|two|five|ten|fifteen|twenty|thirty) (seconds?|minutes?|mins?|hours?) (?:to |that |about )?(.+)$/) || t.match(/^remind me to (.+?) (?:in|after) (\d+|a|an|one|two|five|ten|fifteen|twenty|thirty) (seconds?|minutes?|mins?|hours?)$/);
+  const rm = t.match(/^remind me (?:in|after) (\d+|a|an|one|two|three|four|five|six|seven|eight|nine|ten|fifteen|twenty|thirty|forty|fifty|sixty|ninety) (seconds?|minutes?|mins?|hours?) (?:to |that |about )?(.+)$/) || t.match(/^remind me to (.+?) (?:in|after) (\d+|a|an|one|two|three|four|five|six|seven|eight|nine|ten|fifteen|twenty|thirty|forty|fifty|sixty|ninety) (seconds?|minutes?|mins?|hours?)$/);
   if (rm) {
     const [n, unit, what] = /^remind me to /.test(t) ? [rm[2], rm[3], rm[1]] : [rm[1], rm[2], rm[3]];
     remindIn(n, unit, what);
     return reply(`Okay, I'll remind you in ${n} ${unit}.`);
   }
-  const tm = t.match(/^(?:set |start )?(?:a )?timer (?:for )?(\d+|a|an|one|two|five|ten|fifteen|twenty|thirty) (seconds?|minutes?|mins?|hours?)$|^(?:set |start )?(?:a )?(\d+|one|two|five|ten|fifteen|twenty|thirty) (seconds?|minutes?|mins?|hours?) timer$/);
+  const tm = t.match(/^(?:set |start )?(?:a )?timer (?:for )?(\d+|a|an|one|two|three|four|five|six|seven|eight|nine|ten|fifteen|twenty|thirty|forty|fifty|sixty|ninety) (seconds?|minutes?|mins?|hours?)$|^(?:set |start )?(?:a )?(\d+|one|two|three|four|five|six|seven|eight|nine|ten|fifteen|twenty|thirty|forty|fifty|sixty|ninety) (seconds?|minutes?|mins?|hours?) timer$/);
   if (tm) { remindIn(tm[1] || tm[3], tm[2] || tm[4], ''); return reply(`Timer set for ${tm[1] || tm[3]} ${tm[2] || tm[4]}.`); }
   if (!chrome.nova) return false;
   // tabs the way a browser does them
@@ -1085,7 +1085,7 @@ chrome.runtime.onMessage.addListener((msg, sender, reply) => {
   else if (msg.type === 'close') setListening(false);
   else if (msg.type === 'toggle') toggle();
   else if (msg.type === 'getTasks') { reply(shown()); return true; }
-  else if (msg.type === 'downloaded') { addTask(`Download: ${msg.name}`, msg.ok ? 'done' : 'error', msg.ok ? `Saved to Downloads (${msg.size})` : 'The download failed.'); if (!running) speak(msg.ok ? `Downloaded ${msg.name}. It's in your Downloads folder.` : `The download of ${msg.name} failed.`); } // during a task, its answer says it
+  else if (msg.type === 'downloaded') { addTask(`Download: ${msg.name}`, msg.ok ? 'done' : 'error', msg.ok ? `Saved to ${msg.folder || 'Downloads'} (${msg.size})` : 'The download failed.'); if (!running) speak(msg.ok ? `Downloaded ${msg.name}. It's in your ${msg.folder || 'Downloads'} folder.` : `The download of ${msg.name} failed.`); } // during a task, its answer says it
   else if (msg.type === 'siteNote') siteNote(msg);
   else if (msg.type === 'switchTo') switchTo(msg.tab);
   else if (msg.type === 'clearTasks') clearFinished();
