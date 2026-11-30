@@ -623,8 +623,11 @@ const ears = {
     if (gateOpen()) this.open();
   },
   async open() {
-    if (this.ws) return;
-    const key = await this.key();
+    if (this.ws || this.opening) return;
+    const turn = (this.opening = {}); // one at a time; close() while the key is being read cancels it
+    const key = await this.key().catch(() => '');
+    if (this.opening !== turn) return;
+    this.opening = null;
     if (!key) return caption({ kind: 'error', text: 'Add a Speko key to hear you.' });
     const ws = (this.ws = new WebSocket('wss://router.speko.dev/v1/stt/stream', { headers: { Authorization: `Bearer ${key}`, 'Idempotency-Key': `nova-${Date.now()}-${Math.random().toString(36).slice(2)}` } }));
     this.ready = false;
@@ -637,12 +640,12 @@ const ears = {
       if (bin) return;
       const m = JSON.parse(d);
       if (m.type !== 'usage.updated') log('ears <-', m.type, (m.text || '').slice(0, 80));
-      if (m.type === 'session.ready') { this.ready = true; log('ears ready', JSON.stringify(m.route)); for (const b of this.backlog.splice(0)) ws.send(b); }
+      if (m.type === 'session.ready' && this.ws === ws) { this.ready = true; log('ears ready', JSON.stringify(m.route)); for (const b of this.backlog.splice(0)) ws.send(b); }
       else if (m.type === 'transcript.delta') { this.partial = (this.partial || '') + ' ' + m.text; caption({ kind: 'partial', text: this.heardSoFar(m.text) }); }
       else if (m.type === 'transcript.final') this.final(m.text);
       else if (m.type === 'error') log('ears error', JSON.stringify(m).slice(0, 200));
     });
-    ws.on('close', () => { this.ws = null; this.ready = false; if (this.on && gateOpen()) setTimeout(() => this.on && gateOpen() && this.open(), 400); }); // leases expire: reconnect
+    ws.on('close', () => { if (this.ws !== ws) return; this.ws = null; this.ready = false; if (this.on && gateOpen()) setTimeout(() => this.on && gateOpen() && this.open(), 400); }); // leases expire: reconnect
     ws.on('error', e => log('ears socket', e.message));
   },
   // providers send finals in pieces; one utterance = everything final until the voice line says the user stopped
@@ -660,7 +663,7 @@ const ears = {
     caption({ kind: 'heard', text: named(text) });
     toBrain({ type: 'heard', text });
   },
-  close() { const ws = this.ws; this.ws = null; try { ws?.send(JSON.stringify({ type: 'session.close' })); ws?.close(); } catch {} },
+  close() { const ws = this.ws; this.ws = this.opening = null; this.ready = false; try { ws?.send(JSON.stringify({ type: 'session.close' })); } catch {} try { ws?.close(); } catch {} },
 };
 // ---------- the mic gate: with the name gate on, audio stays on this computer until the local wake word hears her name ----------
 // It stays open while she talks, works, waits for a yes/no, and for 10 s after (follow-ups need no name), then hangs up.
@@ -873,7 +876,7 @@ async function dashOp(m) {
     return true;
   }
   if (m.op === 'forget') {
-    await area('local').set({ prefs: [], views: {}, history: [], transcript: [], sitePerms: {}, usage: {} });
+    await area('local').set({ prefs: [], views: {}, history: [], transcript: [], sitePerms: {}, usage: {}, downloadList: [], userName: '' });
     fs.rmSync(path.join(app.getPath('userData'), 'transcripts'), { recursive: true, force: true });
     return true;
   }
@@ -908,19 +911,22 @@ function keys(e, input) {
 
 // downloads go straight to Downloads (no Save dialog a blind user can't see), and Nova says when they finish
 const downloads = [];
-function watchDownloads(ses) {
+const taken = new Set(); // names given to downloads still running: their files may not exist yet
+function watchDownloads(ses, priv = false) {
   ses.on('will-download', (_e, item) => {
     const dir = features.downloadDir();
     let name = item.getFilename(), p = path.join(dir, name);
-    for (let n = 1; fs.existsSync(p); n++) p = path.join(dir, name.replace(/(\.[^.]*)?$/, ` (${n})$1`)); // never overwrite
+    for (let n = 1; fs.existsSync(p) || taken.has(p); n++) p = path.join(dir, name.replace(/(\.[^.]*)?$/, ` (${n})$1`)); // never overwrite
     item.setSavePath(p);
+    taken.add(p);
     const d = { id: Date.now() + Math.random(), name: path.basename(p), path: p, url: item.getURL(), t: Date.now(), state: 'downloading', percent: 0 };
     downloads.push(d);
-    const save = () => area('local').set({ downloadList: [...(areas.local.downloadList || []).filter(x => x.id !== d.id), { ...d }].slice(-50) });
+    const save = () => priv || area('local').set({ downloadList: [...(areas.local.downloadList || []).filter(x => x.id !== d.id), { ...d }].slice(-50) });
     save();
     let last = 0;
     item.on('updated', () => { d.percent = item.getTotalBytes() ? Math.round(100 * item.getReceivedBytes() / item.getTotalBytes()) : 0; if (Date.now() - last > 1000) { last = Date.now(); save(); } });
     item.once('done', (_ev, state) => {
+      taken.delete(p);
       d.state = state; d.percent = 100;
       const kb = item.getReceivedBytes() / 1024;
       d.size = kb > 1024 ? `${(kb / 1024).toFixed(1)} MB` : `${Math.round(kb)} KB`;
@@ -1072,6 +1078,8 @@ app.whenReady().then(async () => {
   // the Notes panel used to share its key with the "read notifications" setting, which overwrote it
   if (typeof areas.local.notes === 'string' && !/^(on|off)$/.test(areas.local.notes)) { areas.local.noteText ??= areas.local.notes; delete areas.local.notes; persist(); }
   features.init(areas.local, () => area('local').set({ bookmarks: areas.local.bookmarks || [] })); // a save also tells the shell (bookmarks bar, star)
+  // a download that was running when Novella closed didn't finish
+  if (areas.local.downloadList) areas.local.downloadList = areas.local.downloadList.map(d => d.state === 'downloading' ? { ...d, state: 'interrupted' } : d);
   // retention: the in-app transcript keeps 1 day unless the user chose otherwise (0 = keep nothing)
   const keepDays = +(areas.local.keepDays ?? 1);
   if (areas.local.transcript) areas.local.transcript = areas.local.transcript.filter(e => e.t > Date.now() / 1000 - keepDays * 86400);
@@ -1091,7 +1099,7 @@ app.whenReady().then(async () => {
   const priv = session.fromPartition('nova-private');
   priv.setUserAgent(UA);
   permissions(priv, true); // private tabs ask every time and remember nothing
-  watchDownloads(priv);
+  watchDownloads(priv, true); // a private tab's downloads stay out of the list
   await extensions.loadAll(); // before the first tab, so content scripts reach it
   win = new BaseWindow({ width: 1440, height: 900, minWidth: 720, minHeight: 480, title: 'Novella', icon: path.join(HERE, process.platform === 'win32' ? 'icon.ico' : 'icon.png'), ...(process.platform === 'darwin' && { trafficLightPosition: { x: 16, y: 19 } }),
     titleBarStyle: 'hidden', titleBarOverlay: { color: '#0B0B0D', symbolColor: '#F4F4EF', height: 52 }, backgroundColor: '#141418' }); // Street colours until the shell sends the theme's

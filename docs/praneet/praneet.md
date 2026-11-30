@@ -137,6 +137,20 @@ Suspected but not reproduced: a quick panel switch showing the wrong panel. A sm
 - **A9.** Site notifications are read out only for sites allowed to send them.
 - **Checked:** `extension/gate.test.mjs` (new) runs the real loop. Each of its fixes was broken on purpose and the tests noticed. A7, A8, A9 and the shell's own microphone were checked in the app. Not tried with the live planner.
 
+### Second search, groups B and C: lost data, privacy, voice (all fixed)
+- **B1.** Forgetting `x.com` also deleted `netflix.com`. Only the exact site, one under it, or its name is matched.
+- **B2.** "Forget that I like tea" deleted every memory with "like". Every word must match.
+- **B3.** Removing a bookmark or extension that fits several now lists them and removes none. Reinstalling an extension replaces only its own folder.
+- **B4 and D6.** Private tabs' downloads stay out of the list (Nova's task pill still names them). Two same-named downloads no longer share a file. Downloads cut off by a restart show as failed (by reading).
+- **B5.** Turning the mic off while it was starting left it on; starting it twice opened two.
+- **B6.** "Forget everything" also clears the name and downloads list, and says notes and bookmarks stay (not run).
+- **B7.** Deleting a history line works on the current list (not run).
+- **C1.** A language change or quick reopening no longer leaks speech connections.
+- **C2.** In the standalone extension, "stop" drops waiting lines, and the system voice follows the speed setting.
+- **C3.** 20 s of sound without a break ends the utterance and is taken as the room's noise. Someone talking 20 s without any pause is cut there too.
+- **C4.** The transcript drawer closes after 20 s if words are never finished.
+- **Checked:** `nova/parts.test.mjs` (new) with Electron, the network and the microphone stubbed. It failed 28 checks on the old code, and fixes were broken on purpose to prove it notices. No real microphone or speech service was used.
+
 ### Local only (not in git)
 - `extension/keys.local.json`: `smartModel` set to Haiku 5.5. Sonnet was used by Careful mode and by page cleanup. The backup and vision models are still GPT-4.1 mini.
 - The Voice ID model was downloaded into `nova/models/speaker/`.
@@ -144,25 +158,10 @@ Suspected but not reproduced: a quick panel switch showing the wrong panel. A sm
 ## Open
 - **Decisions:** two-word "PIN code" boxes; whether "stop everything" cancels timers; whether GPT-4.1 mini stays as backup and for screenshots.
 - **Not tested:** Windows, macOS, live voice and AI, a real saved login, a real store install.
-- **Next:** fix the list below, B first.
+- **Next:** fix group D below, then the rest of Phase 3.
 
 ## Found 30 Nov, second search (not fixed)
 **Proven** means the real code was run with stubs. **Read** means found by reading only. The old code has these too.
-
-**B. Privacy and lost data**
-- B1 proven: forgetting the login for `x.com` also deletes `netflix.com` and `fedex.com`.
-- B2 proven: "forget that I like tea" deletes every memory containing "like".
-- B3 proven: removing the bookmark "ma" deletes 4 bookmarks; removing uBlock Origin also removes uBlock Origin Lite.
-- B4 read: downloads in private tabs are kept in the downloads list.
-- B5 read: turning the mic off while it is starting leaves it on (`startMic`).
-- B6 read: "Forget everything" keeps notes, the downloads list and the user's name.
-- B7 read: deleting a history line writes back a list up to 5 s old, losing newer visits.
-
-**C. Voice**
-- C1 proven: changing language while listening opens a second speech connection and leaks the first; three quick opens make three. Likely double billing.
-- C2 proven: in the standalone extension "stop" doesn't drop queued lines, and the system voice ignores the speed setting.
-- C3 read: steady noise above the threshold never ends an utterance.
-- C4 read: the transcript drawer stays open if words are heard but never finished.
 
 **D. Wrong behaviour**
 - D1 proven: "cancel my Amazon order", "quiet cafes near me" and "silence of the lambs" are taken as **stop**.
@@ -170,10 +169,11 @@ Suspected but not reproduced: a quick panel switch showing the wrong panel. A sm
 - D3 proven: "plan a for today" becomes "plan a"; "double a battery" becomes "a a battery".
 - D4 proven: "click close" picks "Close account" over "×"; "buy" picks "Purchase history".
 - D5 read: Settings shows Nova's avatar as on when it is off by default; an empty start address is saved as `https://`.
-- D6 read: downloads interrupted by a restart show as downloading forever; two same-named files starting together can overwrite each other.
+- D6 fixed with B4.
 
 ## How to check
 - `cd nova && node platform.test.mjs`: keyring choice, safe files, unzip and bookmark paths, page scripts, keys, cookie sites, control characters (new; works on any system)
+- `cd nova && node parts.test.mjs`: logins, memories, bookmarks, downloads, microphone, voice (new)
 - `cd extension && node gate.test.mjs`: the safety gate (new)
 - `cd extension && node tasks.test.mjs`: tasks, queues, stop and timers (new)
 - `cd extension && node test.mjs`, and `test.html` must say `ALL PASS`: all pass after 16

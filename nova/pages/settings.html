@@ -157,7 +157,7 @@ section('privacy', 'Privacy',
   card('What she said and heard', 'The conversation log on this computer.', el('div', {}, el('div', { class: 'field' }, el('span', { text: 'Keep it for' }), keep), toggle('debugLogs', 'Also write it to text files (for debugging)', 'on', 'off', 'local', 'off'), el('button', { class: 'btn small', text: 'Open the log folder', onclick: () => N.call('dash', { data: { op: 'transcripts' } }) }))),
   card('Clear', 'These can\'t be undone.', el('div', { class: 'row' },
     el('button', { class: 'btn danger', text: 'Clear history', onclick: () => confirm('Delete all browsing history?') && set({ history: [] }) }),
-    el('button', { class: 'btn danger', text: 'Forget everything Nova keeps', onclick: () => confirm('Forget memory, saved looks, history and the conversation log?') && N.call('dash', { data: { op: 'forget' } }) }))));
+    el('button', { class: 'btn danger', text: 'Forget everything Nova keeps', onclick: () => confirm('Forget your name, memory, saved looks, site permissions, history, the downloads list and the conversation log? Your notes and bookmarks stay.') && N.call('dash', { data: { op: 'forget' } }) }))));
 
 // Passwords
 const vaultList = list('vault');

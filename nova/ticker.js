@@ -88,6 +88,7 @@ function frame() {
     first.remove();
     offset -= w;
   }
+  if (you && Date.now() - last > HOLD * 4) you = null; // words heard but never finished (the line dropped, the gate closed)
   if (open && !asking && !hovering && !voice && !you && Date.now() - last > HOLD) {
     open = false;
     body.classList.remove('open');

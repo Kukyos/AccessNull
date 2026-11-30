@@ -64,8 +64,10 @@ export async function fill(wc) {
 }
 
 export function forget(name = '') {
-  const all = read(), q = String(name).toLowerCase().replace(/^www\./, '');
-  const gone = Object.keys(all).filter(o => q && site(o).includes(q));
+  // exactly the site named: its address, a site under it, or its name on its own ("netflix"). Never a part of another's ("x.com" in netflix.com)
+  const all = read(), q = String(name).trim().toLowerCase().replace(/^https?:\/\//, '').replace(/[/?#].*$/, '').replace(/^www\./, '');
+  const hit = s => s === q || (q.includes('.') ? /[^.]\.[^.]/.test(q) && s.endsWith('.' + q) : s.split('.').slice(0, -1).includes(q));
+  const gone = Object.keys(all).filter(o => q && hit(site(o)));
   for (const o of gone) delete all[o];
   if (gone.length) write(all);
   return gone.length ? { ok: true, did: `forgot the saved login for ${gone.map(site).join(', ')}` } : { ok: false, error: `no saved login for ${name}` };

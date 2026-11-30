@@ -652,8 +652,13 @@ async function quick(t, onlyBrowser = false) {
   const fg = t.match(/^(?:please )?forget (?:that |about )?(.+)$/);
   if (fg) {
     const { prefs = [] } = await chrome.storage.local.get('prefs');
-    const words = fg[1].split(/\s+/).filter(w => w.length > 3);
-    const keep = prefs.filter(p => !words.some(w => p.toLowerCase().includes(w)));
+    // the memory that has every word said; failing that, every word that carries meaning. "I like tea" must not take "I like window seats"
+    const wordsOf = x => x.toLowerCase().split(/[^\p{L}\p{M}\p{N}']+/u).filter(Boolean);
+    const SMALL = new Set("a an the i i'm me my mine you your it its is am are was be that this those these about and or of to in on for with like likes want have has do don't please always never".split(' '));
+    const said = wordsOf(fg[1]), meant = said.filter(w => !SMALL.has(w));
+    const has = list => prefs.filter(p => list.every(w => wordsOf(p).includes(w)));
+    const gone = !meant.length ? [] : has(said).length ? has(said) : has(meant);
+    const keep = prefs.filter(p => !gone.includes(p));
     await chrome.storage.local.set({ prefs: keep });
     return reply(prefs.length > keep.length ? 'Okay, forgotten.' : "I didn't have that saved.");
   }

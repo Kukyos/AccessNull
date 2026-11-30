@@ -96,7 +96,11 @@ const inside = p => path.dirname(path.resolve(p)) === path.resolve(DIR);
 export async function remove(name = '', { quiet } = {}) {
   const q = String(name).toLowerCase();
   if (!q) return { ok: false, error: 'which extension?' };
-  const hits = ses().extensions.getAllExtensions().filter(e => e.name.toLowerCase().includes(q) || path.basename(e.path).toLowerCase() === q);
+  const exts = ses().extensions.getAllExtensions(), folder = e => path.basename(e.path).toLowerCase() === q;
+  // quiet: install() replacing its own older copy, so only that folder. Otherwise the one named in full, else the only one that fits
+  let hits = exts.filter(e => folder(e) || (!quiet && e.name.toLowerCase() === q));
+  if (!hits.length && !quiet) hits = exts.filter(e => e.name.toLowerCase().includes(q));
+  if (hits.length > 1 && !quiet) return { ok: false, error: `${hits.length} extensions fit: ${hits.map(e => e.name).join(', ')}. Say the full name of the one to remove` };
   for (const e of hits) { ses().extensions.removeExtension(e.id); if (inside(e.path)) fs.rmSync(e.path, { recursive: true, force: true }); }
   const left = path.join(DIR, String(name));
   if (!hits.length && inside(left) && fs.existsSync(left)) fs.rmSync(left, { recursive: true, force: true });

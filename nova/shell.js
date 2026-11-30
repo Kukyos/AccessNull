@@ -296,17 +296,23 @@ nova.on('hush', () => { audio?.pause(); speechSynthesis.cancel(); body.classList
 // ---------- her ears: mic → 16 kHz PCM → main (Speko streaming), only while someone is talking ----------
 let mic = null;
 nova.on('mic', on => (on ? startMic() : stopMic()));
+let micWanted = false, micStarting = null;
 async function startMic() {
   if (mic) return;
+  micWanted = true;
+  const turn = (micStarting = {});
   try {
     const stream = await navigator.mediaDevices.getUserMedia({ audio: { echoCancellation: true, noiseSuppression: true, autoGainControl: true, channelCount: 1 } });
+    const off = () => stream.getTracks().forEach(t => t.stop());
+    if (!micWanted || micStarting !== turn) return off(); // turned off, or started again, while the microphone was opening
     const ctx = new AudioContext({ sampleRate: 16000 });
     await ctx.audioWorklet.addModule('mic-worklet.js');
+    if (!micWanted || micStarting !== turn) { ctx.close(); return off(); }
     const node = new AudioWorkletNode(ctx, 'pcm');
     ctx.createMediaStreamSource(stream).connect(node);
     mic = { stream, ctx, node };
     // a simple voice detector: send speech (plus a little before it), tell main when it stops
-    let floor = 0.01, talking = false, quiet = 0;
+    let floor = 0.01, talking = false, quiet = 0, frames = 0, lowest = 1;
     const pre = [];
     node.port.onmessage = ({ data: { pcm, rms } }) => {
       const thresh = Math.max(0.018, floor * 2.8) * (playingId ? 1.8 : 1); // her own voice leaks a little even with echo cancelling
@@ -315,8 +321,12 @@ async function startMic() {
         if (!talking) { console.log('speech start', rms.toFixed(3), thresh.toFixed(3)); talking = true; userTalking = true; if (audio) audio.volume = 0.35; for (const p of pre.splice(0)) nova.pcm(p); }
         quiet = 0;
         nova.pcm(pcm);
+        // 20 s without a break: speech has quiet moments in it, a fan doesn't. The quietest moment is the room's real noise
+        lowest = Math.min(lowest, rms);
+        if (++frames >= 200) { floor = Math.max(floor, lowest); talking = userTalking = false; if (audio) audio.volume = 1; nova.utteranceEnd(); frames = 0; lowest = 1; }
       } else if (talking) {
         nova.pcm(pcm);
+        frames = 0; lowest = 1;
         if (++quiet >= 6) { // 0.6 s of quiet: the sentence is over
           talking = false; userTalking = false; quiet = 0;
           if (audio) audio.volume = 1;
@@ -333,7 +343,9 @@ async function startMic() {
   }
 }
 function stopMic() {
+  micWanted = false;
   if (!mic) return;
+  userTalking = false; if (audio) audio.volume = 1;
   mic.stream.getTracks().forEach(t => t.stop());
   mic.ctx.close();
   mic = null;

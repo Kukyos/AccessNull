@@ -100,11 +100,15 @@ export async function run(op, arg, wc) {
       return hit ? { ok: true, did: hit.title, url: hit.url } : { ok: false, error: `no bookmark matches "${arg}"` };
     }
     case 'unbookmark': {
-      const q = String(arg || '').toLowerCase(), url = wc?.getURL();
-      const keep = (store.bookmarks || []).filter(b => q ? !`${b.title} ${b.url}`.toLowerCase().includes(q) : b.url !== url);
-      const gone = (store.bookmarks || []).length - keep.length;
-      store.bookmarks = keep; save();
-      return gone ? { ok: true, did: `removed ${gone} bookmark${gone > 1 ? 's' : ''}` } : { ok: false, error: 'no such bookmark' };
+      const q = String(arg || '').trim().toLowerCase(), all = store.bookmarks || [], url = wc?.getURL(), bare = u => String(u || '').toLowerCase().replace(/^https?:\/\/(www\.)?/, '').replace(/\/$/, '');
+      const words = x => String(x || '').toLowerCase().split(/[^\p{L}\p{M}\p{N}]+/u).filter(Boolean);
+      // the one named in full, else the one whose title has every word; several fit: ask which, rather than delete them all
+      let hits = q ? all.filter(b => String(b.title || '').toLowerCase() === q || bare(b.url) === bare(q)) : all.filter(b => b.url === url);
+      if (!hits.length && words(q).length) hits = all.filter(b => words(q).every(w => words(b.title).includes(w)));
+      if (new Set(hits.map(b => b.url)).size > 1) return { ok: false, error: `${hits.length} bookmarks fit: ${hits.slice(0, 5).map(b => b.title || b.url).join(', ')}. Say the full name of the one to remove` };
+      if (!hits.length) return { ok: false, error: 'no such bookmark' };
+      store.bookmarks = all.filter(b => !hits.includes(b)); save();
+      return { ok: true, did: `removed ${hits.length} bookmark${hits.length > 1 ? 's' : ''}` };
     }
     case 'clear_site': { // cookies, storage and cache for this site: it signs you out of it
       const url = wc?.getURL();
