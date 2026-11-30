@@ -186,10 +186,12 @@
   }
 
   // the options of a suggestion list that opened under a box just typed into (visible, below it, within 500 px)
-  async function suggestionsBelow(el) {
+  const suggestionItems = () => [...document.querySelectorAll('[role=option], [role=listbox] > *, [class*=suggest] li, [class*=autocomplete] li, [class*=Suggest] li, [class*=dropdown] li, [class*=search] li')];
+  // only items that appeared after typing: a listing already on the page (search results, bus rows) is not a suggestion list
+  async function suggestionsBelow(el, before = new Set()) {
     await new Promise(r => setTimeout(r, 700));
     const box = el.getBoundingClientRect();
-    const items = [...document.querySelectorAll('[role=option], [role=listbox] > *, [class*=suggest] li, [class*=autocomplete] li, [class*=Suggest] li, [class*=dropdown] li, [class*=search] li')]
+    const items = suggestionItems().filter(x => !before.has(x))
       .filter(x => { const r = x.getBoundingClientRect(); return r.height > 4 && r.top >= box.top && r.top - box.bottom < 500 && clean(x.innerText).length > 1; });
     return [...new Set(items.map(x => clean(x.innerText).replace(/\s+/g, ' ').slice(0, 60)))].slice(0, 6);
   }
@@ -219,10 +221,11 @@
         if (isSecret(el)) return { ok: false, error: 'refused: passwords and card details must be typed by the user' };
         el.scrollIntoView({ block: 'center', behavior: 'instant' });
         flash(el);
+        const before = new Set(suggestionItems().filter(x => x.getBoundingClientRect().height > 4)); // already showing before typing
         setValue(el, a.text ?? '');
         if (a.submit) pressEnter(el);
         // an autocomplete box (city, airport, address): most such sites ignore typed text until a suggestion is picked
-        const sugg = a.submit ? [] : await suggestionsBelow(el);
+        const sugg = a.submit ? [] : await suggestionsBelow(el, before);
         if (sugg.length) return { ok: true, did: `typed "${a.text}" into "${labelFor(el)}". A suggestion list opened: ${sugg.map(x => `"${x}"`).join(', ')}. Sites like this usually accept only a picked suggestion: click the right one (it is in the element list) before searching` };
         return { ok: true, did: `typed "${a.text}" into "${labelFor(el)}"${a.submit ? ' and pressed Enter' : ''}` };
       }
