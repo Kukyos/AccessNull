@@ -85,6 +85,8 @@ const STEPS = [
     body: () => el('div', { class: 'opts' }, ...Object.keys(Chibi.PRESETS).map(n => el('button', { class: 'opt', onclick: () => set({ look: Chibi.PRESETS[n] }) }, el('b', { text: n }))), el('button', { class: 'opt', onclick: () => set({ avatar: 'off' }) }, el('b', { text: 'Hide me' }), el('small', { text: 'I still listen' }))) },
   { name: 'Listening', h: 'How do you call me?', p: 'With my name, nothing you say leaves this computer until it hears “Nova”. Or I can respond to everything.',
     body: () => el('div', {}, choice('wake', [['on', 'Say my name first', 'Private, recommended'], ['off', 'Always listening', 'No name needed']], 'on')) },
+  { name: 'Your voice', h: 'Teach me your voice?', p: 'Read three sentences and I'll only listen to you: not the TV, not friends, not my own voice. It stays on this computer. You can skip this.',
+    body: () => voiceIdWidget() },
   { name: 'Done', h: 'All set!', p: 'Press Alt+Shift+A or the round button to talk. Try: “Nova, play lofi on YouTube”, “book a bus to Chennai”, “make the text bigger”.', body: () => null },
 ];
 function go(d) { step = Math.max(0, Math.min(STEPS.length - 1, step + d)); draw(); }

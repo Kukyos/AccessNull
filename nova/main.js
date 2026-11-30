@@ -11,6 +11,7 @@ import fs from 'node:fs';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 import WebSocket from 'ws';
 import { createWake } from './wake.js';
+import * as voiceid from './voiceid.js';
 
 const HERE = path.dirname(fileURLToPath(import.meta.url));
 const EXT = path.join(HERE, '..', 'extension');
@@ -84,7 +85,7 @@ function area(name) {
       if ('transcript' in obj) transcriptToDisk(changes.transcript);
       for (const f of storageListeners) try { f(changes, name); } catch {}
       // pages (saved looks) and the voice line (settings) follow changes too, but not the big transcript
-      const light = Object.fromEntries(Object.entries(changes).filter(([k]) => !['transcript', 'trace', 'history', 'openTabs'].includes(k)));
+      const light = Object.fromEntries(Object.entries(changes).filter(([k]) => !['transcript', 'trace', 'history', 'openTabs', 'voicePrint'].includes(k)));
       if (Object.keys(light).length) for (const wc of [shell?.webContents, ...tabs.map(t => t.view.webContents)]) wc && !wc.isDestroyed() && wc.send('storage-changed', light, name);
     },
     async remove(keys) { for (const k of [].concat(keys)) delete data[k]; if (name === 'local') persist(); },
@@ -645,9 +646,8 @@ function startWake() {
 }
 let wakeMissing = false; // said out loud on the voice line when listening starts: the privacy promise doesn't hold without it
 storageListeners.push(c => { if (c.name && wake) wake.setName(c.name.newValue || 'Nova'); });
-ipcMain.on('pcm', (_e, buf) => {
-  if (!ears.on) return;
-  const b = Buffer.from(buf);
+// ---------- the microphone: voice ID first (only the enrolled voice gets through), then the name gate, then the ears ----------
+function hear(b) {
   if (!gateOpen()) {
     if (gate.wasOpen) { gate.wasOpen = false; log('mic gate closed'); }
     if (ears.ws) ears.close(); // nothing more leaves
@@ -657,16 +657,77 @@ ipcMain.on('pcm', (_e, buf) => {
   gate.wasOpen = true;
   if (ears.ready && ears.ws?.readyState === 1) ears.ws.send(b);
   else { ears.backlog.push(b); ears.backlog.splice(0, ears.backlog.length - 40); if (!ears.ws) ears.open(); }
-});
-// the voice line heard the user stop talking: ask for the final words, hand them to the brain
-ipcMain.on('utterance-end', () => {
+}
+function endUtterance() {
   log('utterance end');
   if (!ears.ws || ears.ws.readyState !== 1) return;
   ears.committed = true;
   ears.ws.send(JSON.stringify({ type: 'input.commit' }));
   clearTimeout(ears.flushTimer);
   ears.flushTimer = setTimeout(() => ears.flush(), 1200); // a commit always gets a final; this is only a safety net
+}
+// Voice ID holds each utterance until 1.5 s of it (or all of it, if shorter) has been compared with the enrolled voiceprint.
+// Yours: everything held goes on, and the rest streams live. Anyone else's (the TV, a friend, her own voice): dropped here.
+// ponytail: one voiceprint, one person; a family would need several prints and a "who is this" step
+const VID_JUDGE_S = 1.5, VID_SHORT_EASE = 0.15, VID_LEARN = 0.12;
+const vid = { frames: [], state: 'listen', enrol: null, log: [], ignored: 0, passed: 0 };
+const vidOn = () => areas.local.voiceIdOn === 'on' && areas.local.voicePrint?.length > 0 && voiceid.available();
+const secsOf = frames => frames.reduce((n, b) => n + b.length, 0) / 32000;
+function judge() {
+  const pcm = voiceid.join(vid.frames), secs = pcm.length / 16000;
+  const print = Float32Array.from(areas.local.voicePrint), mine = voiceid.embed(pcm), score = voiceid.similarity(print, mine);
+  const thr = (voiceid.THRESHOLDS[areas.local.voiceIdStrict] || voiceid.THRESHOLDS.normal) - (secs < VID_JUDGE_S ? VID_SHORT_EASE : 0);
+  const ok = score >= thr;
+  vid.state = ok ? 'me' : 'other';
+  ok ? vid.passed++ : vid.ignored++;
+  vid.log.push({ t: Date.now(), secs: +secs.toFixed(2), score: +score.toFixed(3), thr: +thr.toFixed(2), ok }); vid.log.splice(0, vid.log.length - 30);
+  log('voice id', ok ? 'you' : 'not you, ignored', score.toFixed(3), '>=', thr.toFixed(2), secs.toFixed(1) + 's');
+  // a confident match nudges the voiceprint, so it follows your voice through colds and new microphones
+  if (ok && secs >= VID_JUDGE_S && score >= thr + VID_LEARN) areas.local.voicePrint = Array.from(voiceid.average([print, print, print, print, print, print, print, print, print, mine])), persist();
+  if (ok) for (const f of vid.frames) hear(f);
+  vid.frames = [];
+}
+ipcMain.on('pcm', (_e, buf) => {
+  const b = Buffer.from(buf);
+  if (vid.enrol) return void vid.enrol.frames.push(b); // enrolling: nothing goes anywhere else
+  if (!ears.on) return;
+  if (!vidOn()) return hear(b);
+  if (vid.state === 'me') return hear(b);
+  if (vid.state === 'other') return;
+  vid.frames.push(b);
+  if (secsOf(vid.frames) >= VID_JUDGE_S) judge();
 });
+// the voice line heard the user stop talking: ask for the final words, hand them to the brain
+ipcMain.on('utterance-end', () => {
+  if (vid.enrol) return enrolTake();
+  if (vidOn()) { if (vid.state === 'listen' && vid.frames.length) judge(); const s = vid.state; vid.state = 'listen'; vid.frames = []; if (s !== 'me') return; }
+  endUtterance();
+});
+// ---------- enrolling: three sentences read aloud make the voiceprint ----------
+const ENROL_TAKES = 3;
+function enrolState(extra = {}) { area('session').set({ voiceEnrol: vid.enrol ? { takes: vid.enrol.takes.length, need: ENROL_TAKES, ...extra } : { done: true, ...extra } }); }
+function enrolStart() {
+  if (!voiceid.available()) return { ok: false, error: 'The voice model is not installed. Run npm run fetch-model in nova.' };
+  vid.enrol = { frames: [], takes: [] };
+  shell?.webContents.send('mic', true); // the microphone, without the ears: nothing is sent anywhere while enrolling
+  enrolState();
+  return { ok: true };
+}
+function enrolTake() {
+  const e = vid.enrol, pcm = voiceid.join(e.frames), secs = pcm.length / 16000;
+  e.frames = [];
+  if (secs < 1.8) return enrolState({ tooShort: true });
+  e.takes.push(voiceid.embed(pcm));
+  if (e.takes.length < ENROL_TAKES) return enrolState();
+  const print = voiceid.average(e.takes);
+  const spread = Math.min(...e.takes.map(t => voiceid.similarity(print, t)));
+  vid.enrol = null;
+  shell?.webContents.send('mic', ears.on);
+  if (spread < 0.6) { log('voice id: takes disagree', spread.toFixed(2)); return enrolState({ done: false, failed: 'The three takes sounded like different voices. Try again somewhere quiet.' }); }
+  area('local').set({ voicePrint: Array.from(print), voiceIdOn: 'on', voiceIdSince: Date.now() });
+  enrolState({ ok: true });
+}
+function enrolCancel() { vid.enrol = null; shell?.webContents.send('mic', ears.on); enrolState({ cancelled: true }); }
 storageListeners.push(c => { if (c.lang && ears.on) { ears.close(); ears.listen(true); } });
 storageListeners.push(c => c.panel && layout());
 
@@ -937,6 +998,10 @@ ipcMain.handle('internal', async (e, m) => {
     case 'setup-done': { await area('local').set({ setupDone: true }); if (t) t.view.webContents.loadURL(START); return true; }
     case 'dash': return dashOp(m.data || {});
     case 'version': return app.getVersion();
+    case 'voiceid-start': return enrolStart();
+    case 'voiceid-cancel': return enrolCancel();
+    case 'voiceid-clear': return area('local').set({ voicePrint: [], voiceIdOn: 'off' });
+    case 'voiceid-status': return { available: voiceid.available(), enrolled: !!areas.local.voicePrint?.length, on: vidOn(), ignored: vid.ignored, passed: vid.passed, log: vid.log.slice(-8) };
   }
 });
 // Chrome and Edge keep bookmarks in a plain JSON file; passwords and history are locked or in SQLite, so only bookmarks come over
@@ -1032,6 +1097,8 @@ globalThis.__nova = {
     if (side?.getVisible?.() !== false && side.getBounds().width) fs.writeFileSync(path.join(dir, 'side.png'), (await side.webContents.capturePage()).toPNG());
   },
   heard: text => toBrain({ type: 'heard', text }),
+  voiceId: () => ({ on: vidOn(), state: vid.state, log: vid.log, ignored: vid.ignored, passed: vid.passed }),
+  enrolFrom: wavs => { const prints = wavs.map(f => { const b = fs.readFileSync(f); return voiceid.embed(new Int16Array(b.buffer.slice(b.byteOffset + 44, b.byteOffset + b.length))); }); return area('local').set({ voicePrint: Array.from(voiceid.average(prints)), voiceIdOn: 'on' }); },
   shotTab: async (dir, name) => fs.writeFileSync(path.join(dir, name), (await active().view.webContents.capturePage()).toPNG()),
   exec: js => active().view.webContents.executeJavaScript(js),
   execTab: (id, js) => tabs.find(t => t.id === id).view.webContents.executeJavaScript(js),

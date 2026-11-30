@@ -64,7 +64,7 @@ else load();
 const PAGES = require('node:url').pathToFileURL(path.join(__dirname, 'pages')).href + '/';
 if (location.href.startsWith(PAGES)) {
   const changes = [];
-  ipcRenderer.on('storage-changed', (_e, c, area) => area === 'local' && changes.forEach(f => f(c)));
+  ipcRenderer.on('storage-changed', (_e, c, area) => changes.forEach(f => f(c, area)));
   require('electron').contextBridge.exposeInMainWorld('novella', {
     call: (op, data = {}) => ipcRenderer.invoke('internal', { op, ...data }),
     onChange: f => changes.push(f),

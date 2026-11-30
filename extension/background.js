@@ -198,6 +198,11 @@ async function setSetting(key, value) {
     const named = W.find(w => v.includes(w)), next = named || W[(W.indexOf(wallpaper) + 1) % W.length];
     await chrome.storage.local.set({ wallpaper: next });
     msg = 'New wallpaper. Say it again for another.';
+  } else if (key === 'voiceid') {
+    const off = /off|no|false|disable|everyone|anyone/.test(v);
+    const { voicePrint } = await chrome.storage.local.get('voicePrint');
+    if (!off && !voicePrint?.length) { chrome.tabs.create({ url: 'nova://settings#nova' }); msg = "First I need to learn your voice. I've opened the page: read the three sentences out loud."; }
+    else { await chrome.storage.local.set({ voiceIdOn: off ? 'off' : 'on' }); msg = off ? "Okay, I'll listen to anyone again." : "Okay, I'll only listen to you."; }
   } else if (key === 'avatar') {
     const off = /off|no|false|hide/.test(v);
     await chrome.storage.local.set({ avatar: off ? 'off' : 'on' });
@@ -225,6 +230,8 @@ const SETTING_CMDS = [
   [/^(show|turn on|bring back)( the| my)? bookmarks? bar\b|^always show( the| my)? bookmarks\b/, 'bmbar', 'on'],
   [/^(tone it down|calm (it )?down|be (more )?calm|calm mode|quiet mode|less (animation|motion))\b/, 'vibe', 'calm'],
   [/^(go loud|be loud|loud mode|turn it up|more (animation|fun))\b/, 'vibe', 'loud'],
+  [/^(turn off|disable|stop using) (the )?voice (id|identification|lock|match(ing)?)\b|^listen to (everyone|anyone|other people)\b/, 'voiceid', 'off'],
+  [/^(turn on|enable|use) (the )?voice (id|identification|lock|match(ing)?)\b|^only (listen|respond) to (me|my voice)\b|^(learn|set up|record) my voice\b/, 'voiceid', 'on'],
   [/^(change|switch|next|new|different)( my| the)? wallpaper\b|^change the background\b/, 'wallpaper', 'next'],
   [/^(stay on|stay awake|keep listening|always on|don'?t go to sleep)\b/, 'wake', 'off'],
   [/^(only listen when i call you|go to sleep|stop listening to everything)\b/, 'wake', 'on'],

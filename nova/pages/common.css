@@ -48,3 +48,7 @@ a { color: inherit; }
 .r:hover { background: var(--wash); }
 .r .t { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .day { font-weight: 700; color: var(--muted); margin: 22px 12px 6px; font-size: 14px; }
+.vid-status { margin: 0 0 10px; }
+.vid-lines { margin: 0 0 12px; padding-left: 22px; display: grid; gap: 6px; font-size: 18px; }
+.vid-lines li { color: var(--muted); } .vid-lines li.now { color: var(--ink); font-weight: 700; } .vid-lines li.done { text-decoration: line-through; }
+.vid-acts { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; }

@@ -12,6 +12,7 @@ fs.cpSync(R + '/nova/pages', A + '/nova/pages', { recursive: true }); // Novella
 for (const m of ['ws', 'sherpa-onnx-node', 'sherpa-onnx-win-x64']) fs.cpSync(`${R}/nova/node_modules/${m}`, `${A}/nova/node_modules/${m}`, { recursive: true });
 const M = 'models/sherpa-onnx-kws-zipformer-gigaspeech-3.3M-2024-01-01';
 fs.cpSync(`${R}/nova/${M}`, `${A}/nova/${M}`, { recursive: true, filter: s => !/test_wavs/.test(s) });
+if (fs.existsSync(R + '/nova/models/speaker')) fs.cpSync(R + '/nova/models/speaker', A + '/nova/models/speaker', { recursive: true }); // voice ID
 fs.cpSync(R + '/extension', A + '/extension', { recursive: true, filter: s => !/keys\.local\.json$/.test(s) });
 fs.writeFileSync(A + '/package.json', JSON.stringify({ name: 'novella', productName: 'Novella', version: '0.2.0', main: 'nova/main.js' }, null, 2));
 // checks

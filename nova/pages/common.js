@@ -69,3 +69,33 @@ const WALLS = {
 };
 function wallCss(s) { return s.wallpaper === 'custom' && s.wallImage ? `center / cover no-repeat url("${s.wallImage}")` : (WALLS[s.wallpaper] || WALLS[defaultWall()]).css; }
 const defaultWall = () => ({ street: 'burst', day: 'dots', classic: 'glow' }[document.documentElement.dataset.theme] || 'plain');
+
+// ---------- Voice ID: enrol by reading three sentences; then only that voice reaches Nova (shared by Settings and the walkthrough) ----------
+const ENROL_LINES = ['Nova, open my email and read me the newest message.', 'Find me the cheapest bus to Chennai for tomorrow night.', 'Play some quiet music while I finish this assignment.'];
+function voiceIdWidget() {
+  const box = el('div', { class: 'vid' }), status = el('p', { class: 'vid-status' }), lines = el('ol', { class: 'vid-lines' }), acts = el('div', { class: 'vid-acts' });
+  let enrolling = false;
+  async function draw(e) {
+    const s = await N.call('voiceid-status'), l = await get(['voiceIdOn', 'voiceIdStrict']);
+    if (!s.available) { status.textContent = 'The voice model isn\'t installed (npm run fetch-model in nova).'; acts.replaceChildren(); return; }
+    if (enrolling) {
+      const n = e?.takes || 0;
+      status.textContent = e?.tooShort ? 'That was a bit short. Read the whole sentence, then pause.' : `Read sentence ${n + 1} out loud, then pause. (${n} of 3 done)`;
+      lines.replaceChildren(...ENROL_LINES.map((t, i) => el('li', { class: i < n ? 'done' : i === n ? 'now' : '', text: t })));
+      acts.replaceChildren(el('button', { class: 'btn', text: 'Cancel', onclick: () => { enrolling = false; N.call('voiceid-cancel'); } }));
+      return;
+    }
+    lines.replaceChildren();
+    status.textContent = e?.failed ? e.failed : !s.enrolled ? 'Not set up. Nova hears anyone who says her name.'
+      : s.on ? `On: only your voice reaches Nova. ${s.ignored ? `${s.ignored} other voice${s.ignored === 1 ? '' : 's'} ignored since she started.` : ''}` : 'Your voice is saved, but voice ID is off.';
+    acts.replaceChildren(
+      el('button', { class: 'btn go', text: s.enrolled ? 'Record my voice again' : 'Set up my voice', onclick: async () => { const r = await N.call('voiceid-start'); if (r.ok) { enrolling = true; draw({ takes: 0 }); } else status.textContent = r.error; } }),
+      s.enrolled ? el('button', { class: 'btn', text: s.on ? 'Turn off' : 'Turn on', onclick: () => set({ voiceIdOn: s.on ? 'off' : 'on' }) }) : null,
+      s.enrolled ? el('button', { class: 'btn danger', text: 'Forget my voice', onclick: () => N.call('voiceid-clear') }) : null);
+    if (s.enrolled) acts.append(el('div', { style: 'margin-top:10px;width:100%' }, el('span', { class: 'muted', text: 'How strict: ' }), seg('voiceIdStrict', [['relaxed', 'Relaxed'], ['normal', 'Normal'], ['strict', 'Strict']], 'normal')));
+  }
+  N.onChange((c, area) => { if (area === 'session' && c.voiceEnrol) { const e = c.voiceEnrol.newValue || {}; if (e.done) enrolling = false; draw(e); } else if (c.voicePrint || c.voiceIdOn) draw(); });
+  box.append(status, lines, acts);
+  draw();
+  return box;
+}
