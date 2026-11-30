@@ -1,0 +1,134 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>AccessNull</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Anton&family=Atkinson+Hyperlegible:ital,wght@0,400;0,700;1,400&display=swap">
+<link rel="stylesheet" href="shell.css">
+</head>
+<body data-theme="street" data-tabs="top">
+<header id="chrome">
+  <div class="brand" aria-hidden="true"><span>Access</span>Null</div>
+  <nav id="tabs" class="tabs" role="tablist" aria-label="Tabs"></nav>
+  <div class="bar">
+    <button id="back" class="icon" aria-label="Back" title="Back (Alt+Left)"><svg viewBox="0 0 20 20"><path d="M12.5 4 6.5 10l6 6"/></svg></button>
+    <button id="fwd" class="icon" aria-label="Forward" title="Forward"><svg viewBox="0 0 20 20"><path d="M7.5 4l6 6-6 6"/></svg></button>
+    <button id="reload" class="icon" aria-label="Reload" title="Reload (F5)"><svg viewBox="0 0 20 20"><path d="M15.5 10a5.5 5.5 0 1 1-1.6-3.9M15.5 3.5v3.2h-3.2"/></svg></button>
+    <form id="addr" class="addr" role="search">
+      <label for="address" class="vh">Address, or ask Nova</label>
+      <svg class="lock" viewBox="0 0 20 20" aria-hidden="true"><rect x="5" y="9" width="10" height="7.5" rx="1.6"/><path d="M7.3 9V6.8a2.7 2.7 0 0 1 5.4 0V9"/></svg>
+      <input id="address" autocomplete="off" spellcheck="false" placeholder="Ask Nova, or type an address">
+    </form>
+    <button id="tasks" class="icon" aria-label="Show or hide tasks" title="Tasks (say “show tasks” / “hide tasks”)"><svg viewBox="0 0 20 20"><rect x="3" y="3.5" width="14" height="13" rx="3"/><path d="M12.5 3.5v13"/></svg></button>
+    <button id="look" class="icon look" aria-label="How this page looks" title="How this page looks"><span aria-hidden="true">Aa</span></button>
+    <button id="paint" class="icon" aria-label="Browser style: theme, colour, tabs" title="Browser style (say “make the browser purple”, “tabs on the side”)"><svg viewBox="0 0 20 20"><path d="M10 3a7 7 0 1 0 0 14c1.2 0 1.8-.8 1.4-1.9-.5-1.3.3-2.6 1.7-2.6H15a2.5 2.5 0 0 0 2-2.5C17 5.9 13.9 3 10 3Z"/><circle cx="6.6" cy="9" r="1"/><circle cx="9" cy="6.2" r="1"/><circle cx="12.6" cy="6.8" r="1"/></svg></button>
+    <button id="gear" class="icon" aria-label="Nova settings" title="Nova settings"><svg viewBox="0 0 20 20"><path d="M3.5 6h8M15 6h1.5M3.5 14h2M9 14h7.5"/><circle cx="13" cy="6" r="1.9"/><circle cx="7" cy="14" r="1.9"/></svg></button>
+  </div>
+  <div id="line" class="line">
+    <button id="orb" class="orb" aria-label="Talk to Nova (Alt+Shift+A)" aria-pressed="false"><i></i></button>
+    <div id="caption" role="status" aria-live="polite">
+      <p id="said" class="said"></p>
+      <p id="nova" class="nova">Press Alt Shift A and say what you want done.</p>
+    </div>
+    <div id="ask" class="ask" hidden>
+      <button id="yes" class="yes">Yes, go ahead</button>
+      <button id="no" class="no">No</button>
+    </div>
+    <div class="voice" aria-hidden="true"></div>
+  </div>
+  <!-- ponytail: placeholder chibi Nova (original SVG rig) until the real art lands; she perches on the tab strip with her gloves over its edge.
+       States come from body classes: listening, working, speaking, asking. -->
+  <div id="chibi" class="chibi" aria-hidden="true"><svg viewBox="0 0 80 80">
+    <g class="cb-all">
+      <path class="cb-body" d="M23 82C23 60 30 51 40 51s17 9 17 31Z"/>
+      <path d="M31 52c3 5 15 5 18 0" fill="none" stroke="var(--cb-line)" stroke-width="2"/>
+      <path d="M36 55v6M44 55v6" stroke="var(--cb-line)" stroke-width="1.6" stroke-linecap="round"/>
+      <circle cx="47" cy="66" r="3.4" fill="var(--cb-line)"/><circle cx="47" cy="66" r="1.4" class="cb-acc"/>
+      <g class="cb-head">
+        <path class="cb-hair" d="M20 34C18 14 30 7 40 7s22 7 20 27v10c-3-3-5-6-5-10H25c0 4-2 7-5 10Z"/>
+        <circle cx="40" cy="30" r="17" fill="#FFE1CF" stroke="var(--cb-line)" stroke-width="2.4"/>
+        <path class="cb-hair" d="M23 28c1-11 8-16 17-16s16 5 17 16c-4-5-8-8-11-9-2 5-9 7-15 4-2-1-4 0-6 2Z"/>
+        <path class="cb-acc" d="M44 13c3 2 5 5 6 8l-3-1c-1-3-2-5-3-7Z"/>
+        <g class="cb-eyes"><ellipse cx="33" cy="31" rx="2.7" ry="3.5"/><ellipse cx="47" cy="31" rx="2.7" ry="3.5"/>
+          <circle cx="34" cy="29.5" r="1" fill="#fff"/><circle cx="48" cy="29.5" r="1" fill="#fff"/></g>
+        <ellipse cx="28" cy="37" rx="2.6" ry="1.4" fill="#FF8FA3" opacity=".55"/><ellipse cx="52" cy="37" rx="2.6" ry="1.4" fill="#FF8FA3" opacity=".55"/>
+        <path class="cb-smile" d="M37 39q3 2.2 6 0" fill="none" stroke="#5A2A2A" stroke-width="1.4" stroke-linecap="round"/>
+        <ellipse class="cb-talk" cx="40" cy="39.5" rx="2.2" ry="1.8" fill="#5A2A2A"/>
+        <path d="M21 30C21 11 59 11 59 30" fill="none" stroke="var(--cb-line)" stroke-width="3.6"/>
+        <path d="M21 30C21 11 59 11 59 30" fill="none" class="cb-band" stroke-width="1.3"/>
+        <rect x="15.5" y="24" width="8" height="13" rx="3.6" fill="var(--cb-line)"/><rect class="cb-cup" x="17" y="26" width="5" height="9" rx="2.4"/>
+        <rect x="56.5" y="24" width="8" height="13" rx="3.6" fill="var(--cb-line)"/><rect class="cb-cup" x="58" y="26" width="5" height="9" rx="2.4"/>
+        <g class="cb-waves"><path d="M67 26q3 4.5 0 9"/><path d="M71 23q5 7.5 0 15"/></g>
+      </g>
+      <g class="cb-ml"><path d="M30 60C24 61 20 65 19 70" class="cb-arm-o"/><path d="M30 60C24 61 20 65 19 70" class="cb-arm"/><rect x="11" y="66" width="15" height="10" rx="5" fill="var(--cb-line)"/><path d="M15 68.5h7" class="cb-knuckle"/></g>
+      <g class="cb-mr"><path d="M50 60C56 61 60 65 61 70" class="cb-arm-o"/><path d="M50 60C56 61 60 65 61 70" class="cb-arm"/><rect x="54" y="66" width="15" height="10" rx="5" fill="var(--cb-line)"/><path d="M58 68.5h7" class="cb-knuckle"/></g>
+    </g>
+    <g class="cb-think"><circle cx="66" cy="10" r="2.2"/><circle cx="72" cy="7" r="2.2"/><circle cx="78" cy="4" r="2.2"/></g>
+    <g class="cb-q"><rect x="60" y="1" width="16" height="17" rx="4" transform="rotate(10 68 9)"/><text x="64.5" y="15" transform="rotate(10 68 9)">?</text></g>
+  </svg></div>
+</header>
+
+<div id="scrim" class="scrim" hidden></div>
+<section id="sheet-look" class="sheet" role="dialog" aria-labelledby="look-h" hidden>
+  <h2 id="look-h">How <span id="look-host">this page</span> looks to you</h2>
+  <p class="lede">Nova changes the page for you only. Say it too: “bigger text”, “dark mode”, “keep only the article”, “always show this site like this”.</p>
+  <div class="presets" role="group" aria-label="Styles">
+    <button data-p="bigger" aria-pressed="false">Bigger text</button>
+    <button data-p="huge" aria-pressed="false">Huge text</button>
+    <button data-p="contrast" aria-pressed="false">High contrast</button>
+    <button data-p="dark" aria-pressed="false">Dark</button>
+    <button data-p="dyslexia" aria-pressed="false">Easier to read</button>
+    <button data-p="calm" aria-pressed="false">No images or motion</button>
+    <button data-p="spacious" aria-pressed="false">More space</button>
+    <button data-p="focus" aria-pressed="false">Strong focus ring</button>
+  </div>
+  <form id="keep" class="keep">
+    <label for="keep-what">Keep only</label>
+    <div class="row"><input id="keep-what" placeholder="the article and the search box"><button>Keep only this</button></div>
+  </form>
+  <p id="hidden-count" class="note"></p>
+  <label class="switch"><input type="checkbox" id="save"> <span>Always show <b id="save-host">this site</b> like this</span></label>
+  <button id="original" class="plain">Show the original page</button>
+</section>
+
+<section id="sheet-style" class="sheet" role="dialog" aria-labelledby="style-h" hidden>
+  <h2 id="style-h">Your browser, your way</h2>
+  <p class="lede">Say it too: “make the browser purple”, “light theme”, “put the tabs on the side”, “hide your avatar”.</p>
+  <div class="field"><span>Theme</span>
+    <div class="seg" role="radiogroup" aria-label="Theme" data-key="theme">
+      <button role="radio" data-v="street" aria-checked="true">Street</button><button role="radio" data-v="day" aria-checked="false">Day</button><button role="radio" data-v="classic" aria-checked="false">Classic</button>
+    </div></div>
+  <div class="field"><span>Colour</span>
+    <div class="swatches" role="radiogroup" aria-label="Colour" id="swatches"></div>
+    <label class="custom"><input type="color" id="accent-pick"> <span>Pick any colour</span></label></div>
+  <div class="field"><span>Tabs</span>
+    <div class="seg" role="radiogroup" aria-label="Tabs" data-key="tabLayout">
+      <button role="radio" data-v="top" aria-checked="true">On top</button><button role="radio" data-v="side" aria-checked="false">On the side</button>
+    </div></div>
+  <label class="switch"><input type="checkbox" id="avatar"> <span>Show Nova on the tab strip</span></label>
+</section>
+
+<section id="sheet-settings" class="sheet" role="dialog" aria-labelledby="set-h" hidden>
+  <h2 id="set-h">Your assistant</h2>
+  <p class="lede">You can change all of this by voice: “call yourself Aria”, “speak Tamil”, “just do what I say”, “stop narrating”, “use a smarter model”, “speak faster”.</p>
+  <label class="field"><span>Her name</span><input id="name" class="text" maxlength="24" autocomplete="off" spellcheck="false"></label>
+  <label class="field"><span>Language</span>
+    <select id="lang">
+      <option value="en-IN">English</option><option value="hi-IN">हिन्दी</option><option value="ta-IN">தமிழ்</option>
+      <option value="kn-IN">ಕನ್ನಡ</option><option value="te-IN">తెలుగు</option>
+    </select></label>
+  <label class="switch"><input type="checkbox" id="confirm"> <span>Ask me before paying, ordering, sending or deleting</span></label>
+  <label class="switch"><input type="checkbox" id="narrate"> <span>Tell me what you're doing as you go</span></label>
+  <div class="field"><span>Thinking</span>
+    <div class="seg" role="radiogroup" aria-label="Thinking">
+      <button role="radio" data-tier="cheap" aria-checked="true">Quick</button><button role="radio" data-tier="smart" aria-checked="false">Careful</button>
+    </div></div>
+  <label class="field"><span>Speaking speed <output id="rate-out">1.0×</output></span><input type="range" id="rate" min="0.7" max="1.6" step="0.1" value="1"></label>
+  <p class="note">Nova never types passwords, card numbers or one-time codes. She hands those to you.</p>
+  <button id="open-dash" class="plain">Open the dashboard: spending, memory, sign-ins</button>
+</section>
+<script src="shell.js"></script>
+</body>
+</html>

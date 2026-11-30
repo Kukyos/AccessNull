@@ -1,0 +1,461 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>AccessNull Neon</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Anton&family=Atkinson+Hyperlegible:ital,wght@0,400;0,700;1,400&display=swap">
+<link rel="stylesheet" href="../chibi/chibi.css">
+<style>
+/* AccessNull "Neon": the default theme mock. Black chrome, one neon, slanted stickers with hard shadows, halftone, comic bubbles. */
+:root {
+  --ink: #09090B; --bar: #141418; --panel: #1D1D24; --wash: #26262F; --line: #34343E; --muted: #A4A4B0; --paper: #F4F4EF;
+  --neon: #D4FF2A; --on-neon: #09090B; --hot: #FF3B6B; --cyan: #2AD4FF; --tab-h: 52px; --rail: 64px; --side: 300px;
+  --dots: radial-gradient(rgba(255,255,255,.07) 1px, transparent 1.6px) 0 0 / 7px 7px;
+  --cb-line: #09090B; --muted-c: #A4A4B0;
+  font-family: "Atkinson Hyperlegible", "Segoe UI", system-ui, sans-serif; color: var(--paper);
+}
+* { box-sizing: border-box; }
+html, body { margin: 0; height: 100%; background: var(--ink); overflow: hidden; }
+button, input { font: inherit; color: inherit; }
+:focus-visible { outline: 3px solid var(--cyan); outline-offset: 2px; }
+.display { font-family: Anton, Impact, sans-serif; font-weight: 400; letter-spacing: .01em; line-height: .95; }
+
+/* ---------- window chrome ---------- */
+.win { position: fixed; inset: 0; display: grid; grid-template-rows: var(--tab-h) 54px auto 1fr; }
+.strip { position: relative; display: flex; align-items: flex-end; gap: 6px; padding: 0 150px 0 12px; background: var(--ink) var(--dots); }
+.tab { display: flex; align-items: center; gap: 8px; flex: 0 1 220px; min-width: 70px; height: 34px; margin-bottom: 7px; padding: 0 10px 0 14px; border: 2px solid var(--line); border-radius: 9px;
+  background: var(--wash); color: var(--muted); font-weight: 700; font-size: 14px; transform: skewX(-9deg); cursor: pointer; }
+.tab > * { transform: skewX(9deg); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; } .tab .x { margin-left: auto; opacity: .7; }
+.tab.on { background: var(--neon); color: var(--on-neon); border-color: #000; box-shadow: 4px 4px 0 #000; }
+.fav { width: 16px; height: 16px; border-radius: 4px; display: grid; place-items: center; font-size: 10px; font-weight: 700; color: #fff; flex: none; }
+.newtab { width: 34px; height: 34px; margin: 0 0 7px 2px; border: 2px dashed var(--line); border-radius: 9px; display: grid; place-items: center; color: var(--muted); font-size: 20px; background: none; }
+.cb-slot { flex: none; width: 66px; }
+.chibi { position: absolute; top: 0; height: var(--tab-h); width: calc(var(--tab-h) * 290 / 135); pointer-events: none; }
+.chibi svg { width: 100%; height: 100%; overflow: visible; }
+.winbtns { position: absolute; right: 0; top: 0; display: flex; } .winbtns span { width: 46px; height: 36px; display: grid; place-items: center; color: var(--muted); }
+
+.toolbar { display: flex; align-items: center; gap: 8px; padding: 0 12px; background: var(--bar); }
+.ib { width: 38px; height: 38px; border: 0; background: none; border-radius: 10px; display: grid; place-items: center; color: var(--paper); cursor: pointer; }
+.ib:hover { background: var(--wash); } .ib svg { width: 20px; height: 20px; fill: none; stroke: currentColor; stroke-width: 2; stroke-linecap: round; stroke-linejoin: round; }
+.orb { width: 40px; height: 40px; border-radius: 50%; border: 2px solid #000; background: var(--neon); box-shadow: 3px 3px 0 #000; display: grid; place-items: center; }
+.orb i { width: 14px; height: 14px; border-radius: 50%; background: var(--on-neon); }
+.addr { flex: 1; display: flex; align-items: center; gap: 10px; height: 40px; padding: 0 14px; border: 2px solid var(--line); border-radius: 12px; background: var(--ink); color: var(--muted); }
+.addr b { color: var(--paper); font-weight: 400; }
+
+.bmbar { display: flex; align-items: center; gap: 4px; padding: 4px 12px 6px; background: var(--bar); border-bottom: 2px solid #000; font-size: 13px; }
+.bm { display: flex; align-items: center; gap: 6px; padding: 4px 10px; border-radius: 8px; color: var(--muted); white-space: nowrap; }
+.bm:hover { background: var(--wash); color: var(--paper); }
+body.no-bm .bmbar { display: none; }
+
+/* ---------- body: icon rail + sidebar panel + page ---------- */
+.body { display: grid; grid-template-columns: var(--rail) auto 1fr; min-height: 0; }
+body.side-right .body { grid-template-columns: 1fr auto var(--rail); } body.side-right .rail { order: 3; } body.side-right .panel { order: 2; } body.side-right .page { order: 1; }
+body.no-side .rail, body.no-side .panel { display: none; } body.no-side .body { grid-template-columns: 1fr; }
+.rail { display: flex; flex-direction: column; align-items: center; gap: 6px; padding: 10px 0; background: var(--bar); border-right: 2px solid #000; }
+.rail .ib { width: 44px; height: 44px; border-radius: 12px; }
+.rail .ib.on { background: var(--neon); color: var(--on-neon); box-shadow: 3px 3px 0 #000; }
+.rail hr { width: 28px; border: 0; border-top: 2px solid var(--line); margin: 4px 0; }
+.rail .app { width: 30px; height: 30px; border-radius: 9px; display: grid; place-items: center; font-weight: 700; font-size: 14px; color: #fff; border: 2px solid #000; }
+.rail .grow { flex: 1; }
+.panel { width: 0; overflow: hidden; background: var(--panel); border-right: 2px solid #000; transition: width .35s cubic-bezier(.2,.9,.3,1.1); }
+body.panel-open .panel { width: var(--side); }
+.panel-in { width: var(--side); padding: 18px 16px; height: 100%; overflow: auto; }
+.panel h2 { font-family: Anton, sans-serif; font-weight: 400; font-size: 30px; margin: 0 0 14px; transform: skewX(-9deg); }
+.row { display: flex; align-items: center; gap: 10px; padding: 9px 10px; border-radius: 10px; color: var(--paper); }
+.row:hover { background: var(--wash); } .row small { color: var(--muted); display: block; font-size: 12px; }
+.panel .when { color: var(--muted); font-size: 13px; margin: 14px 10px 4px; }
+
+.page { position: relative; overflow: auto; min-width: 0; }
+.screen { display: none; min-height: 100%; } .screen.on { display: block; }
+
+/* ---------- start page: a comic panel you can talk to ---------- */
+.start { position: relative; min-height: 100%; padding: 26px 28px 28px; display: grid; grid-template-columns: minmax(0, 1.55fr) minmax(320px, 1fr); grid-template-rows: auto auto 1fr; gap: 22px 26px; }
+.wall { position: absolute; inset: 0; overflow: hidden; z-index: 0; background: #0E0E12; }
+.wall::before { content: ""; position: absolute; inset: -20%; background:
+  repeating-conic-gradient(from 0deg at 72% 30%, rgba(212,255,42,.09) 0 4deg, transparent 4deg 13deg); animation: spin 120s linear infinite; }
+.wall::after { content: ""; position: absolute; inset: 0; background: radial-gradient(circle at 72% 30%, rgba(212,255,42,.22), transparent 55%),
+  radial-gradient(rgba(212,255,42,.22) 1.4px, transparent 2px) 0 0 / 11px 11px; -webkit-mask: radial-gradient(circle at 72% 30%, #000 0, transparent 70%); mask: radial-gradient(circle at 72% 30%, #000 0, transparent 70%); }
+body.calm .wall::before { animation: none; }
+@keyframes spin { to { transform: rotate(360deg); } }
+.start > *:not(.wall) { position: relative; z-index: 1; }
+.hello { grid-column: 1; align-self: end; }
+.hello h1 { font-family: Anton, sans-serif; font-weight: 400; font-size: clamp(64px, 8.2vw, 150px); line-height: .9; margin: 0; transform: skewX(-9deg); transform-origin: left bottom;
+  color: var(--paper); text-shadow: 6px 6px 0 #000; }
+.hello p { font-size: 20px; color: var(--muted); margin: 14px 0 0 4px; }
+.today { grid-column: 2; grid-row: 1; align-self: end; display: grid; grid-template-columns: 1fr 1fr; gap: 12px; }
+.sticker { background: var(--panel); border: 2px solid #000; border-radius: 14px; box-shadow: 5px 5px 0 #000; padding: 14px 16px; }
+.sticker.neon { background: var(--neon); color: var(--on-neon); }
+.big { font-family: Anton, sans-serif; font-size: 52px; line-height: 1; }
+.sticker .lbl { font-size: 14px; color: var(--muted); margin-top: 4px; } .sticker.neon .lbl { color: #2B3300; }
+
+.ask { grid-column: 1 / -1; display: flex; align-items: center; gap: 16px; }
+.bubble { position: relative; flex: 1; display: flex; align-items: center; gap: 14px; background: var(--paper); color: var(--ink); border: 3px solid #000; border-radius: 22px; box-shadow: 6px 6px 0 #000; padding: 14px 18px; }
+.bubble::before { content: ""; position: absolute; left: -22px; top: 50%; width: 26px; height: 22px; background: var(--paper); border-left: 3px solid #000; border-bottom: 3px solid #000; clip-path: polygon(0 100%, 100% 0, 100% 100%); transform: translateY(-50%); }
+.bubble input { flex: 1; border: 0; background: none; outline: none; font-size: 22px; font-weight: 700; color: var(--ink); }
+.bubble input::placeholder { color: #55555F; font-weight: 400; }
+.mic { width: 48px; height: 48px; border-radius: 50%; border: 2px solid #000; background: var(--neon); box-shadow: 3px 3px 0 #000; display: grid; place-items: center; }
+.mic svg { width: 22px; height: 22px; stroke: var(--on-neon); fill: none; stroke-width: 2.4; stroke-linecap: round; }
+.novabig { width: 120px; height: 150px; flex: none; }
+.novabig svg { width: 100%; height: 100%; overflow: visible; }
+.tries { display: flex; gap: 8px; flex-wrap: wrap; margin-top: 10px; }
+.try { border: 2px solid var(--line); background: var(--panel); border-radius: 999px; padding: 6px 14px; font-size: 14px; color: var(--paper); cursor: pointer; }
+.try:hover { border-color: var(--neon); }
+
+.dial { grid-column: 1; display: grid; grid-template-columns: repeat(auto-fill, minmax(118px, 1fr)); gap: 16px; align-content: start; }
+.tile { display: grid; justify-items: center; gap: 10px; padding: 18px 8px 14px; background: var(--panel); border: 2px solid #000; border-radius: 16px; box-shadow: 5px 5px 0 #000; transform: skewX(-6deg); cursor: pointer;
+  transition: transform .15s cubic-bezier(.2,.9,.3,1.6), box-shadow .15s; }
+.tile > * { transform: skewX(6deg); }
+.tile:hover { transform: skewX(-6deg) translate(-2px, -3px); box-shadow: 8px 8px 0 #000; }
+.tile .ic { width: 52px; height: 52px; border-radius: 14px; border: 2px solid #000; display: grid; place-items: center; font-family: Anton, sans-serif; font-size: 26px; color: #fff; }
+.tile span:last-child { font-weight: 700; font-size: 15px; }
+.tile.add .ic { background: none; border: 2px dashed var(--line); color: var(--muted); }
+.side-col { grid-column: 2; grid-row: 3; display: grid; gap: 16px; align-content: start; }
+.side-col h3 { font-family: Anton, sans-serif; font-weight: 400; font-size: 26px; margin: 0 0 6px; transform: skewX(-9deg); }
+.task { display: flex; align-items: center; gap: 10px; padding: 8px 0; border-top: 2px solid var(--line); }
+.task:first-of-type { border-top: 0; }
+.pill { margin-left: auto; font-size: 12px; font-weight: 700; padding: 3px 10px; border-radius: 999px; border: 2px solid #000; }
+.pill.done { background: var(--neon); color: var(--on-neon); } .pill.run { background: var(--cyan); color: #000; } .pill.next { background: var(--wash); color: var(--paper); border-color: var(--line); }
+
+/* ---------- settings: everything, fitted ---------- */
+.settings { display: grid; grid-template-columns: 230px minmax(0, 1fr) 380px; min-height: 100%; }
+.snav { background: var(--bar); border-right: 2px solid #000; padding: 22px 12px; }
+.snav h1 { font-family: Anton, sans-serif; font-weight: 400; font-size: 40px; margin: 0 8px 14px; transform: skewX(-9deg); }
+.snav input { width: 100%; height: 40px; border: 2px solid var(--line); border-radius: 10px; background: var(--ink); padding: 0 12px; margin-bottom: 12px; }
+.snav a { display: block; padding: 9px 12px; border-radius: 10px; color: var(--muted); text-decoration: none; font-weight: 700; }
+.snav a.on { background: var(--neon); color: var(--on-neon); box-shadow: 3px 3px 0 #000; transform: skewX(-6deg); }
+.scontent { padding: 24px 26px; display: grid; grid-template-columns: repeat(auto-fill, minmax(320px, 1fr)); gap: 20px; align-content: start; }
+.scontent h2 { grid-column: 1 / -1; font-family: Anton, sans-serif; font-weight: 400; font-size: 34px; margin: 6px 0 -6px; transform: skewX(-9deg); }
+.card h3 { margin: 0 0 4px; font-size: 18px; } .card p { margin: 0 0 12px; color: var(--muted); font-size: 14px; line-height: 1.4; }
+.seg { display: flex; flex-wrap: wrap; gap: 8px; }
+.seg button { border: 2px solid var(--line); background: var(--wash); border-radius: 10px; padding: 8px 14px; font-weight: 700; cursor: pointer; }
+.seg button[aria-pressed=true] { background: var(--neon); color: var(--on-neon); border-color: #000; box-shadow: 3px 3px 0 #000; }
+.sw { width: 36px; height: 36px; border-radius: 50%; border: 2px solid #000; cursor: pointer; padding: 0; }
+.sw[aria-pressed=true] { outline: 3px solid var(--paper); outline-offset: 2px; }
+.walls { display: grid; grid-template-columns: repeat(4, 1fr); gap: 8px; }
+.walls button { aspect-ratio: 16/10; border: 2px solid #000; border-radius: 10px; cursor: pointer; padding: 0; }
+.walls button[aria-pressed=true] { outline: 3px solid var(--neon); outline-offset: 2px; }
+.say { margin-top: 10px; font-size: 13px; color: var(--muted); } .say q { color: var(--neon); }
+.preview-col { background: var(--bar); border-left: 2px solid #000; padding: 22px 20px; }
+.preview-col h3 { font-family: Anton, sans-serif; font-weight: 400; font-size: 26px; margin: 0 0 12px; transform: skewX(-9deg); }
+
+/* the mini browser: a live preview that repaints with every choice; sized in container units so it scales */
+.mini-wrap { container-type: inline-size; width: 100%; }
+.mini { --m-neon: var(--neon); border: 2px solid #000; border-radius: 12px; overflow: hidden; box-shadow: 6px 6px 0 #000; background: #0E0E12; aspect-ratio: 16/10; display: grid; grid-template-rows: 4.2cqw 3.6cqw 2.2cqw 1fr; }
+.mini .ms { background: var(--ink); display: flex; align-items: end; gap: .8cqw; padding: 0 1.2cqw; }
+.mini .mt { width: 11cqw; height: 2.6cqw; margin-bottom: .6cqw; border-radius: .7cqw; background: var(--wash); transform: skewX(-9deg); } .mini .mt.on { background: var(--m-neon); }
+.mini .mb { background: var(--bar); position: relative; } .mini .mb::after { content: ""; position: absolute; left: 12cqw; right: 2cqw; top: .7cqw; bottom: .7cqw; border-radius: .8cqw; background: var(--ink); }
+.mini .mbm { background: var(--bar) repeating-linear-gradient(90deg, #3A3A44 0 6cqw, transparent 6cqw 8cqw) 1.2cqw .7cqw / 60cqw .8cqw no-repeat; border-bottom: 1px solid #000; }
+.mini .mm { display: grid; grid-template-columns: 4cqw 16cqw 1fr; min-height: 0; }
+.mini .mr { background: var(--bar) radial-gradient(circle, var(--m-neon) 0 1cqw, transparent 1.1cqw) center 2cqw / 4cqw 4cqw no-repeat; }
+.mini .mp { background: var(--panel) repeating-linear-gradient(#34343E 0 1cqw, transparent 1cqw 3.4cqw) 1.5cqw 4cqw / 12cqw 70% no-repeat; }
+.mini .mpage { background:
+  linear-gradient(var(--paper), var(--paper)) 4cqw 4cqw / 30cqw 5cqw no-repeat,
+  linear-gradient(var(--m-neon), var(--m-neon)) calc(100% - 4cqw) 5cqw / 12cqw 5cqw no-repeat,
+  linear-gradient(var(--paper), var(--paper)) 4cqw 13cqw / calc(100% - 8cqw) 3.4cqw no-repeat,
+  repeating-linear-gradient(90deg, #26262F 0 7cqw, transparent 7cqw 9cqw) 4cqw 20cqw / 44cqw 7cqw no-repeat,
+  radial-gradient(circle at 72% 30%, color-mix(in srgb, var(--m-neon) 30%, transparent), transparent 60%), #111; }
+.mini.tabs-side .ms { visibility: hidden; overflow: hidden; } .mini.tabs-side { grid-template-rows: 0 3.6cqw 2.2cqw 1fr; }
+.mini.tabs-side .mp { background: var(--panel) repeating-linear-gradient(#26262F 0 2.4cqw, transparent 2.4cqw 3.2cqw) 1.2cqw 1.5cqw / 13.5cqw 80% no-repeat; }
+.mini.tabs-side .mp::before { content: ""; display: block; margin: .9cqw 1.2cqw 0; width: 13.5cqw; height: 2.4cqw; border-radius: .6cqw; background: var(--m-neon); }
+.mini.no-side .mm { grid-template-columns: 1fr; } .mini.no-side .mr, .mini.no-side .mp { display: none; }
+.mini.no-side.tabs-side .mm { grid-template-columns: 16cqw 1fr; } .mini.no-side.tabs-side .mp { display: block; }
+.mini.side-right .mm { grid-template-columns: 1fr 16cqw 4cqw; } .mini.side-right .mpage { order: 1; } .mini.side-right .mp { order: 2; } .mini.side-right .mr { order: 3; }
+.mini.no-bm .mbm { visibility: hidden; overflow: hidden; border: 0; } .mini.no-bm { grid-template-rows: 4.2cqw 3.6cqw 0 1fr; } .mini.no-bm.tabs-side { grid-template-rows: 0 3.6cqw 0 1fr; }
+
+/* ---------- walkthrough: Nova asks, the browser changes behind her ---------- */
+.walk { position: fixed; inset: 0; z-index: 50; display: none; grid-template-columns: minmax(0, 1fr) minmax(0, 1.1fr); background: var(--ink); }
+body.walking .walk { display: grid; }
+.walk-left { position: relative; display: grid; grid-template-rows: auto 1fr auto; padding: 26px 30px; background: var(--ink) var(--dots); border-right: 3px solid #000; }
+.steps { display: flex; gap: 6px; flex-wrap: wrap; }
+.steps span { padding: 5px 12px; border: 2px solid var(--line); border-radius: 8px; transform: skewX(-9deg); color: var(--muted); font-size: 13px; font-weight: 700; }
+.steps span.done { border-color: #000; background: var(--wash); color: var(--paper); } .steps span.on { background: var(--neon); color: var(--on-neon); border-color: #000; box-shadow: 3px 3px 0 #000; }
+.qa { display: grid; grid-template-columns: 200px 1fr; gap: 20px; align-items: center; align-content: center; }
+.walk .novafull { width: 200px; height: 300px; } .walk .novafull svg { width: 100%; height: 100%; overflow: visible; }
+.qa .bubble { flex-direction: column; align-items: stretch; padding: 22px 24px; }
+.qa h2 { font-family: Anton, sans-serif; font-weight: 400; font-size: clamp(34px, 3.4vw, 54px); margin: 0; line-height: 1; }
+.qa .bubble p { margin: 10px 0 0; font-size: 17px; color: #3A3A44; }
+.opts { grid-column: 1 / -1; display: grid; grid-template-columns: repeat(auto-fit, minmax(170px, 1fr)); gap: 14px; }
+.opt { text-align: left; background: var(--panel); border: 2px solid var(--line); border-radius: 16px; padding: 14px; cursor: pointer; display: grid; gap: 10px; }
+.opt[aria-pressed=true] { background: var(--neon); color: var(--on-neon); border-color: #000; box-shadow: 5px 5px 0 #000; transform: skewX(-4deg); }
+.opt b { font-size: 18px; } .opt small { font-size: 13px; opacity: .8; }
+.opt .mini { aspect-ratio: 16/10; box-shadow: none; }
+.walk-foot { display: flex; align-items: center; gap: 12px; }
+.btn { border: 2px solid #000; border-radius: 12px; padding: 12px 22px; font-weight: 700; font-size: 17px; cursor: pointer; background: var(--wash); }
+.btn.go { background: var(--neon); color: var(--on-neon); box-shadow: 4px 4px 0 #000; }
+.btn.ghost { border-color: transparent; background: none; color: var(--muted); }
+.walk-right { position: relative; display: grid; place-items: center; padding: 34px; background: #0E0E12; overflow: hidden; }
+
+.walk-right .cap { position: absolute; left: 34px; bottom: 26px; color: var(--muted); }
+
+/* ---------- splash ---------- */
+.splash { position: fixed; inset: 0; z-index: 60; display: none; place-items: center; background: #000; overflow: hidden; }
+body.splashing .splash { display: grid; }
+.splash .word { font-family: Anton, sans-serif; font-size: clamp(80px, 13vw, 220px); transform: skewX(-9deg); position: relative; color: var(--paper); }
+.splash .word span { color: var(--neon); }
+.splash .word::before, .splash .word::after { content: attr(data-t); position: absolute; inset: 0; mix-blend-mode: screen; }
+.splash .word::before { color: var(--hot); animation: gl1 .9s steps(2) 3; } .splash .word::after { color: var(--cyan); animation: gl2 .9s steps(2) 3; }
+.splash .burst { position: absolute; inset: -30%; background: repeating-conic-gradient(rgba(212,255,42,.14) 0 5deg, transparent 5deg 15deg); animation: spin 18s linear infinite; }
+body.splashing .splash .word { animation: pop .6s cubic-bezier(.2,.9,.3,1.5) both; }
+@keyframes pop { from { transform: skewX(-9deg) scale(.4); opacity: 0; } }
+@keyframes gl1 { 0% { transform: translate(-6px, 2px); clip-path: inset(10% 0 60% 0); } 100% { transform: translate(0); clip-path: inset(100% 0 0 0); } }
+@keyframes gl2 { 0% { transform: translate(6px, -2px); clip-path: inset(55% 0 15% 0); } 100% { transform: translate(0); clip-path: inset(100% 0 0 0); } }
+
+/* mock controls (not part of the design) */
+.mockbar { position: fixed; right: 14px; bottom: 14px; z-index: 100; display: flex; gap: 4px; padding: 5px; background: rgba(20,20,24,.92); border: 1px solid #444; border-radius: 12px; font-size: 13px; }
+.mockbar button { border: 0; background: none; padding: 6px 10px; border-radius: 8px; cursor: pointer; color: #ccc; }
+.mockbar button.on { background: #fff; color: #000; }
+@media (prefers-reduced-motion: reduce) { *, *::before, *::after { animation: none !important; transition: none !important; } }
+</style>
+</head>
+<body class="panel-open">
+<div class="win">
+  <!-- tab strip: Nova sits behind it (the live rig from chibi.js) -->
+  <div class="strip" id="strip">
+    <div class="tab"><span class="fav" style="background:#FF0033">▶</span><span>YouTube</span><span class="x">×</span></div>
+    <div class="tab"><span class="fav" style="background:#E0144C">r</span><span>redBus: Bengaluru → Chennai</span><span class="x">×</span></div>
+    <div class="tab on"><span class="fav" style="background:#09090B;color:var(--neon)">N</span><span>New tab</span><span class="x">×</span></div>
+    <button class="newtab" aria-label="New tab">+</button><span class="cb-slot" id="slot"></span>
+    <div class="chibi" id="chibi"></div>
+    <div class="winbtns" aria-hidden="true"><span>—</span><span>☐</span><span>✕</span></div>
+  </div>
+  <div class="toolbar">
+    <button class="ib" aria-label="Back"><svg viewBox="0 0 20 20"><path d="M12.5 4 6.5 10l6 6"/></svg></button>
+    <button class="ib" aria-label="Forward"><svg viewBox="0 0 20 20"><path d="M7.5 4l6 6-6 6"/></svg></button>
+    <button class="ib" aria-label="Reload"><svg viewBox="0 0 20 20"><path d="M15.5 10a5.5 5.5 0 1 1-1.6-3.9M15.5 3.5v3.2h-3.2"/></svg></button>
+    <span class="orb" title="Nova is listening"><i></i></span>
+    <div class="addr"><svg width="16" height="16" viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="2"><rect x="5" y="9" width="10" height="7.5" rx="1.6"/><path d="M7.3 9V6.8a2.7 2.7 0 0 1 5.4 0V9"/></svg><span>Ask Nova, or type an address</span></div>
+    <button class="ib" aria-label="Bookmark this page"><svg viewBox="0 0 20 20"><path d="M6 3.5h8v13l-4-3-4 3Z"/></svg></button>
+    <button class="ib" aria-label="Downloads"><svg viewBox="0 0 20 20"><path d="M10 3.5v9M6 9l4 4 4-4M4 16.5h12"/></svg></button>
+    <button class="ib" aria-label="Settings" onclick="show('settings')"><svg viewBox="0 0 20 20"><path d="M3.5 6h8M15 6h1.5M3.5 14h2M9 14h7.5"/><circle cx="13" cy="6" r="1.9"/><circle cx="7" cy="14" r="1.9"/></svg></button>
+  </div>
+  <nav class="bmbar" aria-label="Bookmarks">
+    <a class="bm"><span class="fav" style="background:#25D366">W</span>WhatsApp</a><a class="bm"><span class="fav" style="background:#EA4335">M</span>Gmail</a>
+    <a class="bm"><span class="fav" style="background:#555">W</span>Wikipedia</a><a class="bm"><span class="fav" style="background:#E0144C">r</span>redBus</a>
+    <a class="bm"><span class="fav" style="background:#1DB954">S</span>Spotify</a><a class="bm"><span class="fav" style="background:#7B4BEA">📁</span>College</a><a class="bm"><span class="fav" style="background:#2AD4FF;color:#000">📁</span>Hackathon</a>
+  </nav>
+  <div class="body">
+    <!-- sidebar: built-ins and the user's own web apps -->
+    <aside class="rail" aria-label="Sidebar">
+      <button class="ib on" data-panel="nova" aria-label="Nova"><svg viewBox="0 0 20 20"><circle cx="10" cy="10" r="6.5"/><circle cx="10" cy="10" r="2.4"/></svg></button>
+      <button class="ib" data-panel="bookmarks" aria-label="Bookmarks"><svg viewBox="0 0 20 20"><path d="M6 3.5h8v13l-4-3-4 3Z"/></svg></button>
+      <button class="ib" data-panel="history" aria-label="History"><svg viewBox="0 0 20 20"><circle cx="10" cy="10" r="6.5"/><path d="M10 6.5V10l2.5 1.5"/></svg></button>
+      <button class="ib" data-panel="downloads" aria-label="Downloads"><svg viewBox="0 0 20 20"><path d="M10 3.5v9M6 9l4 4 4-4M4 16.5h12"/></svg></button>
+      <button class="ib" data-panel="notes" aria-label="Notes"><svg viewBox="0 0 20 20"><path d="M5 3.5h10v13H5zM7.5 7.5h5M7.5 10.5h5M7.5 13.5h3"/></svg></button>
+      <hr>
+      <button class="ib" aria-label="WhatsApp"><span class="app" style="background:#25D366">W</span></button>
+      <button class="ib" aria-label="Spotify"><span class="app" style="background:#1DB954">S</span></button>
+      <button class="ib" aria-label="Discord"><span class="app" style="background:#5865F2">D</span></button>
+      <button class="ib" aria-label="Add a web app"><svg viewBox="0 0 20 20"><path d="M10 4.5v11M4.5 10h11"/></svg></button>
+      <span class="grow"></span>
+      <button class="ib" aria-label="Settings" onclick="show('settings')"><svg viewBox="0 0 20 20"><path d="M3.5 6h8M15 6h1.5M3.5 14h2M9 14h7.5"/><circle cx="13" cy="6" r="1.9"/><circle cx="7" cy="14" r="1.9"/></svg></button>
+    </aside>
+    <aside class="panel" aria-label="Sidebar panel"><div class="panel-in" id="panel-in"></div></aside>
+
+    <main class="page">
+      <!-- ===== start page ===== -->
+      <section class="screen on" id="s-start">
+        <div class="start">
+          <div class="wall" aria-hidden="true"></div>
+          <div class="hello"><h1 id="greet">Evening, Armaan.</h1><p>Two errands done today. One running.</p></div>
+          <div class="today">
+            <div class="sticker neon"><div class="big" id="clock">7:42</div><div class="lbl">Saturday, 30 November</div></div>
+            <div class="sticker"><div class="big">24°</div><div class="lbl">Bengaluru, clear tonight</div></div>
+          </div>
+          <div class="ask">
+            <div class="novabig" id="novabig"></div>
+            <div style="flex:1">
+              <div class="bubble"><input aria-label="Ask Nova" placeholder="What are we doing today?"><span class="mic" aria-label="Talk to Nova"><svg viewBox="0 0 20 20"><rect x="7" y="2.5" width="6" height="10" rx="3"/><path d="M4.5 9.5a5.5 5.5 0 0 0 11 0M10 15v2.5"/></svg></span></div>
+              <div class="tries"><button class="try">Book the cheapest bus to Chennai tomorrow night</button><button class="try">Read my unread mail</button><button class="try">Play lofi on YouTube, no ads</button><button class="try">Make the browser pink</button></div>
+            </div>
+          </div>
+          <div class="dial">
+            <div class="tile"><span class="ic" style="background:#FF0033">▶</span><span>YouTube</span></div>
+            <div class="tile"><span class="ic" style="background:#25D366">W</span><span>WhatsApp</span></div>
+            <div class="tile"><span class="ic" style="background:#EA4335">M</span><span>Gmail</span></div>
+            <div class="tile"><span class="ic" style="background:#E0144C">r</span><span>redBus</span></div>
+            <div class="tile"><span class="ic" style="background:#555">W</span><span>Wikipedia</span></div>
+            <div class="tile"><span class="ic" style="background:#1DB954">S</span><span>Spotify</span></div>
+            <div class="tile"><span class="ic" style="background:#FF9900">a</span><span>Amazon</span></div>
+            <div class="tile"><span class="ic" style="background:#4285F4">G</span><span>Maps</span></div>
+            <div class="tile"><span class="ic" style="background:#0A66C2">in</span><span>LinkedIn</span></div>
+            <div class="tile"><span class="ic" style="background:#7B4BEA">D</span><span>Devnovate</span></div>
+            <div class="tile add"><span class="ic">+</span><span>Add a site</span></div>
+          </div>
+          <div class="side-col">
+            <div class="sticker"><h3>Nova's errands</h3>
+              <div class="task">Find a bus to Chennai, under ₹900 <span class="pill run">Running</span></div>
+              <div class="task">Download 7-Zip from the official site <span class="pill done">Done</span></div>
+              <div class="task">Summarise the hackathon rules <span class="pill done">Done</span></div>
+              <div class="task">Make the text on this page bigger <span class="pill next">After the bus</span></div>
+            </div>
+            <div class="sticker"><h3>Pick up where you left off</h3>
+              <div class="task"><span class="fav" style="background:#555">W</span>Octopus, Wikipedia <span class="pill next">2 h ago</span></div>
+              <div class="task"><span class="fav" style="background:#FF0033">▶</span>lofi hip hop radio <span class="pill next">Yesterday</span></div>
+            </div>
+          </div>
+        </div>
+      </section>
+
+      <!-- ===== settings ===== -->
+      <section class="screen" id="s-settings">
+        <div class="settings">
+          <nav class="snav" aria-label="Settings sections">
+            <h1>Settings</h1>
+            <input placeholder="Search settings" aria-label="Search settings">
+            <a class="on">Look and theme</a><a>Layout and panes</a><a>Start page</a><a>Sidebar apps</a><a>Bookmarks</a><a>Sound and motion</a>
+            <a>Nova</a><a>Voice and listening</a><a>Search engine</a><a>Privacy and site permissions</a><a>Passwords</a><a>Downloads</a><a>Keyboard shortcuts</a><a>Extensions</a><a>Import from Chrome or Edge</a><a>Accessibility</a><a>Plan and spending</a>
+          </nav>
+          <div class="scontent">
+            <h2>Look and theme</h2>
+            <div class="sticker card"><h3>Theme</h3><p>The whole browser: tabs, toolbar, sidebar and Nova's pages.</p>
+              <div class="seg" data-set="theme"><button aria-pressed="true">Neon</button><button>Day</button><button>Classic</button></div>
+              <div class="say">Or say <q>use the day theme</q></div></div>
+            <div class="sticker card"><h3>Accent colour</h3><p>The one loud colour. Text on it switches to black or white for contrast.</p>
+              <div class="seg" id="swatches"></div><div class="say">Or say <q>make the browser pink</q></div></div>
+            <div class="sticker card"><h3>Wallpaper</h3><p>Behind the start page. Animated ones go still in Calm mode.</p>
+              <div class="walls" id="walls"></div><div class="say">Or say <q>change my wallpaper</q></div></div>
+            <div class="sticker card"><h3>Personality</h3><p>Loud: sounds, bursts and Nova's antics. Calm: quiet chrome, Nova stays still unless you talk.</p>
+              <div class="seg" data-set="calm"><button aria-pressed="true" data-v="loud">Loud</button><button data-v="calm">Calm</button></div>
+              <div class="say">Or say <q>tone it down</q></div></div>
+            <h2>Layout and panes</h2>
+            <div class="sticker card"><h3>Tabs</h3><p>Along the top, or a list down the side.</p>
+              <div class="seg" data-set="tabs"><button aria-pressed="true" data-v="top">On top</button><button data-v="side">Down the side</button></div></div>
+            <div class="sticker card"><h3>Sidebar</h3><p>Bookmarks, history, downloads, notes and your web apps, one click away.</p>
+              <div class="seg" data-set="side"><button aria-pressed="true" data-v="left">Left</button><button data-v="right">Right</button><button data-v="off">Off</button></div></div>
+            <div class="sticker card"><h3>Bookmarks bar</h3><p>Under the address bar.</p>
+              <div class="seg" data-set="bm"><button aria-pressed="true" data-v="on">Always</button><button data-v="newtab">On new tabs</button><button data-v="off">Never</button></div></div>
+            <div class="sticker card"><h3>When AccessNull starts</h3><p>What opens first.</p>
+              <div class="seg"><button aria-pressed="true">Nova's start page</button><button>Where I left off</button><button>A site of my choice</button></div></div>
+          </div>
+          <aside class="preview-col"><h3>Live preview</h3><div class="mini-wrap"><div class="mini" id="mini-set"><div class="ms"><span class="mt"></span><span class="mt on"></span><span class="mt"></span></div><div class="mb"></div><div class="mbm"></div><div class="mm"><div class="mr"></div><div class="mp"></div><div class="mpage"></div></div></div></div>
+            <p class="say" style="margin-top:18px">Every setting here is also a sentence. Nova changes it while you watch.</p></aside>
+        </div>
+      </section>
+    </main>
+  </div>
+</div>
+
+<!-- ===== first-run walkthrough ===== -->
+<div class="walk" role="dialog" aria-label="Set up AccessNull">
+  <div class="walk-left">
+    <div class="steps" id="steps"></div>
+    <div class="qa">
+      <div class="novafull" id="novafull"></div>
+      <div class="bubble"><h2 id="wq"></h2><p id="wsub"></p></div>
+      <div class="opts" id="wopts"></div>
+    </div>
+    <div class="walk-foot"><button class="btn ghost" onclick="walkEnd()">Skip setup, use the default look</button><span style="flex:1"></span>
+      <button class="btn" onclick="walkStep(-1)">Back</button><button class="btn go" onclick="walkStep(1)">Next</button></div>
+  </div>
+  <div class="walk-right"><div class="mini-wrap" style="max-width:980px"><div class="mini" id="mini-walk"><div class="ms"><span class="mt"></span><span class="mt on"></span><span class="mt"></span></div><div class="mb"></div><div class="mbm"></div><div class="mm"><div class="mr"></div><div class="mp"></div><div class="mpage"></div></div></div></div>
+    <div class="cap">Your browser, changing as you choose</div></div>
+</div>
+
+<div class="splash" aria-hidden="true"><div class="burst"></div><div class="word" data-t="ACCESSNULL">ACCESS<span>NULL</span></div></div>
+
+<div class="mockbar" role="toolbar" aria-label="Mock screens">
+  <button data-go="start" class="on">Start page</button><button data-go="settings">Settings</button><button data-go="walk">Walkthrough</button><button data-go="splash">Splash</button>
+  <button data-go="sleep">Nova sleeps</button><button data-go="talk">Nova talks</button>
+</div>
+
+<script src="../chibi/chibi.js"></script>
+<script>
+const $ = id => document.getElementById(id), B = document.body;
+const rig = Chibi.mount($('chibi'));
+const big = Chibi.mount($('novabig'), { mode: 'preview' }), full = Chibi.mount($('novafull'), { mode: 'preview' });
+[rig, big, full].forEach(r => r.setLook(Chibi.PRESETS.Cyber));
+const place = () => { $('chibi').style.left = $('slot').offsetLeft + 'px'; };
+place(); addEventListener('resize', place);
+const tick = () => { const d = new Date(); $('clock').textContent = d.toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' }).replace(/\s?[AP]M/i, '');
+  const h = d.getHours(); $('greet').textContent = (h < 12 ? 'Morning' : h < 17 ? 'Afternoon' : 'Evening') + ', Armaan.'; };
+tick(); setInterval(tick, 20000);
+
+// ---- state that both settings and the walkthrough change; the real browser and the mini previews follow it ----
+const S = { tabs: 'top', side: 'left', bm: 'on', calm: 'loud', accent: '#D4FF2A' };
+const ACCENTS = ['#D4FF2A', '#FFD400', '#FF7A1A', '#FF3B8D', '#A66BFF', '#4D8BFF', '#2AD4FF', '#3DFF8B'];
+function apply() {
+  B.classList.toggle('no-side', S.side === 'off'); B.classList.toggle('side-right', S.side === 'right'); B.classList.toggle('no-bm', S.bm === 'off');
+  B.classList.toggle('calm', S.calm === 'calm');
+  document.documentElement.style.setProperty('--neon', S.accent);
+  for (const m of document.querySelectorAll('.mini')) {
+    if (m.dataset.fixed) continue;
+    m.classList.toggle('tabs-side', S.tabs === 'side'); m.classList.toggle('no-side', S.side === 'off'); m.classList.toggle('no-bm', S.bm === 'off'); m.classList.toggle('side-right', S.side === 'right');
+  }
+  for (const g of document.querySelectorAll('[data-set]')) for (const b of g.children) if (b.dataset.v) b.setAttribute('aria-pressed', String(S[g.dataset.set] === b.dataset.v));
+  for (const b of $('swatches').children) b.setAttribute('aria-pressed', String(b.dataset.c === S.accent));
+}
+for (const g of document.querySelectorAll('[data-set]')) for (const b of g.children) b.onclick = () => { if (b.dataset.v) { S[g.dataset.set] = b.dataset.v; apply(); } else { for (const x of g.children) x.setAttribute('aria-pressed', String(x === b)); } };
+for (const c of ACCENTS) { const b = Object.assign(document.createElement('button'), { className: 'sw', title: c }); b.style.background = c; b.dataset.c = c; b.onclick = () => { S.accent = c; apply(); }; $('swatches').append(b); }
+const WALLS = ['radial-gradient(circle at 70% 30%, #D4FF2A55, transparent 60%), #0E0E12', 'repeating-conic-gradient(#FF3B8D33 0 5deg, transparent 5deg 15deg), #120A10', 'linear-gradient(135deg, #2AD4FF44, #A66BFF44), #0B0B12', 'radial-gradient(#fff2 1px, transparent 1.6px) 0 0/8px 8px, #15151A',
+  'radial-gradient(circle at 30% 70%, #FF7A1A55, transparent 60%), #120E0A', 'linear-gradient(#0E0E12, #1D2B00)', 'conic-gradient(from 90deg, #D4FF2A22, #2AD4FF22, #FF3B8D22, #D4FF2A22), #0E0E12', '#0E0E12'];
+WALLS.forEach((w, i) => { const b = document.createElement('button'); b.style.background = w; b.setAttribute('aria-label', 'Wallpaper ' + (i + 1)); b.setAttribute('aria-pressed', String(!i)); b.onclick = () => { for (const x of $('walls').children) x.setAttribute('aria-pressed', String(x === b)); }; $('walls').append(b); });
+
+// ---- sidebar panels ----
+const PANELS = {
+  nova: `<h2>Nova</h2><div class="row">🎧 <div>Listening for her name<small>Say “Nova, …” or press Alt+Shift+A</small></div></div><div class="when">Running now</div>
+    <div class="row">🚌 <div>Bus to Chennai under ₹900<small>Comparing 14 buses on redBus</small></div></div><div class="when">Up next</div><div class="row">🔠 <div>Bigger text on this page<small>Right after the bus</small></div></div>
+    <div class="when">Today</div><div class="row">✅ <div>Downloaded 7-Zip<small>Official site, 1.5 MB, 2:10 PM</small></div></div><div class="row">✅ <div>Summarised the hackathon rules<small>11:02 AM</small></div></div>`,
+  bookmarks: `<h2>Bookmarks</h2><div class="row">📁 <div>College<small>12 bookmarks</small></div></div><div class="row">📁 <div>Hackathon<small>8 bookmarks</small></div></div><div class="when">Bookmarks bar</div><div class="row">💬 WhatsApp</div><div class="row">✉️ Gmail</div><div class="row">📖 Wikipedia</div><div class="row">🚌 redBus</div>`,
+  history: `<h2>History</h2><div class="when">Today</div><div class="row">📖 <div>Octopus, Wikipedia<small>7:21 PM</small></div></div><div class="row">🚌 <div>redBus: Bengaluru to Chennai<small>7:05 PM</small></div></div><div class="row">⬇️ <div>7-Zip, official site<small>2:09 PM</small></div></div><div class="when">Yesterday</div><div class="row">▶️ <div>lofi hip hop radio<small>11:48 PM</small></div></div>`,
+  downloads: `<h2>Downloads</h2><div class="row">📦 <div>7z2409-x64.exe<small>1.5 MB, from 7-zip.org, checked</small></div></div><div class="row">📄 <div>wHACKiest-rules.pdf<small>480 KB</small></div></div><div class="when">Saving to Downloads. Say “save downloads to my Desktop”.</div>`,
+  notes: `<h2>Notes</h2><div class="row">📝 <div>Pitch: Nova does it, ChatGPT tells you how<small>Today</small></div></div><div class="row">📝 <div>Bus: under ₹900, after 9 PM<small>Today</small></div></div>`
+};
+function panel(name) { $('panel-in').innerHTML = PANELS[name]; for (const b of document.querySelectorAll('.rail [data-panel]')) b.classList.toggle('on', b.dataset.panel === name); }
+for (const b of document.querySelectorAll('.rail [data-panel]')) b.onclick = () => { if (b.classList.contains('on') && B.classList.contains('panel-open')) B.classList.remove('panel-open'); else { B.classList.add('panel-open'); panel(b.dataset.panel); } };
+panel('nova');
+
+// ---- walkthrough ----
+const STEPS = [
+  { name: 'Hello', q: 'Hi, I’m Nova.', sub: 'I live in your browser and do things for you when you ask. Let’s set it up your way. Answer out loud or click.', opts: [] },
+  { name: 'Import', q: 'Bring your stuff from Chrome?', sub: 'Only what you tick. Nothing comes over unless you say so.', opts: [['Bookmarks', 'From Chrome, 214 found'], ['Passwords', 'Saved logins, kept encrypted'], ['History', 'The last 90 days'], ['Nothing', 'Start fresh']] },
+  { name: 'Look', q: 'Pick your colour.', sub: 'The one loud colour of your browser. You can change it any time: “make the browser pink”.', opts: 'accent' },
+  { name: 'Tabs', q: 'Tabs on top, or down the side?', sub: 'Down the side fits more tabs and keeps titles readable.', key: 'tabs', opts: [['top', 'On top', 'Like Chrome'], ['side', 'Down the side', 'A list on the left']] },
+  { name: 'Sidebar', q: 'Want a sidebar?', sub: 'Bookmarks, history, downloads, notes and apps like WhatsApp, one click away.', key: 'side', opts: [['left', 'On the left'], ['right', 'On the right'], ['off', 'No sidebar']] },
+  { name: 'Bookmarks', q: 'Where should bookmarks show?', sub: 'A bar under the address, or only when you ask me.', key: 'bm', opts: [['on', 'Always'], ['newtab', 'On new tabs'], ['off', 'Never']] },
+  { name: 'Start page', q: 'What opens first?', sub: 'My start page has your sites, my errands and a wallpaper.', opts: [['Nova’s start page', 'Recommended'], ['Where I left off', 'Your last tabs'], ['A site', 'Any address']] },
+  { name: 'Vibe', q: 'Loud or calm?', sub: 'Loud: sounds, bursts and me fooling around. Calm: quiet, and I stay still unless you talk to me.', key: 'calm', opts: [['loud', 'Loud', 'The full show'], ['calm', 'Calm', 'Quiet chrome, still Nova']] },
+  { name: 'Done', q: 'All set!', sub: 'Try: “Nova, play lofi on YouTube”, “book a bus to Chennai”, or “make the text bigger”.', opts: [] }
+];
+let step = 0;
+function walkRender() {
+  const s = STEPS[step];
+  $('steps').innerHTML = STEPS.map((x, i) => `<span class="${i < step ? 'done' : i === step ? 'on' : ''}">${i + 1}. ${x.name}</span>`).join('');
+  $('wq').textContent = s.q; $('wsub').textContent = s.sub;
+  const o = $('wopts'); o.innerHTML = '';
+  if (s.opts === 'accent') for (const c of ACCENTS) { const b = Object.assign(document.createElement('button'), { className: 'opt' }); b.innerHTML = `<span class="sw" style="background:${c};width:44px;height:44px"></span><b>${c}</b>`; b.setAttribute('aria-pressed', String(S.accent === c)); b.onclick = () => { S.accent = c; apply(); walkRender(); }; o.append(b); }
+  else for (const [v, label, small] of s.opts) {
+    const b = Object.assign(document.createElement('button'), { className: 'opt' });
+    const lab = s.key ? label : v, sm = s.key ? small : label;
+    b.innerHTML = `<b>${lab}</b>${sm ? `<small>${sm}</small>` : ''}`;
+    b.setAttribute('aria-pressed', String(s.key ? S[s.key] === v : false));
+    b.onclick = () => { if (s.key) { S[s.key] = v; apply(); walkRender(); } else b.setAttribute('aria-pressed', String(b.getAttribute('aria-pressed') !== 'true')); };
+    o.append(b);
+  }
+  $('wopts').style.display = o.children.length ? '' : 'none';
+}
+function walkStep(d) { step = Math.max(0, Math.min(STEPS.length - 1, step + d)); if (d > 0 && step === STEPS.length - 1) full.play?.('intro'); walkRender(); }
+function walkEnd() { B.classList.remove('walking'); setMock('start'); }
+
+// ---- mock screens ----
+function show(name) { B.classList.toggle('panel-open', name !== 'settings'); for (const s of document.querySelectorAll('.screen')) s.classList.toggle('on', s.id === 's-' + name); setMock(name); }
+function setMock(n) { for (const b of document.querySelectorAll('.mockbar button')) b.classList.toggle('on', b.dataset.go === n); }
+for (const b of document.querySelectorAll('.mockbar button')) b.onclick = () => {
+  const g = b.dataset.go;
+  B.classList.remove('walking', 'splashing');
+  if (g === 'start' || g === 'settings') show(g);
+  if (g === 'walk') { step = 0; walkRender(); B.classList.add('walking'); setMock('walk'); }
+  if (g === 'splash') { B.classList.add('splashing'); setMock('splash'); setTimeout(() => { B.classList.remove('splashing'); show('start'); rig.play('intro'); }, 2200); }
+  if (g === 'sleep') rig.play('sleep');
+  if (g === 'talk') {
+    const t = 'Okay! The cheapest sleeper to Chennai is ₹840 at 10:15 PM. Book it?', ch = [...t], st = ch.map((_, i) => i * .065), t0 = performance.now();
+    B.classList.add('speaking'); rig.say({ characters: ch, character_start_times_seconds: st, character_end_times_seconds: st.map(x => x + .065) }, () => (performance.now() - t0) / 1000);
+    setTimeout(() => B.classList.remove('speaking'), ch.length * 65 + 400);
+  }
+};
+apply();
+</script>
+</body>
+</html>
