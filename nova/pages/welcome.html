@@ -75,7 +75,7 @@ const STEPS = [
   { name: 'Sidebar', h: 'Want a sidebar?', p: 'My errands, your bookmarks, history, downloads, notes, and apps like WhatsApp, one click away.',
     body: () => choice('sidebar', [['left', 'On the left'], ['right', 'On the right'], ['off', 'No sidebar']], 'left') },
   { name: 'Bookmarks', h: 'Where should bookmarks show?', p: 'A bar under the address box. You can always ask me for one instead.',
-    body: () => choice('bmbar', [['on', 'Always'], ['newtab', 'On new tabs', 'Like Chrome'], ['off', 'Never']], 'newtab') },
+    body: () => choice('bmbar', [['on', 'Always'], ['newtab', 'On new tabs', 'Like Chrome'], ['off', 'Never']], 'on') },
   { name: 'Start page', h: 'What opens first?', p: 'My start page has your sites, my errands and a wallpaper.',
     body: () => el('div', {}, choice('startup', [['restore', 'Where you left off', 'Your last tabs'], ['start', 'My start page', 'Always fresh']], 'restore'),
       el('p', { class: 'mini', text: 'Wallpaper:' }), choice('wallpaper', Object.entries(WALLS).map(([id, w]) => [id, w.name, '', el('span', { class: 'wp', style: `background:${w.css}` })]), defaultWall())) },

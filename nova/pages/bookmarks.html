@@ -59,7 +59,7 @@ function draw() {
 $('#q').oninput = draw;
 $('#add').onsubmit = e => { e.preventDefault(); const u = $('#a-url').value.trim(); const url = /^https?:/.test(u) ? u : 'https://' + u;
   set({ bookmarks: [...all, { url, title: $('#a-title').value.trim() || host(url), folder, t: Date.now() }] }); $('#a-url').value = $('#a-title').value = ''; };
-$('#newfolder').onclick = e => { e.preventDefault(); const n = prompt('Folder name:'); if (n?.trim()) { extra.push(n.trim()); folder = n.trim(); draw(); } };
+$('#newfolder').onclick = async e => { e.preventDefault(); const n = await askText('Folder name'); if (n?.trim()) { extra.push(n.trim()); folder = n.trim(); draw(); } };
 for (const b of $$('[data-from]')) b.onclick = async () => { const r = await N.call('import', { from: b.dataset.from }); $('#imp').textContent = r.ok ? `Brought over ${r.count}.` : r.error; };
 const load = () => get(['bookmarks']).then(s => { all = s.bookmarks || []; draw(); });
 load(); N.onChange(c => c.bookmarks && load());

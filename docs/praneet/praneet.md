@@ -23,7 +23,8 @@ Work on branch `bug-hunt`, started 30 Nov 2026 from `38619c4`. Newest status fir
 | Safety gaps, 5, 6, 7 | See "Data and privacy" | Done on Linux |
 | 8 to 11 | See "Tasks" | Done (brain code, same on every system) |
 | 12 to 16 | See "Everyday use". **12 was a wrong finding that hid a safety hole** | Done on Linux |
-| Next | Phase 3: searching each area for new bugs | To do |
+| Phase 3, area 1 | Tabs, groups, sidebar, find bar, themes: 11 bugs | Done on Linux |
+| Next | Phase 3, area 2: Novella's own pages | To do |
 
 Nothing has been run on **Windows or macOS** yet. Please check 1.1 to 1.4, 1.12, 1.13 and the safety fixes on Windows, because they change shared code. Committed on `bug-hunt` after each big milestone; not pushed.
 
@@ -74,7 +75,7 @@ Nothing has been run on **Windows or macOS** yet. Please check 1.1 to 1.4, 1.12,
 - `asPcKey` in `platform.js` turns Mac presses into the PC ones; on Windows and Linux it returns the press unchanged. Cmd is Ctrl, History is Cmd+Y, back is Cmd+[. Labels follow.
 - macOS: microphone request with a message if refused, a small app menu, space for the window buttons on the left.
 - Sites now get the real system in the user agent (Windows unchanged).
-- **Checked:** shortcuts gave the same results as the original on Linux; the user agent was the only difference. One run of the check stopped halfway for an unknown reason and didn't recur in 6 more.
+- **Checked:** shortcuts gave the same results as the original on Linux; the user agent was the only difference. Some check runs stopped halfway. Later explained: a web resource sometimes leaves the shell "loading", and the test's `executeJavaScript` waits for that. It happens on old and new code alike. With outside sites blocked, runs complete.
 
 ### Safety fixes (all reproduced on the original first)
 1. **"Click number N"** placed an order without asking. It now uses `needsConfirm`: "no" does nothing, "yes" clicks.
@@ -109,6 +110,21 @@ Two gaps found while doing this, both reproduced first, now closed:
 
 **Test warning:** run `test.html` from a fresh port or browser profile. Chromium caches `content.js` and can report `ALL PASS` for an old file; that happened here. The committed versions were rerun uncached and do pass.
 
+### Phase 3, area 1: tabs, groups, sidebar, find bar, themes (reproduced first unless noted)
+1. **"Stop reading notifications" erased the user's notes:** both used the storage key `notes`. Note text is now `noteText`, and old text moves over at start. Text that was already overwritten can't be recovered.
+2. **With no API key** the settings page never opened and a cover stayed over the window: `openSheet('settings')` looked for a sheet that no longer exists.
+3. "Add a site" on the start page did nothing, because Electron has no `prompt()`. Same call in "New folder" on the bookmarks page (fixed the same way, not run). Both use the new `askText` in `common.js`.
+4. "Add to the sidebar" removed WhatsApp and YouTube Music, and added duplicates.
+5. Keyboard focus was lost whenever the tab strip redrew.
+6. Enter on a tab's close button also switched to that tab.
+7. Space didn't select a tab.
+8. The first Ctrl+Shift+B did nothing. The shell, settings and welcome pages disagreed on the default; it's "Always" everywhere now, as the shell already showed.
+9. The find bar kept the old tab's count after switching. It now closes with its tab.
+10. A note typed less than 0.4 s before closing the panel was lost.
+11. The errands and downloads panels redrew under a keyboard user every few seconds (by reading, not tested).
+
+Suspected but not reproduced: a quick panel switch showing the wrong panel. A small guard was added anyway.
+
 ### Local only (not in git)
 - `extension/keys.local.json`: `smartModel` set to Haiku 5.5. Sonnet was used by Careful mode and by page cleanup. The backup and vision models are still GPT-4.1 mini.
 - The Voice ID model was downloaded into `nova/models/speaker/`.
@@ -116,7 +132,7 @@ Two gaps found while doing this, both reproduced first, now closed:
 ## Open
 - **Decisions:** two-word "PIN code" boxes; whether "stop everything" cancels timers; whether GPT-4.1 mini stays as backup and for screenshots.
 - **Not tested:** Windows, macOS, live voice and AI, a real saved login, a real store install.
-- **Next:** Phase 3, searching seven areas for new bugs.
+- **Next:** Phase 3, six areas left: Novella's pages, voice, agent and page reading, background errands, accessibility, the standalone extension.
 
 ## How to check
 - `cd nova && node platform.test.mjs`: keyring choice, safe files, unzip and bookmark paths, page scripts, keys, cookie sites, control characters (new; works on any system)

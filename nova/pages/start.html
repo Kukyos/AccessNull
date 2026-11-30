@@ -108,8 +108,8 @@ function drawDial() {
     return a;
   }), el('button', { class: 'tile add', onclick: addSite }, el('span', { class: 'fav fi', text: '+' }), el('span', { text: 'Add a site' })));
 }
-function addSite() {
-  const u = prompt('Address of the site to add:'); if (!u) return;
+async function addSite() {
+  const u = await askText('Address of the site to add'); if (!u) return;
   const url = /^https?:/.test(u) ? u : 'https://' + u.trim();
   set({ dial: [...(st.dial || DIAL), { url, title: host(url).split('.')[0].replace(/^./, c => c.toUpperCase()) }] });
 }

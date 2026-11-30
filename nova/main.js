@@ -253,6 +253,8 @@ function newTab(url = START, { activate = true, private: priv = false } = {}) {
   return t;
 }
 function select(id) {
+  const was = active();
+  if (was && was.id !== id && !was.view.webContents.isDestroyed()) was.view.webContents.stopFindInPage('clearSelection'); // the find bar closes with its tab
   activeId = id;
   const t = active();
   if (t) t.seen = Date.now();
@@ -887,7 +889,7 @@ function keys(e, input) {
   else if (input.control && k === 'd') { e.preventDefault(); toggleBookmark(); }
   else if (input.control && k === 'h') { e.preventDefault(); openPage('history'); }
   else if (input.control && k === 'j') { e.preventDefault(); openPage('downloads'); }
-  else if (input.control && input.shift && k === 'b') { e.preventDefault(); area('local').set({ bmbar: (areas.local.bmbar || 'newtab') === 'on' ? 'off' : 'on' }); }
+  else if (input.control && input.shift && k === 'b') { e.preventDefault(); area('local').set({ bmbar: (areas.local.bmbar || 'on') === 'on' ? 'off' : 'on' }); }
   else if (input.control && k === 'r') { e.preventDefault(); active()?.view.webContents.reload(); }
   else if (input.control && k === 'tab') { e.preventDefault(); const i = tabs.indexOf(active()); if (tabs.length) select(tabs[(i + (input.shift ? -1 : 1) + tabs.length) % tabs.length].id); }
   else if (input.control && /^[1-9]$/.test(k)) { e.preventDefault(); const tt = k === '9' ? tabs.at(-1) : tabs[+k - 1]; if (tt) select(tt.id); }
@@ -996,6 +998,8 @@ function pageMenu(wc, p) {
   Menu.buildFromTemplate(items.filter((x, i, a) => !(x.type === 'separator' && (i === 0 || a[i - 1].type === 'separator')))).popup({ window: win });
 }
 const speakAs = text => getSettings().then(st => speak(text, st)).catch(() => {});
+// the sidebar's apps until the user changes them (the same list as in shell.js)
+const DEFAULT_APPS = [{ url: 'https://web.whatsapp.com/', title: 'WhatsApp' }, { url: 'https://music.youtube.com/', title: 'YouTube Music' }];
 // right-click on a tab
 function tabMenu(id) {
   const t = tabs.find(x => x.id === id); if (!t) return;
@@ -1007,7 +1011,7 @@ function tabMenu(id) {
     { label: i.pinned ? 'Unpin' : 'Pin', click: () => groupOp(i.pinned ? 'unpin' : 'pin', null, id) },
     { label: i.muted ? 'Unmute site' : 'Mute site', click: () => chrome.nova.mute(id, !i.muted) },
     { label: i.group ? 'Remove from group' : 'Add to a new group', click: () => groupOp(i.group ? 'ungroup' : 'group', null, id) },
-    { label: 'Add to the sidebar', enabled: /^https?:/.test(i.url), click: () => area('local').set({ webApps: [...(areas.local.webApps || []), { url: i.url, title: i.title }] }) },
+    { label: 'Add to the sidebar', enabled: /^https?:/.test(i.url), click: () => { const apps = areas.local.webApps || DEFAULT_APPS; if (!apps.some(a => a.url === i.url)) area('local').set({ webApps: [...apps, { url: i.url, title: i.title }] }); } },
     { type: 'separator' },
     { label: 'Close', click: () => closeTab(id) },
     { label: 'Close other tabs', click: () => tabs.filter(x => x.id !== id).map(x => x.id).forEach(closeTab) },
@@ -1060,6 +1064,8 @@ if (process.platform === 'darwin') app.whenReady().then(() => Menu.setApplicatio
   { label: 'Window', submenu: [{ role: 'minimize' }, { role: 'zoom' }, { type: 'separator' }, { role: 'front' }] }])));
 app.whenReady().then(async () => {
   Object.assign(areas.local, loadStore());
+  // the Notes panel used to share its key with the "read notifications" setting, which overwrote it
+  if (typeof areas.local.notes === 'string' && !/^(on|off)$/.test(areas.local.notes)) { areas.local.noteText ??= areas.local.notes; delete areas.local.notes; persist(); }
   features.init(areas.local, () => area('local').set({ bookmarks: areas.local.bookmarks || [] })); // a save also tells the shell (bookmarks bar, star)
   // retention: the in-app transcript keeps 1 day unless the user chose otherwise (0 = keep nothing)
   const keepDays = +(areas.local.keepDays ?? 1);

@@ -109,7 +109,7 @@ const appsList = list('apps-list');
 section('layout', 'Layout',
   card('Tabs', 'Along the top, or a list down the side.', seg('tabLayout', [['top', 'On top'], ['side', 'Down the side']], 'top'), 'put the tabs on the side'),
   card('Sidebar', 'Nova\'s errands, bookmarks, history, downloads, notes and your web apps.', seg('sidebar', [['left', 'Left'], ['right', 'Right'], ['off', 'Off']], 'left'), 'hide the sidebar'),
-  card('Bookmarks bar', 'The row of bookmarks under the address box.', seg('bmbar', [['on', 'Always'], ['newtab', 'On new tabs'], ['off', 'Never']], 'newtab'), 'show the bookmarks bar'),
+  card('Bookmarks bar', 'The row of bookmarks under the address box.', seg('bmbar', [['on', 'Always'], ['newtab', 'On new tabs'], ['off', 'Never']], 'on'), 'show the bookmarks bar'),
   card('Task pills', 'The little cards on the right edge that show what Nova is doing.', toggle('panel', 'Show task pills', 'on', 'off', 'local', 'on'), 'hide the tasks'),
   card('Web apps in the sidebar', 'They open beside the page and stay signed in. Add the site you are on with the + in the sidebar.', appsList));
 

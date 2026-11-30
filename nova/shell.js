@@ -74,7 +74,13 @@ $('address').onblur = () => { $('address').value = ''; };
 nova.on('focus-address', () => $('address').focus());
 
 // ---------- tabs ----------
+let shownTab = null;
 nova.on('tabs', ({ tabs, activeId, groups = {} }) => {
+  if (shownTab !== activeId && !$('find').hidden) { $('find').hidden = true; $('find-n').textContent = ''; reportHeight(); } // its matches were another page's
+  shownTab = activeId;
+  // the strip is rebuilt on every change: whoever is on it by keyboard stays where they were
+  const on = $('tabs').contains(document.activeElement) ? document.activeElement : null;
+  const held = on && { id: on.closest('.tab')?.dataset.id, part: ['x', 'snd', 'newtab'].find(c => on.classList.contains(c)), group: on.dataset.group };
   const cur = tabs.find(t => t.id === activeId);
   pageUrl = cur?.url || '';
   body.classList.toggle('on-start', !!cur?.start);
@@ -91,10 +97,10 @@ nova.on('tabs', ({ tabs, activeId, groups = {} }) => {
   let lastGroup = null;
   for (const t of tabs) {
     const g = groups[t.group];
-    if (t.group && t.group !== lastGroup && g) strip.push(Object.assign(document.createElement('button'), {
+    if (t.group && t.group !== lastGroup && g) { strip.push(Object.assign(document.createElement('button'), {
       className: 'gchip' + (g.collapsed ? ' collapsed' : ''), textContent: g.name, title: g.collapsed ? 'Show this group' : 'Hide this group',
       ariaLabel: `${g.name} group, ${tabs.filter(x => x.group === t.group).length} tabs, ${g.collapsed ? 'collapsed' : 'expanded'}`, ariaExpanded: String(!g.collapsed),
-      style: `--g:${g.color}`, onclick: () => nova.send('group-toggle', { id: t.group }) }));
+      style: `--g:${g.color}`, onclick: () => nova.send('group-toggle', { id: t.group }) })); strip.at(-1).dataset.group = t.group; }
     lastGroup = t.group;
     if (!(g?.collapsed && t.id !== activeId)) strip.push(t);
   }
@@ -105,6 +111,7 @@ nova.on('tabs', ({ tabs, activeId, groups = {} }) => {
     if (groups[t.group]) { b.dataset.g = ''; b.style.setProperty('--g', groups[t.group].color); }
     b.setAttribute('role', 'tab');
     b.tabIndex = 0;
+    b.dataset.id = t.id;
     b.setAttribute('aria-selected', String(t.id === activeId));
     const icon = t.favicon ? Object.assign(document.createElement('img'), { src: t.favicon, alt: '' }) : Object.assign(document.createElement('span'), { className: 'dot' });
     icon.onerror = () => icon.replaceWith(Object.assign(document.createElement('span'), { className: 'dot' }));
@@ -120,12 +127,18 @@ nova.on('tabs', ({ tabs, activeId, groups = {} }) => {
     parts.push(x);
     b.append(...parts);
     b.onclick = () => nova.send('select', { id: t.id });
-    b.onkeydown = e => e.key === 'Enter' && nova.send('select', { id: t.id });
+    b.onkeydown = e => { if (e.target === b && (e.key === 'Enter' || e.key === ' ')) { e.preventDefault(); nova.send('select', { id: t.id }); } }; // not the keys of the buttons inside it
     b.onauxclick = e => e.button === 1 && nova.send('close', { id: t.id });
     b.oncontextmenu = e => { e.preventDefault(); nova.send('tab-menu', { id: t.id }); };
     return b;
   }), Object.assign(document.createElement('button'), { className: 'newtab', textContent: '+', ariaLabel: keyName('New tab (Ctrl+T)'), onclick: () => nova.send('newTab') }),
   Object.assign(document.createElement('span'), { className: 'cb-slot' }));
+  if (held) {
+    const tab = held.id && $('tabs').querySelector(`.tab[data-id="${held.id}"]`);
+    const at = held.group ? $('tabs').querySelector(`.gchip[data-group="${held.group}"]`) : tab ? (held.part && tab.querySelector('.' + held.part)) || tab
+      : held.part === 'newtab' ? $('tabs').querySelector('.newtab') : $('tabs').querySelector('.tab[aria-selected=true]'); // its tab was closed
+    at?.focus({ preventScroll: true });
+  }
   if (!$('sheet-look').hidden) nova.wantView();
   placeChibi();
 });
@@ -214,12 +227,12 @@ nova.on('storage-changed', c => { const s = {}; for (const k of STYLE_KEYS) if (
 
 // ---------- sheets ----------
 function openSheet(which) {
+  if (which === 'settings') return closeSheets(), nova.send('open', { url: 'nova://settings' }); // a page of its own now, not a sheet
   closeSheets(false);
   $('scrim').hidden = false;
   $(`sheet-${which}`).hidden = false;
   nova.send('sheet', { open: true });
   if (which === 'look') nova.wantView();
-  if (which === 'settings') return closeSheets(), nova.send('open', { url: 'nova://settings' });
   $(`sheet-${which}`).querySelector('button, input, select')?.focus();
 }
 function closeSheets(tell = true) {
@@ -363,8 +376,12 @@ const row = (u, title, small, onclick) => {
 const when = t => { const d = new Date(t), now = new Date(); const days = Math.floor((new Date(now.toDateString()) - new Date(d.toDateString())) / 864e5);
   return days === 0 ? 'Today' : days === 1 ? 'Yesterday' : d.toLocaleDateString([], { weekday: 'long', day: 'numeric', month: 'long' }); };
 const clock = t => new Date(t).toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' });
+let saveNote = null; // a note typed but not saved yet
+const flushNote = () => { const f = saveNote; saveNote = null; f?.(); };
+addEventListener('pagehide', flushNote);
 async function drawPanel() {
-  const el = $('panel-body');
+  flushNote();
+  const el = $('panel-body'), drawing = panelName;
   $('panel-title').textContent = TITLES[panelName] || webApps.find(a => a.url === panelName)?.title || '';
   for (const b of document.querySelectorAll('.rail [data-panel]')) b.classList.toggle('on', b.dataset.panel === panelName);
   for (const b of $('apps').children) b.classList.toggle('on', b.dataset.url === panelName);
@@ -381,7 +398,7 @@ async function drawPanel() {
     if (run.length) items.push(Object.assign(document.createElement('div'), { className: 'pwhen', textContent: 'Now' }), ...run.map(t => { const r = row('', t.goal, t.step, () => t.tab && nova.switchTo(t.tab)); r.append(Object.assign(document.createElement('span'), { className: 'pill' + (t.state === 'queued' ? '' : ' run'), textContent: t.state === 'queued' ? 'Up next' : 'Working' })); return r; }));
     if (done.length) items.push(Object.assign(document.createElement('div'), { className: 'pwhen', textContent: 'Done' }), ...done.map(t => row('', t.goal, t.step)));
     if (!run.length && !done.length) items.push(Object.assign(document.createElement('p'), { className: 'pempty', textContent: 'Her errands show up here: what she is doing, what is next, and what she finished.' }));
-    panelTimer = setInterval(() => panelName === 'nova' && drawPanel(), 3000);
+    panelTimer = setInterval(() => panelName === 'nova' && !el.contains(document.activeElement) && drawPanel(), 3000);
   } else if (panelName === 'bookmarks') {
     if (!bookmarks.length) items.push(Object.assign(document.createElement('p'), { className: 'pempty', textContent: 'No bookmarks yet. Press the star in the address box, or say “Nova, bookmark this”.' }));
     const folders = [...new Set(bookmarks.map(b => b.folder || 'Bookmarks bar'))];
@@ -404,13 +421,14 @@ async function drawPanel() {
     for (const d of downloadList.slice().reverse().slice(0, 30)) items.push(row('', d.name, d.state === 'downloading' ? `${d.percent}%` : d.state === 'completed' ? `${d.size || ''} · ${when(d.t)}` : 'Failed', () => nova.send('download-open', { id: d.id })));
     if (!downloadList.length) items.push(Object.assign(document.createElement('p'), { className: 'pempty', textContent: 'Downloads go straight to your Downloads folder, and Nova tells you when they finish.' }));
     items.push(Object.assign(document.createElement('button'), { className: 'pmore', textContent: 'All downloads', onclick: () => nova.send('open', { url: 'nova://downloads' }) }));
-    panelTimer = setInterval(() => panelName === 'downloads' && drawPanel(), 2000);
+    panelTimer = setInterval(() => panelName === 'downloads' && !el.contains(document.activeElement) && drawPanel(), 2000);
   } else if (panelName === 'notes') {
-    const { notes = '' } = await nova.get('local', ['notes']);
+    const { noteText: notes = '' } = await nova.get('local', ['noteText']);
     const ta = Object.assign(document.createElement('textarea'), { className: 'notes', value: notes, placeholder: 'Jot anything here. It stays on this computer.', ariaLabel: 'Notes' });
-    let t; ta.oninput = () => { clearTimeout(t); t = setTimeout(() => nova.set('local', { notes: ta.value }), 400); };
+    let t; ta.oninput = () => { clearTimeout(t); saveNote = () => { clearTimeout(t); nova.set('local', { noteText: ta.value }); }; t = setTimeout(flushNote, 400); };
     items.push(ta);
   }
+  if (panelName !== drawing) return; // another panel was opened while this one was being fetched
   el.replaceChildren(...items);
   reportHeight();
 }

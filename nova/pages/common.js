@@ -44,6 +44,14 @@ const fav = (u, title) => {
 const dayOf = t => { const d = new Date(t), now = new Date(); const n = Math.floor((new Date(now.toDateString()) - new Date(d.toDateString())) / 864e5);
   return n === 0 ? 'Today' : n === 1 ? 'Yesterday' : d.toLocaleDateString([], { weekday: 'long', day: 'numeric', month: 'long' }); };
 const clockOf = t => new Date(t).toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' });
+// Electron has no prompt(): a small dialog instead. Resolves to the text, or '' when cancelled.
+const askText = label => new Promise(ok => {
+  const input = el('input', { class: 'input', 'aria-label': label, style: 'width:100%' });
+  const d = el('dialog', { class: 'card', 'aria-label': label, style: 'color:inherit;min-width:min(420px,80vw)' }, el('form', { method: 'dialog' }, el('h3', { text: label }), input,
+    el('div', { style: 'display:flex;gap:8px;justify-content:flex-end;margin-top:14px' }, el('button', { class: 'btn', type: 'button', text: 'Cancel', onclick: () => d.close('') }), el('button', { class: 'btn go', text: 'Add', value: 'ok' }))));
+  d.onclose = () => { d.remove(); ok(d.returnValue === 'ok' ? input.value.trim() : ''); };
+  document.body.append(d); d.showModal(); input.focus();
+});
 const get = keys => N.call('get', { keys });
 const set = obj => N.call('set', { obj });
 // a segmented choice bound to a setting: [['value', 'Label'], …]
