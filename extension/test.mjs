@@ -164,3 +164,18 @@ assert.ok(!submitNeedsConfirm({ type: 'type' }, 'https://x.in/checkout', { label
 for (const el of [{ type: 'search' }, { label: 'Search orders' }, { role: 'searchbox' }]) assert.ok(!submitNeedsConfirm(typed, 'https://x.in/orders', el));
 assert.ok(!submitNeedsConfirm(typed, 'https://x.in/', { label: 'Search' }));
 console.log('submit gate ok');
+
+// group D: everyday sentences that were taken for commands
+let dbad = 0; const D = (name, got, want) => { if (JSON.stringify(got) !== JSON.stringify(want)) { dbad++; console.log(`FAIL ${name}: got ${JSON.stringify(got)}, want ${JSON.stringify(want)}`); } };
+for (const s of ['cancel my amazon order', 'cancel my booking on redbus', 'quiet cafes near me', 'silence of the lambs movie', 'hush puppies shoes price', 'bas stand in chennai', 'enough money for a car', 'abort mission movie cast', 'stopover flights to delhi', 'bass guitar lessons'])
+  D(`not stop: ${s}`, isStop(s), false);
+for (const s of ['stop', 'Stop!', 'nova stop', 'stop now', 'stop it', 'stop everything', 'stop the task', 'stop that search right now', 'please stop', 'cancel', 'cancel that', 'cancel it please', 'cancel everything', 'cancel the task', 'cancel the order', 'cancel this payment', 'abort', 'abort now', 'quiet', 'quiet please', 'be quiet', 'shut up', 'shut up nova', 'enough', "that's enough", 'enough now', 'enough talking', 'silence', 'silence please', 'hush', 'hush now', 'bas', 'bas karo', 'bas ab', 'ruko', 'ruko zara', 'रुको', 'बस', 'बस करो', 'நிறுத்து', 'ನಿಲ್ಲಿಸು', 'ఆపు', 'wait stop', 'no stop', 'okay stop', 'stop stop stop'])
+  D(`stop: ${s}`, isStop(s), true);
+for (const s of ['the giant panda', 'who invented dark mode', 'is there a dark mode in gmail', 'what is calm mode', 'huge discount on phones', 'how do i get larger text in word']) D(`not a restyle: ${s}`, viewCommand(s), null);
+for (const [s, want] of [['make the text bigger', ['bigger']], ['dark mode', ['dark']], ['make it dark', ['dark']], ['i need larger text', ['bigger']], ['huge text', ['huge']], ['make it huge', ['huge']], ['huge', ['huge']], ['hide the images', ['calm']], ['can you make the text bigger', ['bigger']], ['much bigger text and dark mode', ['huge', 'dark']], ['high contrast', ['contrast']]]) D(`restyle: ${s}`, viewCommand(s)?.style, want);
+for (const s of ['show my account on amazon', 'open settings on this page', 'check my balance in paytm', 'my credits on udemy', 'open the settings of youtube']) D(`not her dashboard: ${s}`, isDashboard(s), false);
+for (const s of ['open the settings', 'show my costs in here', 'open settings in nova', 'how much have i spent']) D(`her dashboard: ${s}`, isDashboard(s), true);
+for (const [s, want] of [['plan a for today', 'plan a for today'], ['double a battery', 'double a battery'], ['double o seven', 'double o seven'], ['vitamin c for skin', 'vitamin c for skin'], ['K for kite, U for umbrella, K for kite', 'kuk'], ['g double o g l e', 'google'], ['s c double o l', 'scool']]) D(`spelling: ${s}`, unspell(s).toLowerCase(), want);
+for (const [q, labels, want] of [['close', ['Close account', '×'], '×'], ['close', ['Close account', '✕'], '✕'], ['close', ['Close account'], 'Close account'], ['sign in', ['Sign in with Google', 'Sign in'], 'Sign in']]) D(`click ${q}`, matchLabel(q, labels.map((label, i) => ({ i, label })))?.label, want);
+if (dbad) { console.log(`${dbad} failed`); process.exit(1); }
+console.log('everyday sentences ok');

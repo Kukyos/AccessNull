@@ -101,7 +101,7 @@ section('look', 'Look',
   card('Accent colour', 'The one loud colour. Text on it turns black or white for contrast.', swatches, 'make the browser pink'),
   card('Wallpaper', 'Behind the start page.', walls, 'change my wallpaper'),
   card('Vibe', 'Loud: the splash, Nova\'s antics, moving wallpapers. Calm: everything holds still unless you talk to her.', seg('vibe', [['loud', 'Loud'], ['calm', 'Calm']], 'loud'), 'tone it down'),
-  card('Nova on the tab strip', 'She sits behind the tabs, reacts while she listens, works and talks, and naps when you leave.', toggle('avatar', 'Show Nova', 'on', 'off', 'local', 'on'), 'hide your avatar'),
+  card('Nova on the tab strip', 'She sits behind the tabs, reacts while she listens, works and talks, and naps when you leave.', toggle('avatar', 'Show Nova', 'on', 'off', 'local', 'off'), 'hide your avatar'),
   card('Nova\'s look', 'Hair, outfit, accessory and colours.', el('div', { class: 'look-wrap' }, lookPrev, lookRows)));
 
 // Layout
@@ -115,7 +115,7 @@ section('layout', 'Layout',
 
 // Start
 const startUrl = el('input', { class: 'input', placeholder: 'https://…', style: 'flex:1' });
-startUrl.onchange = () => set({ startupUrl: /^https?:/.test(startUrl.value) ? startUrl.value : 'https://' + startUrl.value.trim(), startup: 'site' });
+startUrl.onchange = () => !startUrl.value.trim() ? set({ startupUrl: '', startup: 'restore' }) : set({ startupUrl: /^https?:/.test(startUrl.value) ? startUrl.value : 'https://' + startUrl.value.trim(), startup: 'site' });
 const userName = el('input', { class: 'input', placeholder: 'Your name', maxlength: 30 });
 userName.onchange = () => set({ userName: userName.value.trim() });
 section('start', 'Start and search',

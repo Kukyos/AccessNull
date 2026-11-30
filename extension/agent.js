@@ -293,7 +293,11 @@ export function addressed(text, name = 'Nova') {
 export const STOP = /^(stop|cancel|abort|quiet|shut up|ruko|bas|enough|silence|hush)\b|^(रुको|रुकिए|बस|बंद करो|स्टॉप|நிறுத்து|ನಿಲ್ಲಿಸು|ఆపు)/i;
 // "can you stop", "okay, now can you stop talking?", "please be quiet", "just shut up": the polite front comes off first
 export const politeCore = t => String(t).toLowerCase().replace(/[?.!,]+/g, ' ').replace(/^\s*((ok(ay)?|so|now|and|hey|nova|please|just|what|um+|uh+|like|actually|no|wait|can you|could you|would you|will you|can't you|you can)\s+)+/, '').trim();
-export const isStop = t => STOP.test(politeCore(t)) || (politeCore(t).split(/\s+/).length <= 6 && /\b(stop talking|stop speaking|be quiet|shut up|keep quiet|stop it|that'?s enough|stop now)\b/.test(String(t).toLowerCase()));
+// "stop", "shut up" and "ruko" stop her whatever follows. The other words also begin ordinary requests ("cancel my amazon order",
+// "quiet cafes near me"), so with them everything after must belong to a stop.
+const STOP_TAIL = new Set("it that this these those everything all now please nova task tasks the talking already ok okay you re doing for a moment me is background errand errands just right away thanks thank up down order payment purchase search download what karo kar do ab abhi hai bas करो कर अब दो stop".split(' '));
+const stopWord = core => STOP.test(core) && (!/^(cancel|abort|quiet|bas|enough|silence|hush)\b|^बस/i.test(core) || core.split(/\s+/).slice(1).every(w => STOP_TAIL.has(w.replace(/'/g, ''))));
+export const isStop = t => stopWord(politeCore(t)) || (politeCore(t).split(/\s+/).length <= 6 && /\b(stop talking|stop speaking|be quiet|shut up|keep quiet|stop it|that'?s enough|stop now)\b/.test(String(t).toLowerCase()));
 
 // Our own voice coming back through the mic. Matters most for confirmations: an echoed question must never count as a yes.
 export function isEcho(t, said, busy, sinceMs, strict) {
@@ -315,9 +319,9 @@ export function isEcho(t, said, busy, sinceMs, strict) {
 const SPOKEN_SYMBOL = { 'at the rate': '@', 'at sign': '@', 'dot': '.', 'underscore': '_', 'dash': '-', 'hyphen': '-', 'space': ' ' };
 export function unspell(text) {
   // "K for kite" / "K as in kite" → K
-  let t = text.replace(/\b([a-z0-9])\s+(?:for|as in)\s+[a-z]+\b/gi, '$1');
+  let t = text.replace(/\b([a-z0-9])\s+(?:for|as in)\s+\1[a-z]*\b/gi, '$1'); // the word starts with the letter: "plan a for today" isn't spelling
   // "double o" → "o o"
-  t = t.replace(/\bdouble\s+([a-z0-9])\b/gi, '$1 $1');
+  t = t.replace(/(?<=\b[a-z0-9][\s.,-]+)double\s+([a-z0-9])\b|\bdouble\s+([a-z0-9])\b(?=[\s.,-]+[a-z0-9]\b)/gi, (_m, a, b) => `${a || b} ${a || b}`); // only next to other single letters
   // a run of 3+ single letters/digits (optionally with spoken symbols between them) becomes one word
   const unit = `(?:[a-z0-9]|${Object.keys(SPOKEN_SYMBOL).join('|')})`;
   const run = new RegExp(`\\b${unit}(?:[\\s.,\\-]+${unit}){2,}\\b\\.?`, 'gi');
@@ -411,11 +415,13 @@ export function viewCommand(t) {
   const keep = t.match(/^(?:please )?(?:keep only|only keep|only show|show (?:me )?only|just show(?: me)?|leave only)\s+(.+?)(?:,? and (?:remember|save|always).*)?$/);
   if (keep) v.keep = keep[1];
   else if (/^(?:please )?(simplify|clean up|declutter|tidy up|strip down|remove (the )?clutter)\b/.test(t)) v.keep = t.replace(/^(?:please )?(simplify|clean up|declutter|tidy up|strip down|remove (the )?clutter)( this| the)?( page| site)?/, '').replace(/^\s*(to|so|and)\b/, '').trim() || 'the main content only';
-  const S = [['huge', /\b((much|even|really|very|a lot) (bigger|larger)|huge|giant) (text|font|letters)?|\bhuge\b/], ['bigger', /\b(bigger|larger) (text|font|letters|words)\b|\b(make|increase)( the)? (text|font|it|everything|page|letters)( a bit)? (bigger|larger)\b|\bzoom in\b|^(bigger|larger)( please)?$/],
+  const S = [['huge', /\b(much|even|really|very|a lot) (bigger|larger)\b|\b(huge|giant) (text|font|letters)\b|^(huge|giant)( please)?$|\b(make|turn|get)\b.*\b(huge|giant)\b/], ['bigger', /\b(bigger|larger) (text|font|letters|words)\b|\b(make|increase)( the)? (text|font|it|everything|page|letters)( a bit)? (bigger|larger)\b|\bzoom in\b|^(bigger|larger)( please)?$/],
     ['dark', /\bdark (mode|theme)\b|\bmake it dark\b/], ['contrast', /\b(high|more|better) contrast\b/], ['dyslexia', /\bdyslexi/],
     ['calm', /\b(hide|remove|no|without)( the| all)? (images|pictures|photos|ads|adverts|animations|videos)\b|\bcalm (mode|down the page)\b/],
     ['spacious', /\b(more space|spacious|spread (it )?out)\b/], ['focus', /\b(focus (ring|outline)|show (the )?focus)\b/]];
-  for (const [k, re] of S) if (re.test(t) && !(k === 'bigger' && v.style.includes('huge'))) v.style.push(k);
+  // a question that mentions a look ("who invented dark mode") isn't asking for it
+  const asks = /^(who|what|when|where|why|how|which|is|are|was|does|do|did)\b/.test(t);
+  for (const [k, re] of S) if (!asks && re.test(t) && !(k === 'bigger' && v.style.includes('huge'))) v.style.push(k);
   return v.style.length || v.keep || v.save ? v : null;
 }
 
@@ -428,7 +434,7 @@ const SYN = [
   ['previous', 'prev', 'back'], ['buy', 'purchase'], ['settings', 'preferences', 'options'],
   ['contact', 'contact us', 'support', 'help'], ['profile', 'account', 'my account'],
 ];
-const norm = s => ' ' + s.toLowerCase().replace(/[^a-z0-9ऀ-෿ ]+/g, ' ').replace(/\s+/g, ' ').trim() + ' ';
+const norm = s => ' ' + s.toLowerCase().replace(/[×✕✖╳]/g, ' x ').replace(/[^a-z0-9ऀ-෿ ]+/g, ' ').replace(/\s+/g, ' ').trim() + ' ';
 const canon = s => { let n = norm(s); for (const g of SYN) for (const w of g.slice(1)) n = n.replaceAll(` ${w} `, ` ${g[0]} `); return n.trim(); };
 function close(a, b) { // one typo allowed for words of 5+ letters (speech recognition slips)
   if (a === b) return true;
@@ -486,6 +492,7 @@ export const stripBackground = goal => String(goal).replace(/,?\s*\b(in the back
 export function isDashboard(t) {
   t = String(t).toLowerCase().replace(/[?.!,]+/g, ' ').trim();
   if (t.split(/\s+/).length > 12 || /\b(aws|azure|google cloud|gcp|bank|vercel|github|stripe|shopify|admin|analytics)\b/.test(t)) return false;
+  if (/\b(on|in|of|at) (?!(here|nova|novella|the browser|this browser)\b)/.test(t) && !/\bhow much\b/.test(t)) return false; // another site's account or settings
   const core = t.replace(/\b(just|please|now|then|and|the|my|your|nova'?s|own|up|me|can you|could you|for me)\b/g, ' ').replace(/\s+/g, ' ').trim();
   return /^(open|show|see|go to|take to|take me to|bring|check|view|pull)( (cost|costs|usage|spending|billing|credit|credits))? (dashboard|settings|preferences|memory|account|accounts|usage|costs?|spending|balance|credits?)( page)?\b/.test(core)
     || /\b(dashboard|page) (to|that|where i can|where) (see|shows?|check) (my )?(costs?|usage|spending|balance)\b/.test(t)

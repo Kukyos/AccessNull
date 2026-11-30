@@ -151,6 +151,14 @@ Suspected but not reproduced: a quick panel switch showing the wrong panel. A sm
 - **C4.** The transcript drawer closes after 20 s if words are never finished.
 - **Checked:** `nova/parts.test.mjs` (new) with Electron, the network and the microphone stubbed. It failed 28 checks on the old code, and fixes were broken on purpose to prove it notices. No real microphone or speech service was used.
 
+### Second search, group D: wrong behaviour (fixed)
+- **D1.** "Cancel my Amazon order" and "quiet cafes near me" were taken as stop. "Stop", "shut up" and "ruko" still stop her whatever follows. After cancel, abort, quiet, bas, enough, silence or hush, every other word must belong to a stop. So "cancel my order" is now a request, while "cancel the order" still stops.
+- **D2.** "The giant panda" restyled the page, and "show my account on Amazon" opened Nova's dashboard.
+- **D3.** "Plan a for today" lost its ending, and "double a battery" became "a a battery". "X for word" counts as spelling only when the word starts with that letter.
+- **D4.** "Click close" finds ×. "Buy" still matches "Purchase history" if nothing better is on the page; the gate asks first.
+- **D5.** Settings shows Nova's avatar as off when it is off, and an empty start address isn't saved as `https://` (neither run).
+- **Checked:** `extension/test.mjs`; 25 checks failed before.
+
 ### Local only (not in git)
 - `extension/keys.local.json`: `smartModel` set to Haiku 5.5. Sonnet was used by Careful mode and by page cleanup. The backup and vision models are still GPT-4.1 mini.
 - The Voice ID model was downloaded into `nova/models/speaker/`.
@@ -158,18 +166,7 @@ Suspected but not reproduced: a quick panel switch showing the wrong panel. A sm
 ## Open
 - **Decisions:** two-word "PIN code" boxes; whether "stop everything" cancels timers; whether GPT-4.1 mini stays as backup and for screenshots.
 - **Not tested:** Windows, macOS, live voice and AI, a real saved login, a real store install.
-- **Next:** fix group D below, then the rest of Phase 3.
-
-## Found 30 Nov, second search (not fixed)
-**Proven** means the real code was run with stubs. **Read** means found by reading only. The old code has these too.
-
-**D. Wrong behaviour**
-- D1 proven: "cancel my Amazon order", "quiet cafes near me" and "silence of the lambs" are taken as **stop**.
-- D2 proven: "the giant panda" and "who invented dark mode" restyle the page; "show my account on Amazon" opens Nova's dashboard.
-- D3 proven: "plan a for today" becomes "plan a"; "double a battery" becomes "a a battery".
-- D4 proven: "click close" picks "Close account" over "×"; "buy" picks "Purchase history".
-- D5 read: Settings shows Nova's avatar as on when it is off by default; an empty start address is saved as `https://`.
-- D6 fixed with B4.
+- **Next:** the rest of Phase 3: background errands, accessibility, reading pages with iframes and shadow DOM.
 
 ## How to check
 - `cd nova && node platform.test.mjs`: keyring choice, safe files, unzip and bookmark paths, page scripts, keys, cookie sites, control characters (new; works on any system)
