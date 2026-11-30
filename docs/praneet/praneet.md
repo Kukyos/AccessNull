@@ -143,20 +143,20 @@ Suspected but not reproduced: a quick panel switch showing the wrong panel. A sm
 - **B3.** Removing a bookmark or extension that fits several now lists them and removes none. Reinstalling an extension replaces only its own folder.
 - **B4 and D6.** Private tabs' downloads stay out of the list (Nova's task pill still names them). Two same-named downloads no longer share a file. Downloads cut off by a restart show as failed (by reading).
 - **B5.** Turning the mic off while it was starting left it on; starting it twice opened two.
-- **B6.** "Forget everything" also clears the name and downloads list, and says notes and bookmarks stay (not run).
-- **B7.** Deleting a history line works on the current list (not run).
+- **B6.** "Forget everything" also clears the name and downloads list, and says notes and bookmarks stay. Run in the app.
+- **B7.** Deleting a history line works on the current list. Run in the app.
 - **C1.** A language change or quick reopening no longer leaks speech connections.
 - **C2.** In the standalone extension, "stop" drops waiting lines, and the system voice follows the speed setting.
 - **C3.** 20 s of sound without a break ends the utterance and is taken as the room's noise. Someone talking 20 s without any pause is cut there too.
 - **C4.** The transcript drawer closes after 20 s if words are never finished.
-- **Checked:** `nova/parts.test.mjs` (new) with Electron, the network and the microphone stubbed. It failed 28 checks on the old code, and fixes were broken on purpose to prove it notices. No real microphone or speech service was used.
+- **Checked:** `nova/parts.test.mjs` (new) with Electron, the network and the microphone stubbed. It failed 28 checks on the old code, and fixes were broken on purpose to prove it notices. After groups B to D the app was run once: same as the baseline on all 31 lines, and the mic turns on and off properly, with a fake microphone. No real microphone or speech service was used.
 
 ### Second search, group D: wrong behaviour (fixed)
 - **D1.** "Cancel my Amazon order" and "quiet cafes near me" were taken as stop. "Stop", "shut up" and "ruko" still stop her whatever follows. After cancel, abort, quiet, bas, enough, silence or hush, every other word must belong to a stop. So "cancel my order" is now a request, while "cancel the order" still stops.
 - **D2.** "The giant panda" restyled the page, and "show my account on Amazon" opened Nova's dashboard.
 - **D3.** "Plan a for today" lost its ending, and "double a battery" became "a a battery". "X for word" counts as spelling only when the word starts with that letter.
 - **D4.** "Click close" finds ×. "Buy" still matches "Purchase history" if nothing better is on the page; the gate asks first.
-- **D5.** Settings shows Nova's avatar as off when it is off, and an empty start address isn't saved as `https://` (neither run).
+- **D5.** Settings shows Nova's avatar as off when it is off, and an empty start address isn't saved as `https://` (the avatar was run in the app, the address wasn't).
 - **Checked:** `extension/test.mjs`; 25 checks failed before.
 
 ### Local only (not in git)
