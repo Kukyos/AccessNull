@@ -279,6 +279,12 @@ Praneet's decisions: `exec` stays but always asks; "just do what I say" quietens
 - **Already failing before this work:** `tasks.test.mjs` `plain` and `b9`, the same on every run. Not looked into; the output is unchanged.
 - **Not checked:** live AI and voice, Windows, macOS, a screen reader, whether a Linux computer has a system voice, how often the new questions come up in real use.
 
+### README by hand (branch `safety`, 1 Dec 2026)
+- **`readme.sh` (new):** on main after pulling, `./readme.sh` gives Haiku the README and everything committed since it was last changed, and edits only `README.md`, for you to review. No secret: it uses your own Claude login. `./readme.sh <commit>` goes further back. It refuses made-up links and warns about removed headings, commands and links.
+- The README action is untouched. It still skips, because its secret isn't set.
+- **Checked** in throwaway clones: a real update after merging `safety` into main, a trivial fix (no change), nothing new, uncommitted README, bad commit, Claude failing or answering rubbish, a dropped section, key masking, running from a subfolder.
+- **Not checked:** Windows (Git Bash), macOS. Its wording isn't fact-checked: one large run dropped `spekoKey`, which the code still uses.
+
 ### Local only (not in git)
 - `extension/keys.local.json`: `smartModel` set to Haiku 5.5. Sonnet was used by Careful mode and by page cleanup. The backup and vision models are still GPT-4.1 mini.
 - The Voice ID model was downloaded into `browser/models/speaker/`.
