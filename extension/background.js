@@ -34,7 +34,8 @@ export async function getSettings() {
 // ---------- tasks: every instruction, what she's doing on it, how it ended (the browser shows these on the right) ----------
 let tasks = [], current = null, queue = [], tseq = 0;
 // plain copies: a repeating task carries its timer, which can't cross to the pills
-const shown = () => tasks.slice(-20).map(({ repeat, extra, timer, ...t }) => ({ ...t, repeat: !!repeat }));
+// plain data only: a function (the demo's run) can't cross to the windows that draw the pills
+const shown = () => tasks.slice(-20).map(({ repeat, extra, timer, run, ...t }) => ({ ...t, repeat: !!repeat }));
 function publish() { chrome.runtime.sendMessage({ type: 'tasks', tasks: shown() }).catch(() => {}); }
 function addTask(goal, state = 'working', step = '') {
   const t = { id: ++tseq, goal, state, step, t: Date.now() };

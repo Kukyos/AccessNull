@@ -74,6 +74,10 @@ await part('hold Space to talk in the ticker and the pills', () => {
   m = make('/x/browser/ticker.html', false); check('hands-free or mic off: the key is left alone', [m.key('keydown'), m.key('keyup'), m.sent], [false, false, ['pttdown']]);
   m = make('/x/browser/ticker.html'); check('Enter, Ctrl+Space, made-up presses, a text box', [m.key('keydown', { code: 'Enter' }), m.key('keydown', { ctrlKey: true }), m.key('keydown', { isTrusted: false }), m.key('keydown', { target: { tagName: 'INPUT' } }), m.sent], [false, false, false, false, []]);
 });
+await part('the task list can be sent to the pills', () => {
+  const src = R('extension/background.js').match(/^const shown = .*$/m)[0], c = vm.createContext({ tasks: [{ id: 1, goal: 'Demo', state: 'working', run() {}, show: true, repeat: { timer: 1 } }] });
+  check('a demo in the list', structuredClone(JSON.parse(vm.runInContext(src + '; for (const t of shown()) for (const k in t) if (typeof t[k] === "function") throw new Error(k); JSON.stringify(shown())', c))), [{ id: 1, goal: 'Demo', state: 'working', show: true, repeat: true }]);
+});
 await part('C1 ears', async () => {
   const src = cut(R('browser/main.js'), 'const ears = {', '// ---------- the mic gate:').replace('const ears', 'var pushTalk = () => {}, ptt = { said: false }; var ears');
   const sent = [];
