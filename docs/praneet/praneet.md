@@ -286,6 +286,29 @@ Praneet's decisions: `exec` stays but always asks; "just do what I say" quietens
 - **Checked** in throwaway clones: a real update after merging `safety` into main, a trivial fix (no change), nothing new, uncommitted README, bad commit, Claude failing or answering rubbish, a dropped section, key masking, running from a subfolder.
 - **Not checked:** Windows (Git Bash), macOS. Its wording isn't fact-checked: one large run dropped `spekoKey`, which the code still uses.
 
+### Marketplace skills (branch `skills`, 2 Dec 2026)
+Tracks 1, 3 and 4 as features of Novella. Built and committed one step at a time.
+
+**Step 0, the marketplace.** `nova://skills` has shelves, a search box, what each skill can see, and Add / Take away. A taken-away skill is out of Nova's prompt and can't be loaded, and its automations stop. `SKILL.md` headers gained `category:`, `sees:` and `needs:`.
+- **Found and fixed:** `pack.cjs` didn't copy `browser/skills`, so a packaged build has no built-in skills. Not checked: no build was made.
+
+**Steps 1 to 7, seven skills.** Four new fixed actions (`tour`, `quiz`, `book`, `app`), so none of them needs `exec`.
+- **My spending, Know yourself (T-3):** `browser/book.js` keeps entries in `me.bin` (encrypted, never in the settings). Plain phrases are understood by `extension/mine.js` with no AI. The total shows on the tab strip. `nova://me` has charts, trends, CSV and Apple Health import, export, erase, and a list of what the AI was given. The AI gets totals only, after a yes.
+- **Website demo (replaced, see below), Teacher (T-4):** `extension/lessons.js`. Nova walks from word to word. Quiz questions need a sentence that is really on the page, and code does the marking. Wrong answers come back as cards. `nova://learn` has the skill passport.
+- **Connected apps (T-1):** `browser/mcp.js`, an MCP client with sign-in (OAuth, PKCE). Only names that plainly look something up run without a yes (`appLevel` in `rules.js`). `nova://apps`.
+- **Job ready (T-4), Morning briefing:** instructions on top of the same actions.
+- **Found while testing, fixed:** the app crashed at startup (`move` used before it was defined; unit tests can't see that, so start the app after touching `main.js`); a quick "no" to the totals question was taken for her own echo, because the question had "no" in it; `exec` on a private page asked before being refused; "how much have I spent on food" opened Nova's own costs.
+- **Checked:** new suites `mine`, `private`, `lessons` (extension) and `book`, `imports`, `mcp` (browser); every older suite as before (`tasks` `plain` and `b9` already failed). `private.test.mjs` looks for the user's values in every AI request, page message, stored value, task list and cloud-voice line. `node mcp.test.mjs live` connected to Kiwi, Jobicy, Hugging Face and DeepWiki. In the real app on Linux, throwaway profile: with no chip, tabs, "+" and chibi are exactly where they were; chips with 1, 8 and 40 tabs, four themes, side tabs; every new page; a live demo and quiz with Haiku.
+- **Not checked:** signing in to Notion, Todoist, Swiggy, Zomato and the rest; a real bank statement or Apple Health export; job-ready, know-yourself and morning-briefing with live AI; speech; a screen reader; Windows, macOS. Protections were not broken on purpose this time.
+- **Left out for time:** spoken nudges, Fitbit/Google and Samsung formats.
+- **Known limits:** a Linux computer with no system voice (this one) shows the numbers but can't say them, unless "Nova's" is chosen on `nova://me`, which sends them to ElevenLabs. Spoken amounts reach the speech service; typed ones don't. Teacher can't read PDFs or videos. With 40 tabs the "+" is off the strip, as before. Swiggy and Zomato may refuse apps they haven't approved.
+
+**Website demo replaced by a demo of Novella** (Praneet's decision). "Show me a demo of Novella", "a quick demo", or one part ("show off your themes"). `extension/showcase.js` is a script, with no AI and no network, that really uses the browser: themes, wallpapers, a designed look, side tabs, outfits, dance, voices, groups, private tabs, pointing, reading aloud, page looks, forms, errands, the question before paying, spending chips, a quiz, skills, apps, and a wall of the rest. About 4 and a half minutes.
+- It opens only `nova://demo`, the start page, skills and an empty private tab, and uses sample numbers, so nothing of the user's is on screen. (The start page does show their sites and recent pages: check it before showing it to people.)
+- Settings are written down first (`demoRestore`) and put back at the end, after a stop, or at the next start after a crash. What the user changes meanwhile stays.
+- **Checked:** `showcase.test.mjs` (stopped at every line, parts that fail, crash, yes to Pay presses nothing). In the real app on Linux: the whole demo, the answer to the quiz, stop, and one part through live Haiku. Theme, colour and tabs were the same before and after.
+- **Not checked:** with her real voice, a screen reader, Windows, macOS.
+
 ### Local only (not in git)
 - `extension/keys.local.json`: `smartModel` set to Haiku 5.5. Sonnet was used by Careful mode and by page cleanup. The backup and vision models are still GPT-4.1 mini.
 - The Voice ID model was downloaded into `browser/models/speaker/`.

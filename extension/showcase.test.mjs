@@ -1,0 +1,38 @@
+// node showcase.test.mjs: the demo of Novella, start to end and stopped at every point, with a stubbed browser
+import { parseDemo, showcase, restore, PARTS, PART_IDS } from './showcase.js';
+import fs from 'node:fs'; const await_skill = fs.readFileSync(new URL('../browser/skills/novella-demo/SKILL.md', import.meta.url), 'utf8');
+let bad = 0; const check = (n, got, want) => { if (JSON.stringify(got) !== JSON.stringify(want)) { bad++; console.log(`FAIL ${n}: got ${JSON.stringify(got)}, want ${JSON.stringify(want)}`); } };
+for (const s of ['show me a demo', 'Nova, give me a demo of novella', 'show me a demo of the whole browser', 'start the demo', 'give us a demo please', 'demo novella', 'demo mode', 'show off', 'show off all your features', 'show me everything you can do', 'can you show me the full demo', 'show the judges a demo', 'i wanna see a demo', 'show me all of your features', 'run the demo']) check(s, parseDemo(s), { quick: false });
+for (const s of ['show me a quick demo', 'give me a short demo of novella']) check(s, parseDemo(s), { quick: true });
+for (const s of ['show me a demo of this website', 'show me a demo of photoshop', 'find a demo of the new iphone', 'play the demo video', 'open the demo', 'book a demo', 'show me the demo on youtube', 'stop the demo', 'what is a demo', 'show off your themes', 'show me', 'demo', 'show me the features of this phone', 'download the demo', 'send the demo to ravi']) check(`not it: ${s}`, parseDemo(s), null);
+const USER = { theme: 'day', accent: '#123456', customTheme: null, tabLayout: 'side', look: { preset: 'Cyber' }, sidebar: 'right', name: 'Nova' };
+function world(user = USER) {
+  const W = { store: structuredClone(user), tabs: [{ id: 1, url: 'https://mine.test/', active: true, status: 'complete' }], opened: [], said: [], msgs: [], chips: [], pills: [], n: 1, net: 0, seen: {} };
+  globalThis.fetch = async () => { W.net++; throw new Error('no network'); };
+  globalThis.chrome = { storage: { local: { get: async k => { const o = {}; for (const x of [].concat(k)) if (x in W.store) o[x] = structuredClone(W.store[x]); return o; }, set: async o => { for (const k in o) { W.store[k] = structuredClone(o[k]); (W.seen[k] ||= []).push(o[k]); } } } },
+    tabs: { query: async q => W.tabs.filter(t => !q.active || t.active), get: async id => { const t = W.tabs.find(x => x.id === id); if (!t) throw new Error('gone'); return t; }, create: async ({ url }) => { const t = { id: ++W.n, url, status: 'complete' }; W.tabs.forEach(x => (x.active = false)); t.active = true; W.tabs.push(t); W.opened.push(url); return t; }, update: async (id, o) => { if (o.active) W.tabs.forEach(x => (x.active = x.id === id)); }, remove: async id => { W.tabs = W.tabs.filter(t => t.id !== id); if (!W.tabs.some(t => t.active) && W.tabs[0]) W.tabs[0].active = true; },
+      sendMessage: async (id, m) => { W.msgs.push([W.tabs.find(t => t.id === id)?.url, m]); return m.type === 'snapshot' ? { elements: [{ i: 1, label: 'Your name' }, { i: 2, label: 'Your city' }, { i: 3, label: 'Password', type: 'password' }] } : m.type === 'readable' ? [{ i: 0, text: 'a' }, { i: 1, text: 'Its keepers climbed' }] : { ok: true }; } },
+    nova: { move() {}, demoChips: l => W.chips.push(l), busy() {}, groups: () => ({ ok: true }), privateTab: async () => { await chrome.tabs.create({ url: 'private' }); } } };
+  W.io = { pace: 0, inbox: [], aborted: () => false, say: async t => { W.said.push(t); W.hook?.(t); }, gate: async () => (W.gate ?? false), question: async () => 'B', pill: (t, s) => W.pills.push(t) };
+  return W;
+}
+const rush = globalThis.setTimeout; globalThis.setTimeout = (f, ms, ...a) => rush(f, 0, ...a); let clock = Date.now(); Date.now = () => (clock += 40);
+const settled = W => { const { demoRestore, ...s } = W.store; return JSON.stringify([s, demoRestore ?? null, W.tabs.map(t => t.id + t.url + !!t.active), W.chips.at(-1) ?? null, W.pills.at(-1) ?? null]); };
+const tidy = JSON.stringify([{ ...USER, avatar: null, wallpaper: null, bmbar: null, voiceId: null }, null, ['1https://mine.test/true'], null, null]);
+const norm = W => { const j = JSON.parse(settled(W)); for (const k of ['avatar', 'wallpaper', 'bmbar', 'voiceId']) j[0][k] ??= null; const o = {}; for (const k of [...Object.keys(USER), 'avatar', 'wallpaper', 'bmbar', 'voiceId']) o[k] = j[0][k]; return JSON.stringify([o, ...j.slice(1)]); };
+let W = world(); check('all of it', await showcase({}, W.io), PARTS.length); check('the browser is as it was', norm(W), tidy); check('no network, no AI', W.net, 0);
+const full = W.said.length; check('it really changed things', [W.seen.theme.includes('street'), W.seen.tabLayout.includes('side'), W.seen.customTheme.some(c => c), W.seen.look.length > 3, W.chips.length > 3], [true, true, true, true, true]);
+check('only its own pages, none with the user\'s things', [...new Set(W.opened.map(u => u.split('#')[0]))].sort(), ['nova://demo', 'nova://skills', 'nova://start', 'private']); check('only its practice page is touched', [...new Set(W.msgs.map(m => m[0]))], ['nova://demo']);
+check('never a password, never Pay', [W.msgs.some(([, m]) => m.action?.type === 'type' && m.action.i === 3), W.msgs.some(([, m]) => m.action?.type === 'click')], [false, false]);
+W = world(); W.gate = true; await showcase({}, W.io); check('even after a yes nothing is pressed', W.msgs.some(([, m]) => m.action?.type === 'click'), false);
+W = world(); const q = await showcase({ quick: true }, W.io); check('quick is shorter', [q < PARTS.length, W.said.length < full * .7, norm(W)], [true, true, tidy]);
+W = world(); check('one part', [await showcase({ parts: ['safety', 'nope', '__proto__'] }, W.io), norm(W)], [1, tidy]);
+let off = 0; for (let k = 0; k <= full; k++) { W = world(); const w = W; w.io.aborted = () => w.said.length > k; await showcase({}, w.io); if (norm(w) !== tidy || w.said.length > k + 1) { off++; if (off < 3) console.log('stopped at', k, norm(w), w.said.length); } } check('stopped at any line: at once, and all put back', off, 0);
+W = world(); W.hook = t => { if (/^Purple/.test(t)) W.io.inbox.push('next'); }; await showcase({}, W.io); check('next skips the rest of a part', [W.said.some(t => /^Tabs down the side/.test(t)), W.said.some(t => /outfit/.test(t)), norm(W)], [false, true, tidy]);
+W = world(); W.hook = t => { if (/outfit/.test(t)) W.store.accent = '#00ff00'; }; await showcase({}, W.io); check('what the user changed meanwhile stays', [W.store.accent, W.store.theme], ['#00ff00', 'day']);
+W = world(); chrome.tabs.sendMessage = async () => { throw new Error('page gone'); }; chrome.nova.groups = () => { throw new Error('x'); }; check('things that fail don\'t end the show', [await showcase({}, W.io) >= PARTS.length - 1, norm(W)], [true, tidy]);
+W = world(); W.hook = t => { if (/outfit/.test(t)) throw Object.assign(new Error('x')); }; await showcase({}, W.io); check('a part that throws', norm(W), tidy);
+W = world(); await chrome.storage.local.set({ demoRestore: { was: { theme: 'day', accent: null }, did: { theme: 'street', accent: '#1' } }, theme: 'street', accent: '#2' }); await restore(); check('closed in the middle: back at the next start', [W.store.theme, W.store.accent, W.store.demoRestore], ['day', '#2', null]);
+W = world({}); await showcase({}, W.io); check('someone with no settings at all', ['theme', 'accent', 'tabLayout', 'look', 'customTheme'].map(k => W.store[k] ?? null), [null, null, null, null, null]);
+check('the skill names every part', PART_IDS.every(p => new RegExp(`\\b${p} \\(`).test(await_skill)), true);
+console.log(bad ? `${bad} failed` : 'showcase ok'); process.exit(bad ? 1 : 0);

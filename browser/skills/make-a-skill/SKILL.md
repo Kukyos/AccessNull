@@ -1,6 +1,8 @@
 ---
 name: make-a-skill
 description: Learn a new skill, or improve one of your own, from what the user teaches you, so you can do it again any time (or by yourself on a schedule). Use when the user says "learn how to…", "remember how to do…", "make a skill for…", "next time just do…", or asks you to change or forget a skill.
+category: browser
+sees: What you tell her, and what she did in this task.
 examples:
   - Learn how to do my morning news routine
   - Make a skill for ordering my usual groceries

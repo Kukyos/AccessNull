@@ -1,6 +1,10 @@
 ---
 name: chibi-animate
 description: Make your own character on the tab strip move: dance, celebrate, wave, bow, spin, act something out, or replay a move you saved. Use when the user asks you to do a dance, a move, a pose or an animation, or to show how you feel.
+category: browser
+sees: Nothing. It only moves her.
+needs:
+  - avatar
 examples:
   - Nova, do a little dance
   - Celebrate, we got the tickets!

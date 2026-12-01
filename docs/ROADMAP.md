@@ -22,6 +22,10 @@
 - [x] Find on page by voice, reopen closed tab, private tabs, tab sound and mute, site notifications read out, history search, session restore, sleeping tabs
 - [ ] Real Gmail/Outlook run in the signed-in profile (needs the user's login)
 
+## Marketplace skills (2 Dec 2026, branch `skills`)
+- [x] Marketplace shelves, spending on the tab strip, Novella demo, teacher, know yourself, connected apps (MCP), job ready, morning briefing
+- [ ] Sign in to Notion, Todoist, Swiggy, Zomato; real statement and health files; spoken nudges; Fitbit and Samsung files
+
 ## Hack day (24 h)
 1. **AWS backend**: API Gateway + Lambda proxy (keys off the client) → **Bedrock (Claude)** as planner and vision model. DynamoDB for user profile and macros. *(Best Use of AWS)*
 2. **ElevenLabs Scribe** for speech-to-text (better on Indian accents and languages, no Google cloud), plus voice choice per user. *(Best Use of ElevenLabs)*

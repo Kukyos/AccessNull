@@ -141,8 +141,10 @@ export function facts(a, el, url = '') {
 export const EXEC_ASK = 'I want to run my own code in the browser. It can reach your files and accounts. Only say yes if you asked for something that needs it. Should I run it?';
 export const PRIVATE_ASK = "This is a private tab. Can I read it? What's on it goes to the AI service.";
 // the AI sees a private tab only once the user has said yes for that tab
-export const aiMayRead = tab => !tab?.private || tab.aiOk === true;
-export const tabName = t => (aiMayRead(t) ? t?.title || t?.url || '' : 'private tab');
+// Novella's own pages about the user (spending, health, connected apps) are never shown to the AI: no yes opens them
+export const sealed = url => /^file:.*\/pages\/(me|learn|apps)\.html/i.test(url || '') || /^nova:\/\/(me|learn|apps)\b/i.test(url || '');
+export const aiMayRead = tab => !sealed(tab?.url) && (!tab?.private || tab.aiOk === true);
+export const tabName = t => (sealed(t?.url) ? "the user's own page" : aiMayRead(t) ? t?.title || t?.url || '' : 'private tab');
 
 // ---------- data going from one site to another ----------
 // the site a cookie belongs to: amazon.co.in, not co.in. A short list of country endings instead of the full public suffix list.
@@ -177,6 +179,11 @@ function foreign(text, mine) {
     if (/^\d{1,2}$/.test(w)) return ++numbers > 1; // one small number (a page, a quantity) is nothing; several could spell a code
     return !(w.length >= 4 && [...mine].some(m => m.length >= 4 && Math.abs(m.length - w.length) <= 2 && (m.startsWith(w) || w.startsWith(m)))); // shoe, shoes
   });
+}
+// did the user say all of this themselves? Every word, and every number exactly
+export function ownWords(text, mine) {
+  const own = new Set(words(mine)), nums = new Set((String(mine).match(/\d[\d,]*(\.\d+)?/g) || []).map(n => +n.replace(/,/g, '')));
+  return (String(text).match(/\d[\d,]*(\.\d+)?/g) || []).every(n => nums.has(+n.replace(/,/g, ''))) && words(text).every(w => /^\d+$/.test(w) || own.has(w));
 }
 const bare = u => { try { const x = new URL(u); return x.origin + x.pathname.replace(/\/$/, '') + x.search + x.hash; } catch { return ''; } };
 // One task's memory of where she has been. mine: what the user said.
@@ -221,6 +228,24 @@ export function carries(a, { url = '', trail, mine = '' }) {
     return trail.typed[site] > 8 ? site : '';
   }
   return '';
+}
+
+// ---------- connected apps (MCP) ----------
+// What a tool may do without a yes, going by its name alone: the app's own "read only" label can't be trusted. Only names that plainly
+// look something up are free. Everything else is asked about every time, also after "just do what I say".
+const APP_READ = /^(get|list|search|find|fetch|read|lookup|view|show|describe|retrieve|browse|ask|overview|whoami)$/;
+const APP_WRITE = /^(and|create|update|delete|remove|add|set|send|post|put|patch|publish|write|edit|insert|move|copy|duplicate|complete|uncomplete|close|reopen|archive|restore|place|checkout|pay|payment|buy|purchase|book|reserve|cancel|confirm|apply|submit|upload|share|invite|assign|comment|reply|schedule|start|stop|run|execute|exec|eval|sql|enable|disable|login|logout|reset|rename|import|sync|feedback|transfer|withdraw|grant|revoke|connect|install|accept|approve|save|modify|change|replace|clear|empty|flush|make|do|perform|trigger|call|message|email|order)$/;
+export function appLevel(tool) {
+  const w = String(tool || '').replace(/([a-z0-9])([A-Z])/g, '$1 $2').toLowerCase().split(/[^a-z0-9]+/).filter(Boolean);
+  const orders = /^(get|list|search|fetch|view|find)$/.test(w[0]); // "get_order" looks one up, "order_food" places one
+  return w.some(x => APP_READ.test(x)) && !w.some(x => APP_WRITE.test(x) && !(x === 'order' && orders)) ? 'free' : 'always';
+}
+const flat = v => (v && typeof v === 'object' ? Object.entries(v).map(([, x]) => flat(x)).join(' ') : String(v ?? ''));
+export const appFacts = (app, tool, args) => `${appLevel(tool) === 'free' ? 'look something up in' : 'use'} ${short(app, 40)}: ${short(tool, 60).replace(/[_-]+/g, ' ')}${flat(args).trim() ? `, with "${short(flat(args), 160)}"` : ''}`;
+// an app is one more site: words from elsewhere on their way into it ask, once per app per task
+export function carriesApp(args, { url = '', trail, mine = '' }) {
+  const site = siteName(url);
+  return site && !trail.ok.has(site) && [...trail.read].some(s => s !== site) && foreign(flat(args), new Set(words(mine))) ? site : '';
 }
 
 // ---------- yes and no ----------

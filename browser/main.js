@@ -9,6 +9,9 @@ import * as vault from './vault.js';
 import { importFrom } from './importer.js';
 import * as features from './features.js';
 import * as skillsLib from './skills.js';
+import * as bookLib from './book.js';
+import * as imports from './imports.js';
+import * as mcp from './mcp.js';
 import path from 'node:path';
 import fs from 'node:fs';
 import { fileURLToPath, pathToFileURL } from 'node:url';
@@ -37,7 +40,7 @@ function resolve(url = START) {
   const name = m[1].toLowerCase();
   if (name === 'dashboard') return page('settings') + '#nova';
   if (name === 'newtab' || name === 'start') return START;
-  return ['settings', 'history', 'downloads', 'bookmarks', 'welcome', 'calibrate', 'skills'].includes(name) ? page(name) + (m[2] || '') : START;
+  return ['settings', 'history', 'downloads', 'bookmarks', 'welcome', 'calibrate', 'skills', 'me', 'learn', 'apps', 'demo'].includes(name) ? page(name) + (m[2] || '') : START;
 }
 const isOurs = u => String(u || '').startsWith(PAGES);
 const failedUrl = u => String(u || '').startsWith(page('error')) ? new URL(u).searchParams.get('u') : null; // the address an error page stands for
@@ -76,7 +79,7 @@ let win, shell, side, ticker, veil, drop, dropAt = null, // drop: the list under
 const SIDE_W = 340; // the floating task pills, top right over the page // fullTab: a page showing a video full screen
 // the NovellaBuilding launcher also writes its log to <profile>/debug.log, so a failed try at home can be read afterwards
 // her skills: the ones Novella ships, then the ones she or the user made (in this profile)
-const skills = skillsLib.make([path.join(HERE, 'skills'), path.join(app.getPath('userData'), 'skills')]);
+const skills = skillsLib.make([path.join(HERE, 'skills'), path.join(app.getPath('userData'), 'skills')], () => areas.local.skillsOff);
 const LOG_FILE = process.argv.includes('--building') && !process.env.NOVA_PROFILE ? path.join(app.getPath('userData'), 'debug.log') : null;
 const log = (...a) => {
   if (process.env.NOVA_DEBUG) console.log('[nova]', ...a);
@@ -829,6 +832,10 @@ globalThis.chrome = {
     },
     downloads: () => downloads.filter(d => !d.priv).slice(-3).map(({ name, state, percent }) => ({ name, state, percent })),
     skills,
+    apps: { list: () => { try { return apps.list(); } catch { return []; } }, app: id => apps.app(id), tools: id => apps.tools(id), call: (...a) => apps.call(...a) },
+    comeHome: () => !!guideWc && areas.local.avatar === 'on' && (guideHome(true), true),
+    demoChips: list => { demoChips = Array.isArray(list) ? list.slice(0, 3) : null; pushStrip(); },
+    book: bookOp, learn: learnOp, move: name => move(name), sysVoice: () => sysVoices !== 0, // false only once the shell has said there is no voice at all
     openDownloads: () => desktop.openPath(features.downloadDir()),
     async openDashboard(hash = 'nova') { openPage('settings', hash); },
   },
@@ -844,11 +851,95 @@ ipcMain.handle('to-brain', (e, msg) => toBrain(msg, { tab: tabOf(e.sender) && in
 ipcMain.handle('storage-get', (_e, name, keys) => areas[name] && area(name).get(keys));
 ipcMain.handle('storage-set', (_e, name, obj) => areas[name] && area(name).set(obj));
 
+// ---------- the user's own book (book.js): spending and health, in an encrypted file of its own. What it holds goes only to the
+// shell (the chips on the tab strip) and to nova://me, never to Nova's settings, a website, the log or the AI ----------
+const book = bookLib.make({ file: () => path.join(app.getPath('userData'), 'me.bin'), seal: s => safeStorage.encryptString(s), open: b => safeStorage.decryptString(b),
+  canSeal: () => safeStorage.isEncryptionAvailable(), changed: () => { pushStrip(); tellMe(); } });
+// her character takes it personally: fixed moves, no code from the AI
+const MOVES = {
+  cheer: [{ t: 0, pose: 'crouch' }, { t: .25, pose: 'jump', T: -28, face: 'happy', mouth: 'wow' }, { t: .7, pose: 'cheer', hL: [50, 84], hR: [150, 84], face: 'happy' }, { t: 1.1, pose: 'cheer', hL: [64, 96], hR: [136, 96], lean: 8, face: 'happy' }, { t: 1.5, pose: 'cheer', lean: -8, face: 'happy', mouth: 'smile' }, { t: 2.1, pose: 'table', face: 'wink', mouth: 'smile' }],
+  worried: [{ t: 0, pose: 'ponder', mood: 'ask', mouth: 'oh' }, { t: .8, pose: 'ponder', head: -10, mouth: 'oh' }, { t: 1.5, pose: 'ponder', head: 8 }, { t: 2.2, pose: 'table' }],
+};
+const move = name => { if (MOVES[name] && areas.local.avatar === 'on') shell?.webContents.send('chibi', { cmd: 'dance', seq: MOVES[name] }); };
+MOVES.dance = [{ t: 0, pose: 'cheer', T: -10, face: 'happy', mouth: 'wow' }, ...Array.from({ length: 6 }, (_, i) => ({ t: .4 + i * .45, pose: 'cheer', hL: [40 + (i % 2) * 24, 80 + (i % 2) * 20], hR: [136 + (i % 2) * 24, 100 - (i % 2) * 20], lean: i % 2 ? 12 : -12, T: i % 2 ? -18 : -4, face: 'happy' })), { t: 3.2, pose: 'jump', rot: 360, T: -30, face: 'happy', mouth: 'wow' }, { t: 4.2, pose: 'table', face: 'wink', mouth: 'smile' }];
+let stripDay = '', sysVoices = null, demoChips = null; // demoChips: the demo's sample numbers, shown instead of the user's while it runs
+function pushStrip() {
+  let list = [];
+  try { list = demoChips || book.chips(); } catch (e) { log('strip:', e.message); } // a book that won't open never takes the strip with it
+  stripDay = bookLib.dayOf(Date.now());
+  if (shell && !shell.webContents.isDestroyed()) shell.webContents.send('strip', list);
+}
+setInterval(() => { if (shell && stripDay && stripDay !== bookLib.dayOf(Date.now())) { pushStrip(); tellMe(); } }, 20000); // midnight
+// the apps the user connected (mcp.js): keys in apps.bin, nothing of them in the settings, the log or the prompt
+const apps = mcp.make({ file: () => path.join(app.getPath('userData'), 'apps.bin'), seal: s => safeStorage.encryptString(s), open: b => safeStorage.decryptString(b), canSeal: () => safeStorage.isEncryptionAvailable(), fetch: (...a) => netFetch(...a),
+  catalog: JSON.parse(fs.readFileSync(path.join(HERE, 'apps.json'), 'utf8')), lab: !!process.env.NOVA_MCP_LAB && !!process.env.NOVA_PROFILE, openTab: u => newTab(u), log: (...a) => log(...a),
+  changed: () => { for (const t of tabs) if (!t.view.webContents.isDestroyed() && t.view.webContents.getURL().split(/[?#]/)[0] === page('apps')) t.view.webContents.send('storage-changed', { apps: { newValue: Date.now() } }, 'me'); } });
+async function appsOp(m) {
+  try { return m.do === 'view' ? apps.view() : m.do === 'connect' ? await apps.connect({ id: m.id, url: m.url }) : m.do === 'disconnect' ? apps.disconnect(String(m.id)) : null; }
+  catch (e) { return { ok: false, text: /can't encrypt/.test(e.message) ? e.message : "That didn't work." }; }
+}
+const isMe = wc => wc && !wc.isDestroyed() && [page('me'), page('learn')].includes(wc.getURL().split(/[?#]/)[0]);
+const tellMe = () => { for (const t of tabs) if (isMe(t.view.webContents)) t.view.webContents.send('storage-changed', { me: { newValue: Date.now() } }, 'me'); }; // "look again": no values in it
+async function bookOp(op, ...a) {
+  try {
+    const r = op === 'add' ? book.add(a[0]) : op === 'undo' ? book.undo() : op === 'goal' ? book.goal(...a) : op === 'strip' ? book.strip(...a) : op === 'ask' ? book.ask(...a)
+      : op === 'insights' ? book.sayInsights() : op === 'briefing' ? book.briefing() : op === 'summary' ? { ok: true, data: book.summary() } : op === 'passport' ? { ok: true, data: book.passportFor() }
+      : op === 'page' ? (openPage('me'), { ok: true, text: 'Here is your page.' }) : { ok: false, text: "I can't do that." };
+    if (r.mood) move(r.mood);
+    return r;
+  } catch (e) { log('book:', e.name); return { ok: false, text: /can't encrypt/.test(e.message) ? e.message : "I couldn't save that just now." }; }
+}
+function learnOp(op, x) { try { return op === 'due' ? book.due() : op === 'record' ? book.record(x) : op === 'graded' ? book.graded(x) : []; } catch (e) { log('learn:', e.name); return []; } }
+// nova://me asks for things. Only that page: every call checks who is asking
+async function meOp(m) {
+  try {
+    switch (m.do) {
+      case 'view': return { ...book.view(), voice: areas.local.meVoice || 'computer', sysVoices, avatar: areas.local.avatar === 'on' };
+      case 'add': return bookOp('add', m.list);
+      case 'remove': return book.remove(m.id);
+      case 'goal': return book.goal(m.kind, m.n, m.per);
+      case 'strip': return book.strip(m.kind, !!m.on);
+      case 'import': {
+        const r = await dialog.showOpenDialog(win, { properties: ['openFile'], filters: [{ name: 'Statements and exports', extensions: ['csv', 'tsv', 'txt', 'xml'] }] });
+        if (r.canceled || !r.filePaths[0]) return null;
+        if (/\.xml$/i.test(r.filePaths[0])) { // Apple Health's export.xml, which can be a gigabyte: read a line at a time
+          const got = await imports.appleHealth(fs.createReadStream(r.filePaths[0], 'utf8'));
+          if (!got.length) return { ok: false, text: "I couldn't find steps, sleep, water, weight or exercise in that file. Choose export.xml from the Apple Health export." };
+          const all = { added: 0, same: 0, skipped: 0 };
+          for (const src of new Set(got.map(e => e.src))) { const x = book.bulk(got.filter(e => e.src === src), src); for (const k in all) all[k] += x[k]; }
+          return { ok: true, text: `Added ${all.added}.${all.same ? ` ${all.same} were already here.` : ''}` };
+        }
+        if (fs.statSync(r.filePaths[0]).size > 30e6) return { ok: false, text: 'That file is too big.' };
+        const got = imports.table(fs.readFileSync(r.filePaths[0], 'utf8'));
+        if (!got.list.length) return { ok: false, text: "I couldn't find dates and amounts in that file." };
+        const x = book.bulk(got.list, got.what === 'statement' ? 'bank' : 'file');
+        return { ok: true, text: `Added ${x.added}.${x.same ? ` ${x.same} were already here.` : ''}${x.skipped ? ` ${x.skipped} couldn't be read.` : ''}` };
+      }
+      case 'export': {
+        const r = await dialog.showSaveDialog(win, { defaultPath: path.join(features.downloadDir(), 'novella-my-data.json') });
+        if (r.canceled || !r.filePath) return null;
+        fs.writeFileSync(r.filePath, book.export());
+        return { ok: true, text: `Saved as ${path.basename(r.filePath)}. That copy isn't encrypted: keep it somewhere safe.` };
+      }
+      case 'erase': return book.erase();
+      case 'learn': return book.learnView();
+      case 'forget-topic': return book.forgetTopic(String(m.topic));
+      case 'passport': {
+        const r = await dialog.showSaveDialog(win, { defaultPath: path.join(features.downloadDir(), 'skill-passport.txt') });
+        if (r.canceled || !r.filePath) return null;
+        fs.writeFileSync(r.filePath, `Skill passport, ${book.today()}\nEach line comes from questions answered in Novella.\n\n${book.passport().map(t => `${t.topic}: ${t.level}, ${t.right} of ${t.asked} answers right over ${t.questions} questions, last on ${t.last}`).join('\n')}\n`);
+        return { ok: true, text: `Saved as ${path.basename(r.filePath)}.` };
+      }
+    }
+  } catch (e) { log('me:', e.name); return { ok: false, text: /can't encrypt/.test(e.message) ? e.message : "That didn't work. Nothing was changed." }; }
+  return { ok: false, text: "I can't do that." };
+}
+
 // ---------- exec: Nova's free hand. The planner writes JavaScript that runs here, in the browser's main process, with the
 // browser's own parts in scope, so anything the user could do (and more) she can work out and do herself, then check it worked.
 // Secrets stay out of reach: her output goes back into the prompt, so keys, the password vault and the encrypted store must never be readable.
 // ponytail: a deny-list, not a sandbox (it is easy to get round): what protects the user is that every run asks them first (rules.js)
-const SECRET = /keys\.local\.json|vault\.bin|nova-storage|airouter|elevenlabs|\.env\b|Login Data|Cookies|Local State|safeStorage/i;
+const SECRET = /keys\.local\.json|vault\.bin|\bme\.bin|\bapps\.bin|nova-storage|airouter|elevenlabs|\.env\b|Login Data|Cookies|Local State|safeStorage/i;
 // her skills folder is read-only here: a new or changed skill goes through her "skill save" step, which the user confirms
 const WRITES = /^(writeFile|appendFile|write|mkdir|rm|rmdir|unlink|rename|copyFile|cp|symlink|link|truncate|createWriteStream|chmod|utimes)(Sync)?$/; // ponytail: fs.open with 'w' still slips through; exec is a deny-list anyway
 const inSkills = x => path.resolve(String(x?.href ? fileURLToPath(x) : x)).toLowerCase().startsWith(path.resolve(skills.dir).toLowerCase());
@@ -1331,6 +1422,9 @@ ipcMain.on('shell', async (_e, m) => {
   else if (m.type === 'hole') { pageRect = m.page?.width ? m.page : null; appRect = m.app; layout(); }
   else if (m.type === 'webapp') webApp(m.url);
   else if (m.type === 'open') newTab(m.url, { activate: !m.background });
+  else if (m.type === 'me') _e.sender === shell.webContents && openPage(m.kind === 'cards' ? 'learn' : 'me');
+  else if (m.type === 'strip-off') _e.sender === shell.webContents && bookOp('strip', m.kind, false);
+  else if (m.type === 'voices') { if (_e.sender === shell.webContents) sysVoices = m.n; }
   else if (m.type === 'bookmark') toggleBookmark();
   else if (m.type === 'tab-menu') tabMenu(m.id);
   else if (m.type === 'find') findIn(m);
@@ -1716,6 +1810,8 @@ function tabMenu(id) {
 ipcMain.handle('internal', async (e, m) => {
   if (!isOurs(e.sender.getURL())) throw new Error('not allowed');
   const t = tabOf(e.sender);
+  if (m.op === 'apps') return e.sender.getURL().split(/[?#]/)[0] === page('apps') ? appsOp(m) : null;
+  if (m.op === 'me') return isMe(e.sender) ? meOp(m) : null;
   switch (m.op) {
     case 'get': return area(m.area === 'session' ? 'session' : 'local').get(m.keys);
     case 'set': return area(m.area === 'session' ? 'session' : 'local').set(m.obj);
@@ -1729,7 +1825,7 @@ ipcMain.handle('internal', async (e, m) => {
     case 'dl-pick': { const r = await dialog.showOpenDialog(win, { properties: ['openDirectory'] }); if (!r.canceled) return features.run('download_folder', r.filePaths[0]); return null; }
     case 'dl-dir': return features.downloadDir();
     case 'vault-sites': return vault.sites();
-    case 'skills': return skills.list();
+    case 'skills': return { skills: skills.all(), ready: { avatar: areas.local.avatar === 'on', app: apps.list().length > 0 } };
     case 'vault-forget': return vault.forget(m.name);
     case 'ext-list': return session.fromPartition('persist:nova').extensions.getAllExtensions().map(e => ({ id: e.name, name: e.name, version: e.version }));
     case 'ext-remove': return extensions.remove(m.id);
@@ -1847,6 +1943,7 @@ app.whenReady().then(async () => {
   const shellUp = new Promise(ok => shell.webContents.once('dom-ready', ok));
   shell.webContents.loadFile(path.join(HERE, 'shell.html')).catch(e => log('shell:', e.message));
   await shellUp;
+  pushStrip();
   shell.webContents.send('boot', { splash: !process.env.NOVA_QUIET && areas.local.vibe !== 'calm' }); // at once: the brain and the first page load behind it
   // chibi Nova's eyes follow the cursor over the page too, not only over the voice line (the shell only gets its own pointer events)
   // ponytail: 20 Hz poll while the window has focus; an input hook would need a native module

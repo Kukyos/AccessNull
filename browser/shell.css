@@ -23,9 +23,9 @@ button, input, select, textarea { font: inherit; color: inherit; }
 .brand { display: none; grid-area: brand; position: relative; align-items: center; padding: 0 18px; -webkit-app-region: drag; background: var(--strip);
   font: var(--display-weight) 22px/1 var(--display); letter-spacing: .01em; }
 body[data-tabs=side] .brand { display: flex; }
-.tabs { grid-area: tabs; position: relative; display: flex; align-items: flex-end; gap: 6px; padding: 0 150px 0 12px; overflow: hidden; -webkit-app-region: drag;
+.tabs { grid-area: tabs; position: relative; display: flex; align-items: flex-end; gap: 6px; padding: 0 calc(150px + var(--mine-w, 0px)) 0 12px; overflow: hidden; -webkit-app-region: drag;
   background: var(--strip) radial-gradient(var(--dots) 1px, transparent 1.6px) 0 0 / 7px 7px; }
-body[data-tabs=side] .tabs { flex-direction: column; align-items: stretch; padding: 12px 10px; overflow-y: auto; -webkit-app-region: no-drag; }
+body[data-tabs=side] .tabs { flex-direction: column; align-items: stretch; padding: 12px 10px calc(12px + var(--mine-h, 0px)); overflow-y: auto; -webkit-app-region: no-drag; }
 .tab { all: unset; -webkit-app-region: no-drag; position: relative; display: flex; align-items: center; gap: 8px; flex: 0 1 230px; min-width: 64px; height: 34px; padding: 0 8px 0 12px; margin-bottom: 7px;
   border: 2px solid var(--line); border-radius: var(--radius); background: var(--wash); font-size: 14px; font-weight: 700; color: var(--muted); cursor: default; transform: skewX(var(--skew)); }
 .tab > * { transform: skewX(calc(var(--skew) * -1)); }
@@ -79,7 +79,7 @@ body[data-tabs=side] .newtab::after { content: " New tab"; white-space: pre; }
 .bar { grid-area: bar; display: flex; align-items: center; gap: 4px; padding: 0 12px; background: var(--bar); min-width: 0; }
 body[data-tabs=side] .bar { padding-right: 150px; -webkit-app-region: drag; } body[data-tabs=side] .bar > * { -webkit-app-region: no-drag; }
 /* macOS: the window buttons are on the left */
-body[data-os=mac][data-tabs=top] .tabs { padding: 0 12px 0 88px; } body[data-os=mac] .brand { padding-left: 88px; } body[data-os=mac][data-tabs=side] .bar { padding-right: 12px; }
+body[data-os=mac][data-tabs=top] .tabs { padding: 0 calc(12px + var(--mine-w, 0px)) 0 88px; } body[data-os=mac] .brand { padding-left: 88px; } body[data-os=mac][data-tabs=side] .bar { padding-right: 12px; }
 .look span { font-size: 18px; font-weight: 700; letter-spacing: -.02em; }
 .look.on { background: var(--accent); color: var(--on-accent); }
 .addr { flex: 1; position: relative; margin: 0 8px; min-width: 120px; }
@@ -284,3 +284,22 @@ body.no-avatar .alook { display: none; }
 body.setup.setup { grid-template-rows: var(--tab-h) 1fr; grid-template-columns: 1fr; grid-template-areas: "tabs" "col"; }
 body.setup .tabs { padding: 0; } body.setup .tabs > *, body.setup .chibi { visibility: hidden; }
 body.setup .brand, body.setup .bar, body.setup .bmbar, body.setup .rail, body.setup .panel, body.setup .line { display: none; }
+
+/* ---------- the user's own numbers on the strip ---------- */
+/* --mine-w / --mine-h (shell.js) make room for them; with none shown both are 0 and the strip is exactly as before */
+.mine { grid-area: tabs; justify-self: end; align-self: end; z-index: 4; display: flex; gap: 6px; margin: 0 150px 7px 0; }
+body[data-os=mac] .mine { margin-right: 12px; }
+body.setup .mine { display: none; }
+.mine button { all: unset; box-sizing: border-box; -webkit-app-region: no-drag; position: relative; display: flex; align-items: baseline; gap: 7px; height: 34px; padding: 0 12px; line-height: 30px; overflow: hidden; cursor: pointer; white-space: nowrap;
+  border: 2px solid var(--line); border-radius: var(--radius); background: var(--panel); color: var(--ink); font-size: 13px; }
+.mine button:hover { border-color: var(--muted); }
+.mine button:focus-visible { outline: 3px solid var(--focus); outline-offset: 2px; }
+.mine small { color: var(--muted); font-size: 12px; } .mine b { font-size: 15px; font-variant-numeric: tabular-nums; }
+.mine button::after { content: ""; position: absolute; left: 0; bottom: 0; height: 3px; width: var(--pct, 0%); background: var(--accent); }
+.mine [data-tone=warn] { border-color: var(--hot); } .mine [data-tone=over] { border-color: var(--hot); } .mine [data-tone=over] b { color: var(--hot); }
+.mine [data-tone=warn]::after, .mine [data-tone=over]::after { background: var(--hot); }
+.mine.tight small { display: none; } .mine.tight button { padding: 0 9px; }
+body[data-tabs=side] .mine { justify-self: stretch; flex-direction: column; gap: 4px; margin: 0; padding: 8px 10px 12px; background: var(--strip); border-top: 1px solid var(--line); }
+body[data-tabs=side] .mine button { justify-content: space-between; }
+body[data-tabs=side] .mine.tight small { display: inline; }
+@media (max-width: 560px) { body[data-tabs=top] .mine { display: none !important; } }

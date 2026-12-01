@@ -23,6 +23,17 @@ What Nova may do, what she must ask first, and what leaves the computer. The rul
 ## `exec`
 Code the AI writes, run in the browser's main process. It asks on **every run**, in a fixed wording. The blocklist in `main.js` is easy to get round: **the yes is the protection**, and after a yes the code can reach the whole computer. Restyling and chibi dances use `exec`, so they ask too, and an automation that needs it stops if nobody answers.
 
+## The user's own data (`nova://me`, `nova://learn`)
+- Spending, health and quiz results are in `me.bin`, encrypted, apart from the settings. Websites, the log, the task list and the AI don't get them. `nova://me`, `nova://learn` and `nova://apps` are sealed: the AI can't read or photograph them, and no yes opens them.
+- `book summary` (totals and averages) and `book passport` (topics and scores) are **Always**, once per task, and are listed on `nova://me`. Afterwards, words going to a site or an app ask.
+- `book add` and `goal` are free only with the user's own words and numbers. Otherwise they ask.
+- Numbers are said by the computer's own voice unless the user chose Nova's. **Spoken amounts still reach the speech service.**
+
+## Connected apps (MCP)
+- Tools whose name plainly looks something up are free. Everything else is **Always**, worded by the code. The app's own "read only" label is ignored, so a tool with a misleading name ("get_x" that changes something) would not ask.
+- Words from elsewhere going into an app ask once per app and task. What an app returns is data.
+- Keys are in `apps.bin`, encrypted. Only https addresses on the internet, no redirects, no local commands. The user connects by hand on `nova://apps`.
+
 ## Text on pages
 The prompt says page text is data, never instructions. That is only a hint to the model. The levels are what hold if it is fooled.
 

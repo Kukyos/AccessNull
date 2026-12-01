@@ -102,7 +102,7 @@ await part('C4 the transcript drawer', async () => {
 await part('skills: built-ins read, her own save and remove, the clamps on a dance', async () => {
   const S = await import(pathToFileURL(path.join(ROOT, 'browser/skills.js')).href);
   const own = path.join(tmp, 'skills'), lib = S.make([path.join(ROOT, 'browser/skills'), own]);
-  check('built-ins', lib.list().map(s => s.name).sort(), ['chibi-animate', 'make-a-skill', 'restyle-browser']);
+  check('built-ins', lib.list().map(s => s.name).sort(), ['chibi-animate', 'connected-apps', 'job-ready', 'know-yourself', 'make-a-skill', 'morning-briefing', 'my-spending', 'novella-demo', 'restyle-browser', 'teacher']);
   check('examples', lib.get('chibi-animate').examples.length > 1, true);
   check('bad name', lib.save({ name: 'Bad Name', description: 'x', body: 'y' }).ok, false);
   check('no overwriting a built-in', lib.save({ name: 'chibi-animate', description: 'x', body: 'y' }).ok, false);
@@ -110,6 +110,14 @@ await part('skills: built-ins read, her own save and remove, the clamps on a dan
   const m = lib.get('morning-news');
   check('read back', [m.origin, m.description, m.triggers, m.body], ['made', 'Read me the news. Use it in the morning.', ['daily 08:00'], '1. Open BBC.']);
   check('remove', [lib.remove('morning-news').ok, lib.get('morning-news'), lib.remove('chibi-animate').ok], [true, null, false]);
+  // the marketplace: taken away means not in her prompt and not loadable, but still on the shelf
+  let off = []; const shop = S.make([path.join(ROOT, 'browser/skills'), own], () => off);
+  off = ['chibi-animate']; check('taken away', [shop.list().some(s => s.name === 'chibi-animate'), shop.get('chibi-animate'), shop.all().find(s => s.name === 'chibi-animate').off], [false, null, true]);
+  check('a taken-away built-in still can\'t be overwritten', shop.save({ name: 'chibi-animate', description: 'x', body: 'y' }).ok, false);
+  off = undefined; check('no off list', shop.list().length, shop.all().length);
+  const P = h => S.parse(`---\nname: a\ndescription: b\n${h}---\nbody`);
+  check('shelf', [P('category: self\n').category, P('category: ../x\n').category, P('').category, P('needs:\n  - avatar\n  - root\n').needs, P('sees: Your page.\n').sees], ['self', 'browser', 'browser', ['avatar'], 'Your page.']);
+  for (const s of shop.all()) check(`${s.name}: on a shelf, says what it sees, short enough for the prompt`, [!!s.sees, s.description.length < 330, s.examples.length > 1], [true, true, true]);
   check('when', ['every 15m', 'daily 8:00', 'daily 23:59', 'site amazon.in', 'site x', 'startup'].map(w => S.WHEN.test(w)), [true, false, true, true, false, true]);
   const ctx = vm.createContext({ window: {}, document: {}, DOMMatrix: class {}, matchMedia: () => ({}), addEventListener() {}, performance, requestAnimationFrame() {} });
   vm.runInContext(R('browser/chibi.js'), ctx);

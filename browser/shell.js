@@ -203,15 +203,45 @@ nova.on('tabs', ({ tabs, activeId, groups = {} }) => {
     at?.focus({ preventScroll: true });
   }
   if (!$('sheet-look').hidden) nova.wantView();
+  if (mineList.length) fitMine();
   placeChibi();
 });
+
+// ---------- the user's own numbers on the strip (book.js works them out). Nothing to show: no room taken, the strip as it always was ----------
+let mineList = [], mineW = 0;
+function fitMine() {
+  const box = $('mine'), side = body.dataset.tabs === 'side', show = mineList.length > 0;
+  box.hidden = !show;
+  // with many tabs, or a narrow window, only the numbers stay: tabs and "+" come first
+  box.classList.toggle('tight', show && !side && (innerWidth - 150) / ($('tabs').querySelectorAll('.tab').length + 2 * mineList.length) < 96);
+  const r = show ? box.getBoundingClientRect() : { width: 0, height: 0 };
+  mineW = side ? 0 : Math.ceil(r.width ? r.width + 8 : 0);
+  if (mineW) body.style.setProperty('--mine-w', mineW + 'px'); else body.style.removeProperty('--mine-w');
+  if (side && r.height) body.style.setProperty('--mine-h', Math.ceil(r.height) + 'px'); else body.style.removeProperty('--mine-h');
+}
+nova.on('strip', list => {
+  mineList = Array.isArray(list) ? list : [];
+  const had = $('mine').contains(document.activeElement) && document.activeElement.dataset.kind;
+  $('mine').replaceChildren(...mineList.map(c => {
+    const b = Object.assign(document.createElement('button'), { title: `${c.name}. Press to open your page, Delete to hide`, ariaLabel: c.name, onclick: () => nova.send('me', { kind: c.kind }) });
+    b.dataset.kind = c.kind; b.dataset.tone = c.tone; b.style.setProperty('--pct', (+c.pct || 0) + '%');
+    b.append(Object.assign(document.createElement('small'), { textContent: c.label }), Object.assign(document.createElement('b'), { textContent: c.value }));
+    if (c.of) b.append(Object.assign(document.createElement('small'), { textContent: `of ${c.of}` }));
+    b.onkeydown = e => { if (e.key === 'Delete' || e.key === 'Backspace') { e.preventDefault(); nova.send('strip-off', { kind: c.kind }); } };
+    b.oncontextmenu = e => { e.preventDefault(); nova.send('strip-off', { kind: c.kind }); };
+    return b;
+  }));
+  if (had) ($('mine').querySelector(`[data-kind="${had}"]`) || $('mine').firstChild || $('address')).focus();
+  fitMine(); placeChibi();
+});
+addEventListener('resize', fitMine);
 
 // ---------- chibi Nova: sits behind the strip over her slot (just past "+"); with side tabs, over the sidebar's brand ----------
 function placeChibi() {
   const slot = $('tabs').querySelector('.cb-slot');
   if (body.dataset.tabs === 'side' || !slot) return;
   // too many tabs to shrink: the slot overflows the strip, so she sits at its end, before the window buttons (150 px; on a Mac they are on the left)
-  const max = $('tabs').getBoundingClientRect().right - (MAC ? 12 : 150) - slot.offsetWidth;
+  const max = $('tabs').getBoundingClientRect().right - (MAC ? 12 : 150) - mineW - slot.offsetWidth;
   $('chibi').style.setProperty('--cb-x', Math.round(Math.min(slot.getBoundingClientRect().left, max)) + 'px');
 }
 addEventListener('resize', placeChibi);
@@ -290,6 +320,7 @@ function applyStyle(s) {
   $('accent-pick').value = /^#[0-9a-f]{6}$/i.test(css.getPropertyValue('--accent').trim()) ? css.getPropertyValue('--accent').trim() : '#ffffff';
   // the window buttons (minimise, close) sit on our strip: give them its colours
   nova.send('chrome-colors', { color: css.getPropertyValue(body.dataset.tabs === 'side' ? '--bar' : '--strip').trim(), symbol: css.getPropertyValue('--ink').trim(), height: 52 });
+  fitMine();
   reportHeight();
   placeChibi();
 }
@@ -408,6 +439,8 @@ nova.on('play', ({ id, audio: bytes, text, rate, lang, align }) => {
     speechSynthesis.speak(u);
   }
 });
+const countVoices = () => nova.send('voices', { n: speechSynthesis.getVoices().length });
+speechSynthesis.onvoiceschanged = countVoices; setTimeout(countVoices, 3000);
 nova.on('hush', () => { audio?.pause(); speechSynthesis.cancel(); body.classList.remove('speaking'); });
 
 // ---------- her ears: mic → 16 kHz PCM → main (Speko streaming), only while someone is talking ----------

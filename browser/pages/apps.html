@@ -1,0 +1,57 @@
+<!doctype html>
+<html lang="en" data-theme="mono">
+<head>
+<meta charset="utf-8">
+<title>Your apps</title>
+<link rel="stylesheet" href="../theme.css">
+<link rel="stylesheet" href="common.css">
+<style>
+/* The apps Nova can work in (MCP). Connecting happens here, by the user's own hand; keys never reach this page. */
+h2.display { font-size: 34px; margin: 34px 0 4px; } h2.display:first-of-type { margin-top: 6px; } .lead { margin: 0 0 16px; max-width: 72ch; }
+.card { display: flex; flex-direction: column; } .card .foot { margin-top: auto; display: flex; gap: 8px; flex-wrap: wrap; align-items: center; }
+.tag { font-size: 12px; font-weight: 700; padding: 2px 8px; border-radius: 999px; border: 1px solid var(--line); color: var(--muted); } .tag.on { background: var(--accent); color: var(--on-accent); }
+details { margin: 0 0 12px; } summary { cursor: pointer; font-weight: 700; font-size: 14px; } ul { margin: 8px 0 0; padding-left: 18px; font-size: 14px; } li { margin: 3px 0; overflow-wrap: anywhere; } li b { font-weight: 700; } li span { color: var(--muted); }
+#msg { position: sticky; top: 0; background: var(--bar); padding: 8px 0; min-height: 40px; font-weight: 700; z-index: 3; }
+.r.c { grid-template-columns: 150px 160px minmax(0, 1fr) auto; } form { display: flex; gap: 8px; flex-wrap: wrap; } form .input { flex: 1 1 260px; }
+</style>
+</head>
+<body>
+<div class="frame">
+  <nav aria-label="Sections"><h1 class="display">Apps</h1><a href="#shelf" class="on">Connect</a><a href="#calls">What she did</a><a href="#" id="toskills">Skills</a></nav>
+  <main>
+    <div id="msg" role="status" aria-live="polite"></div>
+    <h2 class="display" id="shelf">Your apps</h2>
+    <p class="lead muted">Connect an app and Nova can work inside it, by voice. Looking things up needs no question. Anything else asks you first, every time, with the app and what is sent. You sign in on the app's own page; Nova never sees your password.</p>
+    <div class="wide-grid" id="list"></div>
+    <h2 class="display">Another app</h2>
+    <p class="lead muted">Any app with an MCP address. Only connect one you trust: it sees what Nova sends it.</p>
+    <form id="add"><input class="input" name="url" aria-label="Address of the app" placeholder="https://example.com/mcp" required><button class="btn go">Connect</button></form>
+    <h2 class="display" id="calls">What she did</h2>
+    <p class="lead muted">The last 50 uses of your apps. What was sent isn't kept.</p>
+    <div class="rows" id="log" style="margin-bottom:40px"></div>
+  </main>
+</div>
+<script src="common.js"></script>
+<script>
+const op = (what, o = {}) => N.call('apps', { do: what, ...o });
+let v = null, busy = '';
+const pretty = n => n.replace(/[_-]+/g, ' ');
+async function connect(o, name) { busy = o.id || o.url; $('#msg').textContent = `Connecting ${name}. If it needs you, its sign-in opens in a new tab.`; draw(); const r = await op('connect', o); busy = ''; if (r?.text) $('#msg').textContent = r.text; return load(); }
+function draw() {
+  const own = v.apps.filter(a => !v.shelf.some(s => s.id === a.id)).map(a => ({ ...a, about: a.url, connected: true, login: null }));
+  $('#list').replaceChildren(...[...v.shelf, ...own].sort((a, b) => b.connected - a.connected).map(s => { const a = v.apps.find(x => x.id === s.id);
+    return el('section', { class: 'card', 'aria-label': s.name }, el('h3', {}, s.name + ' ', el('span', { class: 'tag' + (s.connected ? ' on' : ''), text: s.connected ? 'Connected' : s.login ? 'Sign-in' : 'No sign-in' })), el('p', { text: s.about }),
+      a?.tools.length ? el('details', {}, el('summary', { text: `What it can do (${a.tools.length})` }), el('ul', {}, ...a.tools.map(t => el('li', {}, el('b', { text: pretty(t.name) }), el('span', { text: `${t.asks ? ' · asks you' : ''} ${t.about.slice(0, 110)}` }))))) : null,
+      s.connected && s.say ? el('p', {}, el('button', { class: 'btn small', text: `“${s.say}”`, onclick: () => N.call('say', { text: s.say.replace(/^Nova, /, '') }) })) : null,
+      el('div', { class: 'foot' }, s.connected ? el('button', { class: 'btn small danger', text: 'Disconnect', 'aria-label': `Disconnect ${s.name}`, onclick: () => op('disconnect', { id: s.id }).then(r => { $('#msg').textContent = r?.text || ''; load(); }) })
+        : el('button', { class: 'btn go', disabled: busy === s.id, text: busy === s.id ? 'Connecting…' : 'Connect', 'aria-label': `Connect ${s.name}`, onclick: () => connect({ id: s.id }, s.name) }))); }));
+  $('#log').replaceChildren(...(v.calls.length ? v.calls.map(c => el('div', { class: 'r c' }, el('span', { class: 'muted', text: `${dayOf(c.t)} ${clockOf(c.t)}` }), el('span', { class: 't', text: c.app }), el('span', { class: 't', text: pretty(c.tool) }), el('span', { class: 'muted', text: `${c.asked ? 'you said yes · ' : ''}${c.ok ? 'done' : 'failed'}` }))) : [el('p', { class: 'empty', text: 'Nothing yet.' })]));
+}
+async function load() { v = await op('view'); if (v) draw(); }
+$('#add').onsubmit = e => { e.preventDefault(); const url = e.target.url.value.trim(); connect({ url }, url).then(() => { e.target.url.value = ''; }); };
+$('#toskills').onclick = e => { e.preventDefault(); N.call('open', { url: 'nova://skills' }); };
+N.onChange((c, area) => { if (c.apps && area === 'me' && !busy) load(); });
+load();
+</script>
+</body>
+</html>

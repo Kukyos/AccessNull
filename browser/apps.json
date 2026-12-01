@@ -1,0 +1,13 @@
+[
+  { "id": "notion", "name": "Notion", "url": "https://mcp.notion.com/mcp", "about": "Your notes, pages and databases.", "say": "Nova, find my project notes in Notion", "login": true },
+  { "id": "todoist", "name": "Todoist", "url": "https://ai.todoist.net/mcp", "about": "Your tasks and due dates.", "say": "Nova, what's due today in Todoist?", "login": true },
+  { "id": "swiggy", "name": "Swiggy", "url": "https://mcp.swiggy.com/food", "about": "Restaurants, menus and orders. May need their approval first.", "say": "Nova, find biryani under 300 on Swiggy", "login": true },
+  { "id": "zomato", "name": "Zomato", "url": "https://mcp-server.zomato.com/mcp", "about": "Restaurants, menus and orders. May need their approval first.", "say": "Nova, what's good near me on Zomato?", "login": true },
+  { "id": "kiwi", "name": "Kiwi flights", "url": "https://mcp.kiwi.com", "about": "Search flights. No sign-in.", "say": "Nova, find a flight from Bengaluru to Delhi next Friday with Kiwi", "login": false },
+  { "id": "jobicy", "name": "Jobicy jobs", "url": "https://jobicy.com/mcp", "about": "Remote jobs. No sign-in.", "say": "Nova, find remote Python jobs on Jobicy", "login": false },
+  { "id": "canva", "name": "Canva", "url": "https://mcp.canva.com/mcp", "about": "Your designs.", "say": "Nova, find my poster in Canva", "login": true },
+  { "id": "kite", "name": "Kite by Zerodha", "url": "https://mcp.kite.trade/mcp", "about": "Your holdings and prices.", "say": "Nova, how are my holdings in Kite?", "login": true },
+  { "id": "zapier", "name": "Zapier", "url": "https://mcp.zapier.com/api/mcp/mcp", "about": "Thousands of apps through one account.", "say": "Nova, use Zapier to check my calendar", "login": true },
+  { "id": "huggingface", "name": "Hugging Face", "url": "https://huggingface.co/mcp", "about": "AI models and datasets. No sign-in.", "say": "Nova, find a small speech model on Hugging Face", "login": false },
+  { "id": "deepwiki", "name": "DeepWiki", "url": "https://mcp.deepwiki.com/mcp", "about": "Explains public code on GitHub. No sign-in.", "say": "Nova, ask DeepWiki how Electron handles tabs", "login": false }
+]
