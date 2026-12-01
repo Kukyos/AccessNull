@@ -1,5 +1,6 @@
 import { type CSSProperties, type ReactNode, useRef } from 'react';
 import { Link } from 'react-router';
+import { detectSystem, systemNames } from '../../lib/detectSystem';
 import { useAuth } from '../../lib/auth';
 import { gsap, useMotion, useScene } from '../../lib/motion';
 import { Goo } from '../Goo';
@@ -22,6 +23,9 @@ const tiles: { x: string; y: string; d: number; small?: boolean; el: ReactNode }
   { x: '30%', y: '73%', d: 0.95, el: <span className="chip"><span className="size-3 rounded-full bg-sky" />Checking your mail</span> },
   { x: '95%', y: '84%', d: 0.45, el: <Sq c="var(--color-rose)" w="1.5rem" h="1.5rem" /> },
 ];
+
+const system = detectSystem(navigator);
+const label = system ? `Download for ${systemNames[system]}` : 'Download Novella';
 
 export function Hero() {
   const { session } = useAuth();
@@ -57,10 +61,10 @@ export function Hero() {
         <p className="max-w-[44ch] text-lg leading-snug sm:text-xl">Novella is a browser built around Nova, a voice assistant for people who can’t easily see the screen or use a mouse. Say what you want done. She does it on the real website.</p>
         <div>
           <div className="flex flex-wrap gap-3">
-            <Link to="/download" className="btn btn-primary">Download for Windows</Link>
+            <Link to="/download" className="btn btn-primary">{label}</Link>
             <Link to={session ? '/account' : '/signup'} className="btn bg-night">{session ? 'Your account' : 'Create account'}</Link>
           </div>
-          <p className="mt-3 text-muted">Free early alpha. No account needed.</p>
+          <p className="mt-3 text-muted">Free early alpha for Windows, Linux and macOS.</p>
         </div>
       </div>
     </section>
