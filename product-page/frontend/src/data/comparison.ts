@@ -11,9 +11,9 @@ export const CHECKED = '2 December 2026';
 export const rows: { id: RowId; label: string; novella: string; behind?: boolean }[] = [
   { id: 'acts', label: 'Does tasks on websites', novella: 'Yes. Clicks, types and scrolls for you' },
   { id: 'asks', label: 'Before paying or sending', novella: 'Stops and asks you out loud' },
-  { id: 'where', label: 'Who can use that part', novella: 'Anyone with the download. Not limited by country or plan' },
+  { id: 'where', label: 'Who can use that part', novella: 'Anyone with their own service keys. Not limited by country or plan' },
   { id: 'voice', label: 'Talking to it', novella: 'English, Hindi, Tamil, Kannada and Telugu' },
-  { id: 'platforms', label: 'Runs on', novella: 'Windows download. No phone version', behind: true },
+  { id: 'platforms', label: 'Runs on', novella: 'Windows download. Linux and macOS from source. No phone version', behind: true },
   { id: 'sync', label: 'Sync between devices', novella: 'Not yet', behind: true },
 ];
 
@@ -86,7 +86,7 @@ export const measures: Measure[] = [
     lead: 'What it costs each month for the browser to act on websites for you.',
     how: 'List prices on the makers’ pages, in the currency shown there, for the cheapest plan that includes it. Firefox, Safari and Brave publish no price for this, so they aren’t listed.',
     figures: [
-      { id: 'novella', text: '₹0', note: 'Free during the alpha' },
+      { id: 'novella', text: '₹0', note: 'Free during the alpha. Your own service keys may cost you' },
       { id: 'chrome', text: '₹399', note: 'a month, Google AI Plus in India', source: googlePlans },
       { id: 'opera', text: '$19.90', note: 'a month, Opera Neon', source: neon },
       { id: 'edge', text: '$19.99', note: 'a month, Microsoft 365 Premium, US only', source: 'https://www.microsoft.com/en-us/microsoft-365/buy/compare-all-microsoft-365-products' },
@@ -108,7 +108,7 @@ export const measures: Measure[] = [
   {
     id: 'systems', kind: 'dots', max: 5, title: 'Where it runs', verdict: 'Novella: 1 of 5',
     lead: 'Systems with a ready-made download, out of Windows, macOS, Linux, Android and iOS. We have the fewest.',
-    how: 'Counted from the makers’ download and support pages. Novella also runs on Linux from source, which isn’t counted.',
+    how: 'Counted from the makers’ download and support pages. Novella also runs from source on Linux, and on macOS untested; neither is counted.',
     figures: [
       ...(['chrome', 'edge', 'firefox', 'brave', 'opera'] as const).map(id => ({ id, value: 5, text: '5', source: rivals.find(r => r.id === id)!.cells.platforms!.source })),
       { id: 'safari', value: 2, text: '2', source: 'https://www.apple.com/safari/' },

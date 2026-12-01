@@ -22,7 +22,8 @@ export function Pricing() {
             <Nova delay={300} className="absolute bottom-full left-4 w-64 max-sm:w-48" />
             <div className="relative rounded-card bg-sun-deep p-7 text-sun">
               <p className="text-lg leading-snug">Novella costs nothing while we build it. We haven’t decided on paid plans yet, and we’ll say so here before anything changes.</p>
-              <div className="mt-6 flex flex-wrap gap-3"><Link to="/download" className="btn border-sun bg-sun text-sun-deep [--fill:#fff]">Download for Windows</Link><Link to="/contact" className="btn border-sun!">Ask us something</Link></div>
+              <p className="mt-4 flex flex-wrap gap-x-5 font-bold">{[['windows', 'Windows'], ['linux', 'Linux'], ['macos', 'macOS']].map(([h, t]) => <Link key={h} to={`/download#${h}`} className="inline-flex min-h-11 items-center underline underline-offset-4">{t}</Link>)}</p>
+              <div className="mt-4 flex flex-wrap gap-3"><Link to="/download" className="btn border-sun bg-sun text-sun-deep [--fill:#fff]">Download Novella</Link><Link to="/contact" className="btn border-sun!">Ask us something</Link></div>
             </div>
           </div>
         </div>

@@ -24,6 +24,7 @@ export default function App() {
     const moved = last.current !== pathname;
     last.current = pathname;
     const go = () => {
+      if (pathname === '/download' && /^#(windows|linux|macos)$/.test(hash) && !moved) return; // only switches the instructions
       const target = hash && document.getElementById(hash.slice(1));
       if (target) scrollToY(pageY(target), !moved); else if (moved || !hash) scrollToY(0, false);
     };

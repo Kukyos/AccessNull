@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { rivals, rows } from '../data/comparison';
 import { detectBrowser, orderBrowsers } from './detectBrowser';
+import { detectSystem } from './detectSystem';
 import { safeNext } from './safeNext';
 
 const W = 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/150.0.0.0 Safari/537.36';
@@ -39,4 +40,12 @@ describe('comparison', () => {
 describe('safeNext', () => {
   it.each(['/download', '/account?a=1#b'])('keeps %s', p => expect(safeNext(p)).toBe(p));
   it.each([null, '', 'https://evil.test', '//evil.test', '/\\evil.test', '/\t/evil.test', '/.//evil.test', 'javascript:alert(1)'])('rejects %j', p => expect(safeNext(p)).toBe('/account'));
+});
+
+describe('detectSystem', () => {
+  it.each([
+    ['windows', W, 0], ['linux', 'Mozilla/5.0 (X11; Linux x86_64; rv:150.0) Gecko/20100101 Firefox/150.0', 0],
+    ['macos', 'Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/605.1.15', 0], [null, 'Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/605.1.15', 5],
+    [null, ios('Version/27.0'), 5], [null, 'Mozilla/5.0 (Linux; Android 16) Mobile', 5], [null, 'Mozilla/5.0 (X11; CrOS x86_64 16000.0.0)', 0], [null, '', 0],
+  ])('%s from %s', (want, userAgent, maxTouchPoints) => expect(detectSystem({ userAgent, maxTouchPoints })).toBe(want));
 });
