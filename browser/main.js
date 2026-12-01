@@ -695,7 +695,7 @@ const ears = {
       const t = m.message_type;
       if (t !== 'partial_transcript' || m.text) log('ears <-', t, (m.text || '').slice(0, 80));
       if (t === 'session_started' && this.ws === ws) { this.ready = true; log('ears ready', m.session_id || ''); for (const b of this.backlog.splice(0)) this.send(b); }
-      else if (t === 'partial_transcript') { if (m.text) { this.partial = m.text; caption({ kind: 'partial', text: this.heardSoFar(m.text) }); bargeIn(m.text); } } // later partials replace earlier ones
+      else if (t === 'partial_transcript') { m.text = unfill(m.text); if (m.text) { this.partial = m.text; caption({ kind: 'partial', text: this.heardSoFar(m.text) }); bargeIn(m.text); } } // later partials replace earlier ones
       else if (t === 'committed_transcript') this.final(m.text);
       else if (/error/.test(t || '')) log('ears error', JSON.stringify(m).slice(0, 200));
     });
@@ -705,6 +705,7 @@ const ears = {
   // providers send finals in pieces; one utterance = everything final until the voice line says the user stopped
   utter: '', heardSoFar(delta) { return named((this.utter + ' ' + delta).trim()); },
   final(text) {
+    text = unfill(text);
     // our commit can beat the recogniser to the last words: an empty final while the preview has words means those words
     if (!text?.trim()) text = this.partial;
     this.partial = '';
@@ -733,6 +734,9 @@ const ears = {
 // Barge-in: the user talking over her cuts her off, like talking over a person. Her own voice leaking into the mic
 // comes back in her words, so it never counts; her name or three words of the user's own do.
 // ponytail: a TV talking over her while the gate is open can cut her off too; voice ID (if on) already filters it
+// "mm-hmm", "hmm", "um", "uh", "erm" are never words for Nova: dropped from every partial and final ("uh-huh" stays, it can be a yes)
+const FILL = /(^|[\s,.!?;:(\[])(?:m+-?h+m+|m{2,}|h+m+|u+m+|u+h+|e+r+m+)(?=[\s,.!?…;:)\]]|$)[,.!?…;:)\]]*/giu;
+const unfill = s => String(s || '').replace(FILL, '$1').replace(/[([]\s*(?=\s|$)/g, '').replace(/\s{2,}/g, ' ').replace(/^[\s,.!?…;:]+/, '').trim();
 function bargeIn(heard) {
   if (!saying) return;
   const words = x => String(x).toLowerCase().split(/[^\p{L}\p{M}\p{N}']+/u).filter(w => w.length > 1);
