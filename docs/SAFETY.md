@@ -12,7 +12,8 @@ What Nova may do, what she must ask first, and what leaves the computer. The rul
 
 - Anything that asks on a payment page is **Always** there.
 - Guarded settings: voice ID, its strictness, the name gate, how long the log is kept, the start page, the search engine, her personality. Saying them yourself in a known phrase is not asked about. The AI setting them is.
-- Skills and adding automations always ask, in their own words.
+- Skills and adding automations always ask, in their own words. Before a skill is saved, all of it is read out (`skillWords`), and the question names the sites read in that task (`skillAsk`). What is read out is what is written: hidden characters are removed first. Saves by Nova are 1500 characters at most. Background errands can't change skills.
+- Skills written by hand on `nova://skill` need no question: that page is sealed, and main accepts a save from that page only.
 - "Just do what I say" lasts until the browser closes.
 
 ## How a question works
@@ -75,6 +76,7 @@ Change `extension/rules.js`, add a case to `extension/gate.test.mjs`, break the 
 - "Continue" and "Next" outside a payment page are free unless the AI says otherwise.
 - Repeated user words, links on a page and the choice of link can still carry a little information. Text the user selects and asks about counts as their words.
 - Page content in shadow DOM and frames isn't seen.
+- On a computer with no voice, the whole skill is only on screen for a moment before the question. `nova://skills` shows it afterwards. Nothing checks that a skill's words are the user's own: hearing them is the protection.
 - A private task's request stays in her task list, which other tasks' prompts include for 15 minutes.
 
 ## Later (found 1 Dec 2026, not fixed)

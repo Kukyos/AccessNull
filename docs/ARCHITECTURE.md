@@ -153,6 +153,7 @@ When she shows something or works on a form, chibi Nova leaves the tab strip and
 | Piece | File |
 |---|---|
 | Skills: folders with a `SKILL.md`, shelves, taken-away list | `browser/skills.js`, `browser/skills/`, `nova://skills` |
+| Writing a skill by hand (sealed; saves through `skillOp` in `main.js`) | `nova://skill` |
 | The user's spending, health, cards; insights | `browser/book.js` (`me.bin`), `nova://me`, `nova://learn` |
 | Plain phrases without the AI | `extension/mine.js` (called first in `heard`) |
 | Files picked by the user | `browser/imports.js` |
@@ -160,5 +161,7 @@ When she shows something or works on a form, chibi Nova leaves the tab strip and
 | The demo of Novella (a script, no AI) | `extension/showcase.js`, `nova://demo` |
 | MCP client and its shelf | `browser/mcp.js`, `browser/apps.json` (`apps.bin`), `nova://apps` |
 | Chips on the tab strip | `#mine` in `shell.html`, `fitMine` in `shell.js`. Values come from `book.chips()` over the `strip` channel |
+
+**The user's own skills** are in `<profile>/skills`. By voice: `SKILL_SAID` in `agent.js` spots "learn how to…", "make a skill…", "forget the coffee skill", and the task starts with `make-a-skill` (and the skill named) already loaded and a line saying to write it down. Left to choose, Haiku carried the steps out instead. `aboutSkill` in `background.js` keeps the memory commands off those phrases. Deleting a skill deletes its automations (`usesSkill`). Automations can run on `weekdays 09:00` and `weekends 10:00` (`nextAt`).
 
 The planner's actions are `tour`, `quiz`, `demo`, `book` and `app`. What `book` answers is spoken by the code (`io.own`) and never goes back to the planner, except `summary` and `passport` after a yes.

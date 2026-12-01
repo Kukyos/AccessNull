@@ -24,6 +24,7 @@
 
 ## Marketplace skills (2 Dec 2026, branch `skills`)
 - [x] Marketplace shelves, spending on the tab strip, Novella demo, teacher, know yourself, connected apps (MCP), job ready, morning briefing
+- [x] The user's own skills: taught by voice and read out before saving, or written, changed and deleted by hand; weekday and weekend automations
 - [ ] Sign in to Notion, Todoist, Swiggy, Zomato; real statement and health files; spoken nudges; Fitbit and Samsung files
 
 ## Hack day (24 h)
