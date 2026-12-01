@@ -21,6 +21,8 @@ Built for **wHACKiest 2026 · Track 2: Beyond the Browser** by Team null (A M Ar
 | **You can see what she's doing** | Live captions of what she heard and said, and floating task pills for everything you asked. |
 | **Transparent** | A dashboard shows your live Speko balance, model use, memory, saved looks and sign-ins; a transcript of everything is kept on your computer. |
 
+
+hi 
 ## Run the browser
 
 ```bash
