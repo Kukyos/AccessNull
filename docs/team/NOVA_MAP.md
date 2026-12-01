@@ -21,7 +21,7 @@ Swept on 1 Dec 2026 (branch `feature/voices`): every Settings card, toolbar butt
 | Nova on the tab strip | "hide your avatar", "show yourself" | `set avatar` | |
 | ★ Nova's voice (8 voices) | "use a softer voice", "talk like George", "use Lily's voice", "change your voice" (next one) | `set voice` | ✅ |
 | ★ Nova's look: preset | "change your look to glitch", "change your look" (next one) | `set look` | ✅ |
-| ★ Nova's look: hair / outfit / accessory / halo | "give yourself a ponytail", "wear a hoodie", "put on the visor", "take off your halo", "remove your headphones" | `set look` | ✅ |
+| ★ Nova's look: hair / outfit / accessory / halo | "give yourself a ponytail", "wear a hoodie", "put on your visor" (not "put on X": that stays music), "take off your halo", "remove your headphones" | `set look` | ✅ |
 | ★ Nova's look: colours | "make your hair pink", "make your eyes green" (hair, streak, eyes, jacket) | `set look` | ✅ |
 | Nova's skin and top colour | Not by voice: they rarely change, and the Look card has pickers | | |
 
@@ -81,7 +81,7 @@ Swept on 1 Dec 2026 (branch `feature/voices`): every Settings card, toolbar butt
 | Download folder | "save downloads to my Desktop" | `browser download_folder` | |
 | Open downloads (folder / page) | "open my downloads folder" | `browser open_downloads_folder` | |
 | Extensions | "install uBlock Origin", "remove…", "what extensions do I have" | `extension` | |
-| ★ Import bookmarks | "import my bookmarks from Chrome / Edge" | `browser import` | ✅ |
+| ★ Import bookmarks | "import my bookmarks from Chrome / Edge" | `browser import` | ✅ (Edge: ran, 0 new; Chrome: "no bookmarks on this computer") |
 | Spending | Ask about the dashboard's costs or balance | | |
 | ★ Run the setup again | "run the setup again" | `browser setup` | ✅ |
 
@@ -97,7 +97,7 @@ Swept on 1 Dec 2026 (branch `feature/voices`): every Settings card, toolbar butt
 | ★ Duplicate tab | "duplicate this tab" | `browser duplicate` | ✅ |
 | Back | "go back" | `back` | |
 | ★ Forward | "go forward" (only when there is a page to go forward to; otherwise it skips the video) | `browser forward` | ✅ (falls to the planner) |
-| ★ Reload | "reload the page", "refresh" | `browser reload` | ✅ |
+| ★ Reload | "reload the page", "refresh" | `browser reload` | instant phrase matched; not yet watched on a website tab |
 | Zoom | "zoom in", "zoom to 150" | `browser zoom` | |
 | Find on page | "find X on this page" | | |
 | Bookmark / unbookmark / open / list | "bookmark this", "open my bookmark for X" | `browser bookmark…` | |

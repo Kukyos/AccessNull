@@ -325,10 +325,11 @@ const voiceSettingMatch = async t => CLAUSES(t).some(c => SETTING_CMDS.some(([re
 const RENAME = /^(?:please |okay |ok |so )?(?:call yourself|your (?:new )?name is(?: now)?|change your name to|rename yourself(?: to)?|(?:can|could|may) i call you|i(?:'?ll| will| want to| wanna| would like to|'?d like to) call you|let me call you|i(?:'?ll| will) name you|from now on (?:you are|you're|your name is|i'?ll call you)|be called)\s+([a-z\u0900-\u0dff]+(?:\s[a-z]+)?)(?:\s+(?:instead|now|from now on|please))?$/i;
 const PERSONA = /^(?:please )?(?:change your personality to|your personality is(?: now)?|from now on,? be|be more|be a bit more|talk like|speak like|act like|sound like|i want you to be)\s+(.+)$/;
 const VOICE_NAMES = VOICES.map(x => x[1].toLowerCase()).join('|');
-const LOOK_WORDS = new RegExp(`\\b(${Object.keys(LOOK.part).concat(Object.keys(LOOK.preset)).join('|')})`);
+// the whole rest of the sentence must be her hair or clothes: "put on some Bob Marley" is music, not a bob
+const LOOK_ITEM = `(?:(?:cat |space |tech |star |wolf )?(?:${Object.keys(LOOK.part).concat(Object.keys(LOOK.preset)).join('|')})s?(?: cut| clip| look| outfit)?)`;
 const FREE_SETTINGS = [
   [new RegExp(`^(?:change|switch|swap) (?:your|ur) voice(?: to (.+))?$|^(?:use|try|give me|switch to|talk in|speak in|talk with|speak with|use your) (?:a |an |the )?(.+?)(?:'s)? voice$|^(?:sound|talk|speak) like (${VOICE_NAMES})$`), 'voice'],
-  [/^(?:wear|put on|try on|give yourself|change into|dress in) (?:a |an |the |your |some )?(.+)$/, 'look', LOOK_WORDS],
+  [new RegExp(`^(?:wear|put on your|try on your|give yourself|change into|dress in) (?:a |an |the |your |some )?(${LOOK_ITEM})$`), 'look'],
   [/^(?:change|switch) your (?:look|outfit|style|clothes)(?: to (?:the )?(.+?)(?: look)?)?$/, 'look'],
   [/^(?:take off|remove|lose) (?:your |the )?(halo|headphones|visor|goggles|accessory|star clip)$/, 'look', null, w => /halo/.test(w) ? 'no halo' : 'no accessory'],
   [/^(?:make|change|turn|dye|colou?r) your (hair|eyes|streak|jacket|outfit)(?: colou?r)?(?: to)? (\w+)$/, 'look', null, (a, b) => `${a} ${b}`],
