@@ -46,7 +46,7 @@ export default function Account() {
   return (
     <Shell title="Your account">
       {session && <>
-        <p className="mt-4 break-words">Signed in as <strong>{session.user.email}</strong></p>
+        <p className="break-words">Signed in as <strong>{session.user.email}</strong></p>
         {plan && <p>Plan: <strong>{plan}</strong></p>}
         {failed ? <p role="alert" className="mt-4">We couldn’t load your profile. Reload the page to try again.</p>
           : !profile ? <p role="status" className="mt-4">Loading your profile…</p>

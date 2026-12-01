@@ -3,8 +3,7 @@ import { Doc } from '../components/Doc';
 
 export default function Privacy() {
   return (
-<Doc title="Privacy">
-  <h1>Privacy</h1>
+<Doc hue="mint" title="Privacy">
   
   <p className="note">Last updated 2 December 2026.</p>
   <p>Novella is a voice assistant, so it has to hear you and read the pages you ask it to work on. This page says exactly what stays on your computer, what leaves it, and who receives it.</p>
