@@ -3,8 +3,7 @@ import { Doc } from '../components/Doc';
 
 export default function Refunds() {
   return (
-<Doc title="Refunds">
-  <h1>Refunds and cancellation</h1>
+<Doc hue="rose" title="Refunds" heading="Refunds and cancellation">
   <p className="note">Last updated 1 December 2026.</p>
 
   <h2>Cancelling Pro</h2>

@@ -5,6 +5,22 @@ Work on branch `bug-hunt`, started 30 Nov 2026 from `38619c4`. Newest status fir
 **Goal:** make Novella run properly on Linux and macOS, then find and fix bugs one at a time without breaking Windows.
 **Not in scope:** packaging or a compiled build. It still runs from source with `npm start`; `scripts/pack.cjs` is untouched.
 
+## Product page (branch `product-page`, 2 Dec 2026)
+
+Finished the site's UI: home rebuilt as a scroll story, every other page restyled. **Armaan: `browser/` and `extension/` are untouched; the site has a copy of `chibi.js` and `chibi.css` in `frontend/src/nova/` (changes listed at its top). Change her art in `browser/`, then copy again.**
+
+- **Second pass, same day: colours, type and transitions** (reference: hipuku.dev; no text, art, font or logo taken, and the hex values are our own). Near-black with a fine grid, like the browser's Mono theme, and six flat colours, each with a deep ink of its own hue for text on it (`index.css`). Headlines start as a liquid sound wave and become words (`Goo.tsx`). Three sheets of the next page's colour are the page transition, replacing the ring. "What to ask" is tilted cards dealt onto the page. Nova gets a thin light edge, because her hair is dark. The notes below about the ring between pages and the light theme are history.
+- **Motion** (GSAP and Lenis, new dependencies; influenced by opportunity.waltonfamilyfoundation.org, no assets or text taken): words lift out of masks, pieces of the browser drift at different depths, a window opens to fill the screen, figures draw as you scroll, tiles gather into the ring, the ring wipes between pages. Nova leans on the headline, acts out a request, and covers her eyes for passwords on the sign-in pages.
+- **Accessibility:** an Animations switch (footer and menu) that follows the system's reduced-motion setting and is remembered. Off, every scene is a plain finished page. Pinned scenes also drop out in small or zoomed windows. Split text has a single plain string for screen readers. Wheel smoothing is mouse only.
+- **Comparison:** four measured figures (price, download size, systems, share) and the side-by-side table. Every rival figure links to its source; three of the four figures don't favour us. Out-of-date claims corrected: Edge's Copilot Actions became Browse with Copilot (paid, US only), Opera's agent is now Opera Neon ($19.90), Chrome's auto browse covers the US and India, Smart Window is in France too.
+- **Figures about the web:** WebAIM Million 2026 (95.9%, 56.1) and WHO (1 in 6).
+- **Download page:** now v0.4.0-alpha, with the size and SHA-256 from the GitHub release.
+- **Privacy page corrected** against `docs/SAFETY.md`: speech goes to ElevenLabs, not Speko; tab titles, notes and memories are sent with a request.
+- **Checked** (again after the second pass) on the production build in headless Chromium: 28 unit tests; links, back and forward, interrupted navigation, sections, all comparison buttons, the switch, the menu, keyboard; axe with motion off on 10 pages (no violations); reflow at 320 px on 4 pages; Firefox and Edge recognised (by user agent).
+- **Not checked:** real Firefox, Safari or phones, a screen reader, signing in for real (nothing in `lib/auth` or Supabase changed), Vercel.
+- **Limits:** prices are in the currency the maker's page showed (Google's page gives rupees here). Microsoft's page also says agentic browsing is moving into Copilot Cowork. Download sizes are of packages compressed differently. Main script 221 KB gzipped.
+- **For Armaan to decide:** Terms, Privacy and Refunds describe a paid Pro plan through Razorpay, while the home page says paid plans aren't decided. Contact says Team null is A M Armaan only.
+
 ## Everyday browsing (branch `speech-calibration`, 1 Dec 2026)
 
 Five things Praneet reported. **Armaan: this touches `main.js`, `shell.js`, `shell.css`, both preloads, and the history, bookmarks and settings pages. New files: `keys.js`, `menus.js`, `loading.html/.css/.js`, `browsing.test.mjs`.**

@@ -1,44 +1,60 @@
-import { useEffect } from 'react';
-import { Link, Route, Routes, useLocation } from 'react-router';
+import { lazy, Suspense, useEffect, useRef } from 'react';
+import { Route, Routes } from 'react-router';
 import { Layout } from './components/Layout';
-import { Doc } from './components/Doc';
-import Account from './pages/Account';
+import { usePageTransition } from './components/Transition';
+import { pageY, scrollToY, useSmoothScroll } from './lib/motion';
 import { Callback, Forgot, Login, Reset, Signup } from './pages/Auth';
-import Contact from './pages/Contact';
-import Download from './pages/Download';
 import Home from './pages/Home';
-import Privacy from './pages/Privacy';
-import Refunds from './pages/Refunds';
-import Terms from './pages/Terms';
+import NotFound from './pages/NotFound';
 
-function ScrollToPlace() {
-  const { pathname, hash } = useLocation();
-  useEffect(() => {
-    const target = hash && document.getElementById(hash.slice(1));
-    if (target) target.scrollIntoView(); else scrollTo(0, 0);
-  }, [pathname, hash]);
-  return null;
-}
+const Account = lazy(() => import('./pages/Account'));
+const Contact = lazy(() => import('./pages/Contact'));
+const Download = lazy(() => import('./pages/Download'));
+const Privacy = lazy(() => import('./pages/Privacy'));
+const Refunds = lazy(() => import('./pages/Refunds'));
+const Terms = lazy(() => import('./pages/Terms'));
 
 export default function App() {
+  useSmoothScroll();
+  const [location, curtain] = usePageTransition();
+  const { pathname, hash, key } = location;
+  const last = useRef(pathname);
+
+  useEffect(() => {
+    const moved = last.current !== pathname;
+    last.current = pathname;
+    const go = () => {
+      const target = hash && document.getElementById(hash.slice(1));
+      if (target) scrollToY(pageY(target), !moved); else if (moved || !hash) scrollToY(0, false);
+    };
+    if (moved) document.getElementById('main')?.focus({ preventScroll: true }); // screen readers start at the new page
+    // a section's place is only known once the page is laid out
+    const t = setTimeout(go, hash ? 180 : 0);
+    return () => clearTimeout(t);
+  }, [pathname, hash, key]);
+
   return (
-    <Layout>
-      <ScrollToPlace />
-      <Routes>
-        <Route path="/" element={<Home />} />
-        <Route path="/login" element={<Login />} />
-        <Route path="/signup" element={<Signup />} />
-        <Route path="/forgot-password" element={<Forgot />} />
-        <Route path="/reset-password" element={<Reset />} />
-        <Route path="/auth/callback" element={<Callback />} />
-        <Route path="/account" element={<Account />} />
-        <Route path="/download" element={<Download />} />
-        <Route path="/privacy" element={<Privacy />} />
-        <Route path="/terms" element={<Terms />} />
-        <Route path="/refunds" element={<Refunds />} />
-        <Route path="/contact" element={<Contact />} />
-        <Route path="*" element={<Doc title="Page not found"><h1>Page not found</h1><p>There’s nothing at this address. <Link to="/">Go to the home page</Link>.</p></Doc>} />
-      </Routes>
-    </Layout>
+    <>
+      <Layout path={pathname}>
+        <Suspense fallback={<div className="min-h-dvh" />}>
+          <Routes location={location}>
+            <Route path="/" element={<Home />} />
+            <Route path="/login" element={<Login />} />
+            <Route path="/signup" element={<Signup />} />
+            <Route path="/forgot-password" element={<Forgot />} />
+            <Route path="/reset-password" element={<Reset />} />
+            <Route path="/auth/callback" element={<Callback />} />
+            <Route path="/account" element={<Account />} />
+            <Route path="/download" element={<Download />} />
+            <Route path="/privacy" element={<Privacy />} />
+            <Route path="/terms" element={<Terms />} />
+            <Route path="/refunds" element={<Refunds />} />
+            <Route path="/contact" element={<Contact />} />
+            <Route path="*" element={<NotFound />} />
+          </Routes>
+        </Suspense>
+      </Layout>
+      {curtain}
+    </>
   );
 }

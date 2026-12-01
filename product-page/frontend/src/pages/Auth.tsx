@@ -1,18 +1,45 @@
-import { type FormEvent, type InputHTMLAttributes, type ReactNode, useState } from 'react';
+import { type FormEvent, type InputHTMLAttributes, type ReactNode, useRef, useState } from 'react';
 import { Link, Navigate, useSearchParams } from 'react-router';
+import { Nova, type NovaState } from '../components/Nova';
+import { Goo } from '../components/Goo';
 import { callbackUrl, useAuth } from '../lib/auth';
+import { gsap, useMotion, useScene } from '../lib/motion';
 import { safeNext } from '../lib/safeNext';
 import { supabase } from '../lib/supabase';
+import type { Rig } from '../nova/chibi.js';
 
 const MIN = 8;
 
-export function Shell({ title, children }: { title: string; children: ReactNode }) {
+// hands over her eyes: Nova never looks at a password
+const hide = [0, 4, 8, 12, 16].map(t => ({ t, pose: 'sitUp', T: 8, hL: [80, 104], hR: [120, 104], front: true, face: 'shut', head: 0 }));
+
+/** The sign-in card. Nova leans on it, listens while you type, and covers her eyes for passwords. */
+export function Shell({ title, lead, children }: { title: string; lead?: string; children: ReactNode }) {
+  const on = useMotion();
+  const ref = useRef<HTMLDivElement>(null);
+  const rig = useRef<Rig | null>(null);
+  const [state, setState] = useState<NovaState>('');
+  useScene(ref, on, el => { gsap.from(el.querySelector('[data-card]'), { y: 70, opacity: 0, duration: 0.9, delay: 0.15, ease: 'power3.out' }); });
+  const look = (e: React.FocusEvent | React.ChangeEvent) => {
+    const t = e.target as HTMLInputElement, secret = t.type === 'password', typing = t.matches('input, select');
+    setState(typing && !secret ? 'listening' : '');
+    const r = rig.current;
+    if (!r || !on) return;
+    if (secret) r.play(hide); else if (r.mode === 'seq') r.play('idle');
+  };
   return (
-    <div className="glow py-16">
+    <div ref={ref} className="wrap grid items-center gap-x-16 gap-y-40 pt-14 pb-28 lg:min-h-[calc(100svh-4.6rem)] lg:grid-cols-[1fr_27rem]">
       <title>{`${title}: Novella`}</title>
-      <div className="mx-auto w-[min(27rem,calc(100%-2rem))] rounded-card border border-line bg-panel p-7">
-        <h1 className="text-3xl">{title}</h1>
-        {supabase ? children : <p className="mt-4">Accounts aren’t available right now. You can still <Link className="link" to="/download">download Novella</Link>.</p>}
+      <div>
+        <Goo as="h1" hue="violet" text={title} className="display" delay={0.35} />
+        {lead && <p className="mt-5 max-w-[36ch] text-xl text-muted">{lead}</p>}
+      </div>
+      <div data-card className="relative lg:mt-24">
+        <Nova delay={500} state={state} onRig={r => { rig.current = r; }} className="absolute bottom-full left-2 w-64 max-sm:w-56" />
+        {/* biome-ignore lint: focus and typing only move the drawing */}
+        <div onFocus={look} onChange={look as never} onBlur={look} className="relative rounded-card border border-line bg-panel p-7">
+          {supabase ? children : <p>Accounts aren’t available right now. You can still <Link className="link" to="/download">download Novella</Link>.</p>}
+        </div>
       </div>
     </div>
   );
@@ -72,7 +99,7 @@ function Google({ next }: { next: string }) {
   }
   return (
     <>
-      <button type="button" className="btn mt-5 w-full" onClick={go}>Continue with Google</button>
+      <button type="button" className="btn w-full" onClick={go}>Continue with Google</button>
       <div role="alert">{error && <p className="mt-2 font-bold text-hot">{error}</p>}</div>
       <p className="mt-4 text-center text-sm text-muted">or use your email</p>
     </>
@@ -90,7 +117,7 @@ export function Login() {
   const { next, keep } = useNext();
   if (session) return <Navigate to={next} replace />;
   return (
-    <Shell title="Log in">
+    <Shell title="Log in" lead="Good to hear from you again.">
       <Google next={next} />
       <Form submit="Log in" action={async f => {
         const { error } = await supabase!.auth.signInWithPassword({ email: value(f, 'email').trim(), password: value(f, 'password') });
@@ -109,7 +136,7 @@ export function Signup() {
   const { next, keep } = useNext();
   if (session) return <Navigate to={next} replace />;
   return (
-    <Shell title="Create account">
+    <Shell title="Create account" lead="Optional, and free. Novella works without one.">
       <Google next={next} />
       <Form submit="Create account" action={async f => {
         const { error } = await supabase!.auth.signUp({
@@ -132,7 +159,7 @@ export function Signup() {
 
 export function Forgot() {
   return (
-    <Shell title="Reset your password">
+    <Shell title="Reset your password" lead="We’ll email you a link.">
       <Form submit="Send reset link" action={async f => {
         const { error } = await supabase!.auth.resetPasswordForEmail(value(f, 'email').trim(), { redirectTo: callbackUrl('/reset-password') });
         if (error?.code?.startsWith('over_')) return { error: explain(error) };

@@ -3,8 +3,7 @@ import { Doc } from '../components/Doc';
 
 export default function Terms() {
   return (
-<Doc title="Terms">
-  <h1>Terms of use</h1>
+<Doc hue="amber" title="Terms" heading="Terms of use">
   <p className="note">Last updated 1 December 2026.</p>
   <p>These terms cover the Novella browser, the AccessNull extension and Novella Pro (“Novella”), made by Team null (A M Armaan). By using Novella you agree to them.</p>
 
