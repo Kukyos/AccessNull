@@ -702,7 +702,7 @@ export async function run(goal, settings, io) {
     if (a.type === 'done' && history.said.length > heardUpTo) { history.push({ step, action: a, result: 'NOT SENT: the user said more while you worked (said_meanwhile). Do that too, then finish.' }); continue; }
     if (a.type === 'done') {
       // about to give up: the careful model gets the whole history and another go before the user hears "I couldn't"
-      if (/(could ?n'?t|could not|can'?t|cannot|unable|not able|wasn'?t able|didn'?t work|not (actually )?(working|blocking))/i.test(a.answer || '') && history.length && escalate('about to give up')) {
+      if (/\b(could ?n'?t|could not|can'?t|cannot|unable|not able|wasn'?t able|didn'?t work|not (actually )?(working|blocking))\b/i.test(a.answer || '') && history.length && escalate('about to give up')) {
         history.push({ step, action: a, result: 'NOT SENT: you were about to give up. You have taken over: find another way (exec can do what the page and the extensions could not), then check it worked.' });
         continue;
       }

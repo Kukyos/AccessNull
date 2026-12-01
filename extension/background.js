@@ -263,8 +263,8 @@ const SETTING_CMDS = [
   [/^(just do (it|what i say)|(disable|turn off|remove) (the )?(guardrails|confirmations?|safety)|stop asking|don'?t ask( me)?)\b/, 'confirm', 'off'],
   [/^((enable|turn on) (the )?(guardrails|confirmations?|safety)|ask (me )?(first|before))\b/, 'confirm', 'on'],
   [/^(stop (screen )?(reading|narrating|talking so much)|be quiet|work quietly|less talking|don'?t narrate)\b/, 'narrate', 'off'],
-  [/^(don'?t|stop|no need to) (tell|telling|announce|announcing|say|saying)( me)? (when|that) (you'?re|you are|it'?s|it is|the task is) (done|finished)/, 'announce', 'off'],
-  [/^(tell|announce|say)( me)? (when|that) (you'?re|you are|it'?s|it is|the task is) (done|finished)/, 'announce', 'on'],
+  [/^(don'?t|stop|no need to) (tell|telling|announce|announcing|say|saying)( me)? (when|that) (you'?re|you are|it'?s|it is|the task is) (done|finished)\b/, 'announce', 'off'],
+  [/^(tell|announce|say)( me)? (when|that) (you'?re|you are|it'?s|it is|the task is) (done|finished)\b/, 'announce', 'on'],
   [/^(start narrating|tell me what you'?re doing|narrate( again)?|keep me posted)\b/, 'narrate', 'on'],
   [/\b(use|switch to) (a |the )?(cheaper|faster|cheap|fast) model\b/, 'model', 'cheap'],
   [/\b(use|switch to) (a |the )?(smarter|better|best|smart|stronger) model\b/, 'model', 'smart'],
@@ -313,7 +313,7 @@ const VOICES = [
   ['pFZP5JQG7iQjIQuC4Bku', 'Lily', /velvet|smooth|elegant|posh|sultry/, 'Hello, darling. Shall I read you something lovely?'],
   ['SAz9YHcvj6GT2YYXdXww', 'River', /relax|chill|laid|neutral/, 'Hey. No rush. Just tell me what you need.'],
   ['N2lVS1w4EtoT3dr4eOWO', 'Callum', /mischie|cheeky|husky|trick|naughty/, "Heh. Like my voice? Bet you can't stop listening."],
-  ['JBFqnCBsd6RMkjVDRZzb', 'George', /warm|deep|(male|man|guy|boy|old|grandpa)|story/, "Hello, friend. Pull up a chair, I'll walk you through it."],
+  ['JBFqnCBsd6RMkjVDRZzb', 'George', /warm|deep|\b(male|man|guy|boy|old|grandpa)\b|story/, "Hello, friend. Pull up a chair, I'll walk you through it."],
 ];
 // her character's parts by the words people use (browser/chibi.js has the art)
 const LOOK = {
