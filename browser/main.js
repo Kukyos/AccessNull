@@ -203,7 +203,7 @@ function groupOp(op, name, tabId) {
       if (!g) break;
       const ids = tabs.filter(x => x.group === gid).map(x => x.id);
       if (ids.length === tabs.length) newTab();
-      for (const id of ids) closeTab(id);
+      closeTabs(ids, { voice: true });
       return say(`closed the ${g.name} group (${ids.length} tabs)`);
     }
     case 'list':
@@ -219,19 +219,20 @@ function info(t) {
     favicon: z?.favicon || t.favicon, canBack: wc.navigationHistory.canGoBack(), canForward: wc.navigationHistory.canGoForward(),
     audible: wc.isCurrentlyAudible(), muted: wc.isAudioMuted(), busy: !!t.busy, private: !!t.private, asleep: !!z,
     pinned: !!t.pinned, group: t.group || null, groupName: groups.get(t.group)?.name || null,
-    internal: internalName(z?.url || wc.getURL() || t.pending), start: (z?.url || wc.getURL() || t.pending || START).startsWith(START) };
+    blocked: t.blocked?.length || 0, internal: internalName(z?.url || wc.getURL() || t.pending), start: (z?.url || wc.getURL() || t.pending || START).startsWith(START) };
 }
 // opts.activate=false: a background task's tab, loaded out of sight; opts.private: its own throwaway cookies, no history
 // opts.opener: the tab whose link this is; the new tab goes beside it, in its group, and is private if it was
-function newTab(url = START, { activate = true, private: priv = false, opener = null, referrer = '' } = {}) {
+// opts.adopt: a page the browser engine already made for a pop-up, which keeps its link to the page that opened it; opts.postBody: a form sent to a new tab
+// opts.asleep: from the last session, loaded only when looked at
+const PAGE_PREFS = () => ({ preload: path.join(HERE, 'page-preload.cjs'), contextIsolation: true, nodeIntegration: false, sandbox: false, focusOnNavigation: false }); // a page that loads doesn't pull the keyboard out of the address box
+function newTab(url = START, { activate = true, private: priv = false, opener = null, referrer = '', adopt = null, postBody = null, asleep = false } = {}) {
   if (opener?.private) priv = true; // a private tab's links never open among the remembered ones
   url = resolve(url);
   // one preload for every tab: it gives Novella's own pages (and only those) their door to main, see page-preload.cjs
   // backgroundThrottling off: a hidden tab doing an errand must run its timers at full speed (typing, waiting)
-  const view = new WebContentsView({
-    webPreferences: { preload: path.join(HERE, 'page-preload.cjs'), partition: priv ? 'nova-private' : 'persist:nova', contextIsolation: true, nodeIntegration: false, sandbox: false, backgroundThrottling: false, focusOnNavigation: false }, // a page that loads doesn't pull the keyboard out of the address box
-  });
-  const t = { id: nextId++, view, seen: activate ? Date.now() : 0, private: priv };
+  const view = new WebContentsView(adopt ? { webContents: adopt, webPreferences: PAGE_PREFS() } : { webPreferences: { ...PAGE_PREFS(), partition: priv ? 'nova-private' : 'persist:nova', backgroundThrottling: false } });
+  const t = { popup: !!adopt, id: nextId++, view, seen: activate ? Date.now() : 0, private: priv };
   if (opener && tabs.includes(opener)) {
     t.opener = opener.id;
     if (!opener.pinned) t.group = opener.group || null;
@@ -246,13 +247,15 @@ function newTab(url = START, { activate = true, private: priv = false, opener = 
   wc.on('audio-state-changed', () => pushTabs());
   wc.on('page-title-updated', () => !priv && visited(wc));
   wc.on('did-navigate', () => features.applyZoom(wc)); // each site keeps its own zoom
-  wc.on('before-mouse-event', (_e, m) => { if (m.type === 'mouseDown' || m.type === 'mouseUp') t.mouse = { t: Date.now(), button: m.button, mods: m.modifiers || [] }; });
-  wc.setWindowOpenHandler(o => openWindow(t, o));
+  watchInput(t, wc);
+  wc.setWindowOpenHandler(o => openWindow(t, wc, o));
+  wc.on('destroyed', () => dropTab(t)); // closed by us, or by the page itself (window.close)
+  wc.on('will-prevent-unload', e => leaving(t, e));
   for (const ev of ['did-start-loading', 'did-stop-loading', 'page-title-updated', 'did-navigate', 'did-navigate-in-page']) wc.on(ev, () => pushTabs());
   wc.on('page-favicon-updated', (_e, icons) => { t.favicon = icons[0]; pushTabs(); });
   // a video asking for full screen gets the whole window, not just the page area
-  wc.on('enter-html-full-screen', () => { fullTab = t.id; win.setFullScreen(true); layout(); });
-  wc.on('leave-html-full-screen', () => { fullTab = null; win.setFullScreen(false); layout(); });
+  wc.on('enter-html-full-screen', () => { if (fullTab == null) wasFull = win.isFullScreen(); fullTab = t.id; if (t.id !== activeId) return leaveFull(); win.setFullScreen(true); layout(); });
+  wc.on('leave-html-full-screen', () => { if (fullTab === t.id) leaveFull(false); });
   // Google sign-in needs the stock user agent in the request itself. No webRequest header listener for that: Electron's
   // own webRequest handlers shadow extensions' (uBlock Origin stopped blocking YouTube ads), so a navigation that
   // arrives with the wrong agent is switched and started again, links and redirects first, then any other start
@@ -263,12 +266,12 @@ function newTab(url = START, { activate = true, private: priv = false, opener = 
     if (!main || inPage) return;
     t.waiting = null;
     cover(t, u);
-    t.favicon = null;
+    t.favicon = null; t.to = u; t.blocked = [];
     if (wc.getUserAgent() === uaFor(u)) return;
     wc.setUserAgent(uaFor(u));
     if (GOOGLE_AUTH.test(u)) setImmediate(() => wc.loadURL(u)); // started by loadURL with the old agent: again, with the right one
   });
-  wc.on('did-navigate', (_e, u) => { t.at = u; if (!/^https?:/.test(u)) uncover(t); });
+  wc.on('did-navigate', (_e, u) => { t.at = u; t.touched = false; dropPrompts(t); if (!/^https?:/.test(u)) uncover(t); });
   wc.on('did-stop-loading', () => !wc.isLoading() && uncover(t));
   wc.on('render-process-gone', () => uncover(t));
   wc.on('before-input-event', (e, input) => keys(e, input, true));
@@ -281,22 +284,25 @@ function newTab(url = START, { activate = true, private: priv = false, opener = 
     setTimeout(() => !wc.isDestroyed() && wc.loadURL(page('error') + '?' + new URLSearchParams({ u: url, c: code, d: desc })), 0); // after Chromium finishes its own error page
   });
   win.contentView.addChildView(view);
-  if (/^https?:/.test(url)) {
+  if (asleep) t.asleep = { url, title: (areas.local.history || []).findLast(h => h.url === url)?.title || url.replace(/^https?:\/\/(www\.)?/, '').split('/')[0] };
+  else if (adopt) t.pending = url; // the engine loads it itself, with the opener's address and any form it carries
+  else if (/^https?:/.test(url)) {
     t.waiting = t.pending = url;
     cover(t, url);
     extensions.ready.then(() => { // see extensions.js: ready
       if (wc.isDestroyed() || t.waiting !== url) return; // closed, stopped or sent elsewhere meanwhile
       t.waiting = null;
-      return wc.loadURL(url, referrer ? { httpReferrer: referrer } : undefined);
+      return wc.loadURL(url, { ...(referrer && { httpReferrer: referrer }), ...(postBody && { postData: postBody.data, extraHeaders: `content-type: ${postBody.contentType}${postBody.boundary ? `; boundary=${postBody.boundary}` : ''}` }) });
     }).catch(() => {}); // a page that can't load is did-fail-load's business
   }
-  else view.webContents.loadURL(url);
+  else view.webContents.loadURL(url).catch(() => {});
   if (activate) select(t.id); else layout(), pushTabs();
   return t;
 }
 function select(id) {
   const was = active();
   if (was && was.id !== id && !was.view.webContents.isDestroyed()) was.view.webContents.stopFindInPage('clearSelection'); // the find bar closes with its tab
+  if (fullTab != null && fullTab !== id) leaveFull(); // another tab: the video's full screen ends
   activeId = id;
   const t = active();
   if (t) t.seen = Date.now();
@@ -304,6 +310,7 @@ function select(id) {
   layout();
   pushTabs();
   focusPage();
+  nextPrompt(); // a question that waited for this tab
 }
 // the keyboard goes to the page in front. Without this it stayed with the hidden or closed tab and every shortcut went dead.
 // Not while it is somewhere on purpose (the toolbar, the tab strip, a question), unless the user asked for the page itself (force).
@@ -322,16 +329,89 @@ function focusAddress() {
 // ---------- links that want another tab ----------
 // what a page may open in a tab: the web, and its own blobs and images. Never files or Novella's pages, except from Novella's pages.
 const canOpen = (wc, u) => /^(https?|blob):/i.test(u || '') || /^data:image\//i.test(u || '') || (isOurs(u) && isOurs(wc.getURL()));
-// Ctrl+click and middle click: a tab behind this one. With Shift: a tab in front. Anything else (target=_blank, popups)
-// stays in this tab, so there are no surprise windows: one journey, one tab.
-function openWindow(t, { url, disposition, referrer }) {
-  const wc = t.view.webContents, m = t.mouse && Date.now() - t.mouse.t < 1500 ? t.mouse : null;
+// a real press of the mouse or a key on the page (t: a tab, or a sidebar app), and whether it was Nova's
+function watchInput(t, wc) {
+  wc.on('before-mouse-event', (_e, m) => { if (m.type === 'mouseDown' || m.type === 'mouseUp') { t.mouse = { t: Date.now(), button: m.button, mods: m.modifiers || [] }; t.input = t.mouse.t; t.touched = true; } });
+  wc.on('before-input-event', (_e, i) => { if (i.type === 'keyDown' && !['Control', 'Shift', 'Alt', 'Meta'].includes(i.key) && !(Date.now() - (t.acted || 0) < 1500)) { t.input = Date.now(); t.touched = true; } });
+}
+// Ctrl+click and middle click: a tab behind this one. With Shift: a tab in front. A link or button that asks for a window of
+// its own: a tab in front, which keeps its link to this page (sign-in pop-ups report back through it) unless the page cut it.
+// Nova's own clicks on links stay in this tab, as do an errand's: one journey, one tab.
+function openWindow(t, wc, { url, disposition, referrer, postBody, features }) {
+  const now = Date.now(), isTab = tabs.includes(t), nova = now - (t.acted || 0) < 3000 && !((t.input || 0) > t.acted);
+  const m = !nova && t.mouse && now - t.mouse.t < 1500 ? t.mouse : null;
   const ctrl = m && (m.button === 'middle' || m.mods.includes('control') || m.mods.includes('meta')), shift = m?.mods.includes('shift');
-  const front = (ctrl && shift) || (disposition === 'new-window' && shift);
+  const front = (ctrl && shift) || (disposition === 'new-window' && shift && !features);
+  const blank = !url || /^about:blank/i.test(url), ok = blank || canOpen(wc, url);
+  const here = !isTab || t.view.webContents === wc;
   if (disposition === 'background-tab' || ctrl || front) { // ctrl: a site that opens the link by script reports a tab in front
-    if (canOpen(wc, url)) newTab(url, { activate: front, opener: t, referrer: referrer?.url });
-  } else if (!/^(about|javascript):/i.test(url)) wc.loadURL(url).catch(() => {}); // a blank popup must not wipe the page the user is on
-  return { action: 'deny' };
+    if (canOpen(wc, url)) newTab(url, { activate: front, opener: isTab ? t : null, referrer: referrer?.url, postBody });
+    return { action: 'deny' };
+  }
+  if (!ok) return { action: 'deny' };
+  if ((nova || t.busy) && !blank && !features && isTab && here) { wc.loadURL(url, postBody ? { postData: postBody.data, extraHeaders: `content-type: ${postBody.contentType}${postBody.boundary ? `; boundary=${postBody.boundary}` : ''}` } : {}).catch(() => {}); return { action: 'deny' }; }
+  if (!nova && !t.busy && now - (t.input || 0) > 5000 && !isOurs(wc.getURL())) { // nobody pressed anything: an advert's pop-up. Kept back, with a button in the toolbar to open it
+    if (isTab && !blank) { t.blocked = [...new Set([...(t.blocked || []), url])].slice(-5); pushTabs(); }
+    return { action: 'deny' };
+  }
+  if (disposition === 'new-window' || features) t.input = 0; // one press, one pop-up
+  return { action: 'allow', outlivesOpener: true, overrideBrowserWindowOptions: { webPreferences: PAGE_PREFS() },
+    createWindow: o => newTab(blank ? 'about:blank' : url, { adopt: o.webContents || null, activate: !t.busy, opener: isTab ? t : null, referrer: referrer?.url, postBody }).view.webContents };
+}
+// ---------- questions that need the keyboard: a website's login, its prompt(), a screen to share. One sheet in the shell, one at a time.
+// What is typed goes straight back to whoever asked: never to Nova, the settings file or the log.
+const prompts = [];
+let promptNow = null, promptId = 0;
+function askShell(t, data) { return new Promise(done => { prompts.push({ id: ++promptId, t, data, done }); nextPrompt(); }); }
+function nextPrompt() {
+  if (promptNow?.t && tabs.includes(promptNow.t) && promptNow.t.id !== activeId) { prompts.unshift(promptNow); promptNow = null; shell?.webContents.send('prompt', { close: prompts[0].id }); } // it comes back with its tab
+  if (promptNow || !shell) return;
+  const i = prompts.findIndex(p => !p.t || !tabs.includes(p.t) || p.t.id === activeId);
+  if (i < 0) return;
+  [promptNow] = prompts.splice(i, 1);
+  leaveFull();
+  shell.webContents.focus();
+  shell.webContents.send('prompt', { id: promptNow.id, ...promptNow.data });
+}
+function endPrompt(id, value) {
+  if (promptNow?.id !== id) return;
+  const p = promptNow; promptNow = null;
+  p.done(value ?? null);
+  nextPrompt();
+  if (!promptNow) focusPage(true);
+}
+function dropPrompts(t) { // its page is gone
+  for (const p of prompts.filter(p => p.t === t)) { prompts.splice(prompts.indexOf(p), 1); p.done(null); }
+  if (promptNow?.t === t) { const p = promptNow; promptNow = null; shell?.webContents.send('prompt', { close: p.id }); p.done(null); setImmediate(nextPrompt); }
+}
+// a website or a proxy asks for a name and password (HTTP authentication)
+app.on('login', async (e, wc, details, auth, done) => {
+  const t = wc && tabOf(wc), appView = wc && [...appViews.values()].some(v => v.webContents === wc);
+  if (!t && !appView) return; // Novella's own requests: refused, never asked
+  e.preventDefault();
+  if (t?.busy) return done(); // an errand has nobody to type it
+  // a picture or script from another site must not raise a box that looks like this page's
+  const hostOf = u => { try { return new URL(u).host; } catch { return ''; } };
+  if (!auth.isProxy && ![t?.to, wc.getURL()].some(u => hostOf(u) === hostOf(details.url))) return done();
+  if (t) uncover(t);
+  const r = await askShell(t || null, { kind: 'login', host: auth.isProxy ? `the proxy ${auth.host}:${auth.port}` : auth.host + (details.url.startsWith('http:') && auth.port !== 80 ? ':' + auth.port : ''), insecure: !auth.isProxy && details.url.startsWith('http:') });
+  if (r && typeof r.user === 'string') done(r.user, String(r.pass ?? '')); else done();
+});
+// the page's own prompt(), which Electron leaves out. The page waits for the answer, as in any browser.
+ipcMain.on('page-prompt', async (e, m, d) => {
+  const t = tabOf(e.sender);
+  let answered = false; const give = v => { if (!answered) { answered = true; try { e.returnValue = v; } catch {} } };
+  if (!t || t.busy || t.id !== activeId) return give(null);
+  let host = 'This page'; try { host = new URL(e.senderFrame.url).host || host; } catch {}
+  const v = await askShell(t, { kind: 'text', host, message: String(m).slice(0, 2000), value: String(d).slice(0, 2000) });
+  give(typeof v === 'string' ? v : null);
+});
+// ---------- unsaved work: a page may ask "leave?" before it goes ----------
+const ASK_LEAVE = { type: 'question', buttons: ['Leave', 'Stay'], defaultId: 1, cancelId: 1, title: 'Novella', message: 'Leave this page?', detail: 'What you typed or changed may not be saved.' };
+const ownWin = () => (win && !win.isDestroyed() ? [win] : []);
+function leaving(t, e) {
+  if (t.closing) return void t.closing.stopped(); // closeTab asks
+  if (t.busy || dialog.showMessageBoxSync(...ownWin(), ASK_LEAVE) === 0) e.preventDefault(); // reload, Back, a link: the page is let go
 }
 // ---------- the loading screen: over a tab that has no web page to show yet, until the new page draws its first words ----------
 function cover(t, u) {
@@ -358,20 +438,84 @@ function stopLoading(t) {
   if (never) wc.loadURL(START).catch(() => {}); // nothing was ever shown here
   pushTabs();
 }
+let wasFull = false; // the window was full screen (F11) before the video took it
+function leaveFull(tell = true) {
+  if (fullTab == null) return;
+  const t = tabs.find(x => x.id === fullTab);
+  fullTab = null;
+  if (tell && t && !t.view.webContents.isDestroyed()) t.view.webContents.executeJavaScript('document.fullscreenElement && document.exitFullscreen()', true).catch(() => {});
+  win.setFullScreen(wasFull);
+  layout();
+}
+let privGone = null;
+function privateTabGone() {}
 const closed = []; // for "reopen the tab I closed" / Ctrl+Shift+T
-function closeTab(id) {
-  if (fullTab === id) { fullTab = null; win.setFullScreen(false); }
-  const i = tabs.findIndex(t => t.id === id);
+// resolves to false when the user chose to stay. A page nobody touched closes at once; one they used may first ask about unsaved work.
+async function closeTab(id, { voice = false } = {}) {
+  const t = tabs.find(x => x.id === id);
+  if (!t || t.closing) return !t;
+  const wc = t.view.webContents;
+  if (!t.touched || t.asleep || wc.isCrashed()) { dropTab(t); wc.close(); return true; }
+  const stopped = await new Promise(done => {
+    t.closing = { stopped: () => done(true), gone: () => done(false) };
+    wc.close({ waitForBeforeUnload: true });
+    const slow = setInterval(() => { if (!tabs.includes(t)) return clearInterval(slow); if (!t.closing?.waiting) { clearInterval(slow); done('hung'); } }, 3000); // a page that doesn't answer doesn't hold the tab
+  });
+  if (!stopped) return true;
+  if (stopped === true) {
+    t.closing.waiting = true;
+    select(id); // the question is about the page in front
+    const yes = voice && askUser ? await askUser('This page may have unsaved changes. Close it anyway?').catch(() => false) : (await dialog.showMessageBox(...ownWin(), ASK_LEAVE)).response === 0;
+    if (!yes) { t.closing = null; return false; }
+  }
+  if (tabs.includes(t)) { dropTab(t); if (!wc.isDestroyed()) wc.close(); }
+  return true;
+}
+// one after another: each may have a question
+async function closeTabs(ids, o) { let all = true; for (const id of ids) all = await closeTab(id, o) && all; return all; }
+// takes the tab out of the window (its page is closed, or about to be)
+function dropTab(t) {
+  const i = tabs.indexOf(t);
   if (i < 0) return;
-  const [t] = tabs.splice(i, 1);
+  if (fullTab === t.id) leaveFull(false);
   clearTimeout(t.coverTimer);
-  const was = info(t);
+  let was = { url: t.asleep?.url || t.at || '', title: t.asleep?.title || t.at };
+  try { if (t.view.webContents && !t.view.webContents.isDestroyed()) was = info(t); } catch {}
+  tabs.splice(i, 1);
+  dropPrompts(t);
   if (/^https?:/.test(was.url) && !t.private) closed.push({ url: was.url, title: was.title }), closed.splice(0, closed.length - 20);
-  win.contentView.removeChildView(t.view);
-  t.view.webContents.close();
+  try { win.contentView.removeChildView(t.view); } catch {}
+  t.closing?.gone();
+  if (t.private) privateTabGone();
+  if (quitting) return;
+  const back = t.popup && tabs.find(x => x.id === t.opener); // a pop-up that closes returns to the page it came from
   if (!tabs.length) newTab();
-  else if (activeId === id) select(tabs[Math.max(0, i - 1)].id);
+  else if (activeId === t.id) select((back || tabs[Math.max(0, i - 1)]).id);
   else pushTabs();
+}
+// closing the window: every page that was used may ask, and so do downloads still running
+let quitting = false, mayQuit = false;
+// a page closing itself: only a tab that a page opened. (Electron's own window.close() would close all of Novella.)
+ipcMain.on('page-close', e => { const t = tabOf(e.sender); if (t && (t.popup || t.opener) && e.sender.navigationHistory.length() <= 1 || t?.popup) closeTab(t.id); });
+async function closeWindow() {
+  if (quitting) return;
+  const running = downloads.filter(d => d.state === 'downloading').length;
+  if (running && (await dialog.showMessageBox(...ownWin(), { type: 'question', buttons: ['Close anyway', 'Keep open'], defaultId: 1, cancelId: 1, title: 'Novella', message: running > 1 ? `${running} downloads are still running.` : 'A download is still running.', detail: 'Closing Novella stops it.' })).response !== 0) return;
+  clearTimeout(pushTabs.timer);
+  const open = tabs.filter(t => !t.private).map(t => info(t).url).filter(u => /^https?:/.test(u)), front = activeId;
+  quitting = true;
+  const gone = [];
+  for (const t of tabs.filter(t => t.touched && !t.asleep)) {
+    const at = tabs.indexOf(t), i = info(t), keep = { at, url: i.url, private: t.private, pinned: t.pinned, group: t.group };
+    if (await closeTab(t.id)) { gone.push(keep); continue; }
+    quitting = false; // "Stay": the tabs already let go come back
+    for (const k of gone.reverse()) { const n = newTab(k.url || START, { activate: false, private: k.private }); n.pinned = k.pinned; n.group = groups.has(k.group) ? k.group : null; tabs.splice(tabs.indexOf(n), 1); tabs.splice(Math.min(k.at, tabs.length), 0, n); }
+    if (!tabs.some(x => x.id === activeId)) select(t.id); else pushTabs();
+    return;
+  }
+  await area('local').set({ openTabs: open });
+  mayQuit = true;
+  win.close();
 }
 // the shell fills the window; the page sits exactly over its #hole, a sidebar web app over its #webhole
 let pageRect = null, appRect = null, appOn = null;
@@ -416,7 +560,8 @@ function webApp(url) {
   appOn = url;
   if (url && !appViews.has(url)) {
     const v = new WebContentsView({ webPreferences: { preload: path.join(HERE, 'page-preload.cjs'), partition: 'persist:nova', contextIsolation: true, sandbox: false } });
-    v.webContents.setWindowOpenHandler(({ url: u, disposition }) => { if (canOpen(v.webContents, u)) newTab(u, { activate: disposition !== 'background-tab' }); return { action: 'deny' }; }); // links from WhatsApp open as tabs
+    const src = {}; watchInput(src, v.webContents);
+    v.webContents.setWindowOpenHandler(o => openWindow(src, v.webContents, o)); // links from WhatsApp open as tabs
     v.webContents.on('context-menu', (_e, p) => pageMenu(v.webContents, p));
     v.webContents.on('before-input-event', (e, input) => keys(e, input));
     v.webContents.loadURL(url);
@@ -426,6 +571,7 @@ function webApp(url) {
   layout();
 }
 function pushTabs() {
+  if (quitting) return;
   shell?.webContents.send('tabs', { tabs: tabs.map(info), activeId, groups: Object.fromEntries(groups) });
   side?.webContents.send('tabs', { tabs: [], activeId }); // the pill of a task working in this tab opens up
   clearTimeout(pushTabs.timer);
@@ -473,6 +619,7 @@ function toPage(tabId, msg, ms = 6000) {
     const id = ++rid;
     const timer = setTimeout(() => { waiting.delete(id); reject(new Error('page did not answer')); }, ms);
     waiting.set(id, v => { clearTimeout(timer); resolve(v); });
+    if (/^(act|fill)/.test(msg?.type || '')) t.acted = Date.now(); // what opens now was Nova's click
     t.view.webContents.send('to-page', { rid: id, msg });
   });
 }
@@ -514,7 +661,7 @@ globalThis.chrome = {
   tabs: {
     async query(q = {}) { if (q.active) { const t = active(); return t ? [info(t)] : []; } return tabs.map(info); },
     async create({ url, active: on } = {}) { return info(newTab(url, { activate: on !== false })); },
-    async remove(ids) { for (const id of [].concat(ids)) closeTab(id); },
+    async remove(ids) { return closeTabs([].concat(ids), { voice: true }); },
     async get(id) { const t = tabs.find(x => x.id === id); if (!t) throw new Error('no tab'); return info(t); },
     async update(id, { url, active: on }) { if (url) url = resolve(url); const t = tabs.find(x => x.id === id); if (on) select(id); if (url) { t.pending = url; t.asleep = null; extensions.ready.then(() => t.view.webContents.loadURL(url)).catch(() => {}); } return info(t); },
     async goBack(id) { tabs.find(x => x.id === id)?.view.webContents.navigationHistory.goBack(); },
@@ -537,6 +684,7 @@ globalThis.chrome = {
     async keys(tabId, keys = '', times = 1) {
       const wc = tabs.find(x => x.id === tabId)?.view.webContents;
       if (!wc) return { ok: false, error: 'no such tab' };
+      const acting = tabs.find(x => x.id === tabId); acting.acted = Date.now();
       if (tabId === activeId) wc.focus(); // a background tab never takes the keyboard from the user
       const NAMES = { arrowup: 'Up', arrowdown: 'Down', arrowleft: 'Left', arrowright: 'Right', enter: 'Enter', return: 'Enter', escape: 'Escape', esc: 'Escape', tab: 'Tab', space: 'Space', ' ': 'Space', pagedown: 'PageDown', pageup: 'PageUp', home: 'Home', end: 'End', backspace: 'Backspace', delete: 'Delete' };
       for (const combo of String(keys).split(/\s+/).filter(Boolean)) {
@@ -1021,6 +1169,8 @@ ipcMain.on('shell', async (_e, m) => {
   else if (m.type === 'select') { select(m.id); if (m.mouse) focusPage(true); } // a click goes to the page; Enter on the strip stays there
   else if (m.type === 'group-toggle') groupOp('toggle', groups.get(m.id)?.name);
   else if (m.type === 'close') closeTab(m.id);
+  else if (m.type === 'prompt-answer') endPrompt(m.id, m.value);
+  else if (m.type === 'open-blocked' && t?.blocked?.length) { const list = t.blocked; t.blocked = []; list.forEach((u, i) => canOpen(t.view.webContents, u) && newTab(u, { activate: !i, opener: t })); pushTabs(); }
   else if (m.type === 'mute') chrome.nova.mute(m.id, !tabs.find(x => x.id === m.id)?.view.webContents.isAudioMuted());
   else if (m.type === 'stopAll') toBrain({ type: 'stop', all: true });
   else if (m.type === 'toggle') commandListeners.forEach(f => f('toggle-listen'));
@@ -1154,7 +1304,7 @@ function runKey(action) {
     case 'new-tab': newTab(); return focusAddress();
     case 'private-tab': newTab(START, { private: true }); return focusAddress();
     case 'reopen': return chrome.nova.reopen().then(() => focusPage(true));
-    case 'close-tab': closeTab(activeId); return focusPage(true);
+    case 'close-tab': closeTab(activeId).then(() => focusPage(true)); return focusPage(true);
     case 'close-window': return win.close();
     case 'zoom-in': case 'zoom-out': case 'zoom-reset': return wc && features.run('zoom', action.slice(5), wc);
     case 'back': return wc?.navigationHistory.goBack();
@@ -1320,7 +1470,7 @@ function tabMenu(id) {
   const i = info(t), wc = t.view.webContents;
   const at = tabs.indexOf(t), free = x => x !== t && !x.pinned; // "close others" keeps the pinned ones
   const right = tabs.slice(at + 1).filter(free), left = tabs.slice(0, at).filter(free), near = o => !!o && !!o.pinned === !!t.pinned && (o.group || null) === (t.group || null);
-  const all = areas.local.bookmarks || [], shut = list => list.map(x => x.id).forEach(x => closeTab(x));
+  const all = areas.local.bookmarks || [], shut = list => closeTabs(list.map(x => x.id));
   popup(tabItems(i, { groups: [...groups.entries()].filter(([g]) => g !== t.group).map(([, g]) => g.name), bookmarked: all.some(b => b.url === i.url), canLeft: near(tabs[at - 1]), canRight: near(tabs[at + 1]),
     left: left.length, right: right.length, others: left.length + right.length, canReopen: closed.length > 0 }, {
     newBeside: () => { newTab(START, { opener: t, private: t.private }); focusAddress(); }, newPrivate: () => { newTab(START, { private: true }); focusAddress(); },
@@ -1462,6 +1612,7 @@ app.whenReady().then(async () => {
   drop.webContents.loadFile(path.join(HERE, 'suggest.html')).catch(e => log('suggest:', e.message));
   win.on('resize', layout);
   win.on('focus', () => { if (!webContents.getFocusedWebContents()) focusPage(); }); // back from another window with the keyboard nowhere: to the page
+    win.on('close', e => { if (mayQuit) return; e.preventDefault(); closeWindow(); });
   win.on('closed', () => app.quit());
 
   // Nova's brain: the extension's own service worker code, unchanged

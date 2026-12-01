@@ -639,7 +639,7 @@ async function quick(t, onlyBrowser = false) {
   const NUM = { one: 1, two: 2, three: 3, four: 4, five: 5, six: 6, seven: 7, eight: 8, nine: 9, ten: 10, first: 1, second: 2, third: 3, last: -1 };
   const tabsNow = () => chrome.tabs.query({ currentWindow: true });
   if (/^(open |make |create |start )?(a |an )?(new|empty|blank)( empty| blank| new)? tab( please)?$/.test(t)) return chrome.tabs.create({}), reply('New tab.');
-  if (/^close (this|the|current|that)? ?tab( please)?$/.test(t)) return chrome.tabs.remove(tab.id), reply('Closed it.');
+  if (/^close (this|the|current|that)? ?tab( please)?$/.test(t)) return (await chrome.tabs.remove(tab.id)) === false ? reply('Okay, it stays open.') : reply('Closed it.');
   const then = t.match(/\b(?:and|then|,)\s+(?:then\s+)?((?:just\s+)?(?:open|show|go to|take me to|search|play|find|check|bring up).+)$/)?.[1]; // the rest of "close all the tabs and open …"
   const andThen = said => { reply(said); if (then) setTimeout(() => heard(then, true), 300); return true; };
   if (/^close (all )?(the )?other tabs/.test(t)) { const o = (await tabsNow()).filter(x => x.id !== tab.id).map(x => x.id); await chrome.tabs.remove(o); return andThen(`Closed ${o.length} tabs.`); }

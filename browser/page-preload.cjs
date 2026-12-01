@@ -27,6 +27,15 @@ ipcRenderer.on('storage-changed', (_e, changes, area) => {
   if (v) window.__accessnull?.applyView(v);
 });
 
+// two things Electron gets wrong, put right before the page's own scripts run (and after Electron's: it sets them too):
+// prompt() doesn't exist (the page stops and waits for the answer, as in any browser), and window.close() closes the whole
+// browser (here it closes this tab, if a page opened it)
+process.once('document-start', () => { try {
+  require('electron').contextBridge.executeInMainWorld({
+    func: (ask, close) => { window.close = () => close(); window.prompt = (m = '', d = '') => ask(String(m ?? ''), String(d ?? '')); },
+    args: [(m, d) => ipcRenderer.sendSync('page-prompt', m, d), () => ipcRenderer.send('page-close')],
+  });
+} catch {} });
 // a site's notifications ("New message from Ravi") also reach Nova, who reads them out.
 // The page's own Notification is wrapped in its world; the text comes back here by postMessage.
 require('electron').webFrame.executeJavaScript(`(() => {

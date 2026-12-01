@@ -151,6 +151,7 @@ nova.on('tabs', ({ tabs, activeId, groups = {} }) => {
   $('addr').classList.toggle('insecure', insecure);
   $('addr').title = insecure ? 'Not secure: this site does not encrypt what you send' : /^https:/.test(pageUrl) ? 'Connection is secure' : '';
   if (document.activeElement !== $('address')) $('address').placeholder = /^https?:/.test(pageUrl) ? pageUrl.replace(/^https:\/\/(www\.)?/, '').replace(/\/$/, '') : cur?.internal && !cur.start ? cur.internal : 'Search the web, or type an address';
+  $('popblock').hidden = !cur?.blocked;
   $('back').disabled = !cur?.canBack;
   $('fwd').disabled = !cur?.canForward;
   // a group's chip goes before its first tab; a collapsed group shows only its chip (and its tab, if that one is open)
@@ -289,7 +290,7 @@ nova.get('local', STYLE_KEYS).then(applyStyle);
 nova.on('storage-changed', c => { const s = {}; for (const k of STYLE_KEYS) if (k in c) s[k] = c[k].newValue; if (Object.keys(s).length) applyStyle(s); });
 
 // ---------- sheets ----------
-let sheetFrom = null;
+let sheetFrom = null, asking = null; // asking: the question main.js is waiting on
 function openSheet(which) {
   if (which === 'settings') return closeSheets(), nova.send('open', { url: 'nova://settings' }); // a page of its own now, not a sheet
   const from = document.activeElement;
@@ -303,6 +304,7 @@ function openSheet(which) {
 }
 function closeSheets(tell = true) {
   const was = !$('scrim').hidden;
+  if (asking) { const id = asking; asking = null; $('ask-body').replaceChildren(); nova.send('prompt-answer', { id, value: null }); }
   for (const s of document.querySelectorAll('.sheet')) s.hidden = true;
   $('scrim').hidden = true;
   if (was && tell) { nova.send('sheet', { open: false }); sheetFrom?.focus?.(); } // back to the button that opened it
@@ -313,6 +315,34 @@ $('look').onclick = () => ($('sheet-look').hidden ? openSheet('look') : closeShe
 $('gear').onclick = $('railgear').onclick = () => nova.send('open', { url: 'nova://settings' });
 $('more-settings').onclick = e => { e.preventDefault(); closeSheets(); nova.send('open', { url: 'nova://settings#look' }); };
 nova.on('open-sheet', openSheet);
+const field = (label, o) => { const l = Object.assign(document.createElement('label'), { className: 'field' }), i = Object.assign(document.createElement('input'), { autocomplete: 'off', ...o }); l.append(Object.assign(document.createElement('span'), { textContent: label }), i); return [l, i]; };
+let askValue = () => null;
+nova.on('prompt', m => {
+  if (m.close) { if (asking === m.close) { asking = null; $('ask-body').replaceChildren(); closeSheets(); } return; }
+  closeSheets(false);
+  $('ask-ok').textContent = 'OK';
+  if (m.kind === 'login') {
+    const [a, user] = field('Name', { type: 'text' }), [b, pass] = field('Password', { type: 'password' });
+    $('ask-h').textContent = 'Sign in'; $('ask-p').textContent = `${m.host} asks for a name and password.` + (m.insecure ? '\nNot secure: this site does not encrypt what you send.' : '');
+    $('ask-body').replaceChildren(a, b); $('ask-ok').textContent = 'Sign in';
+    askValue = () => ({ user: user.value, pass: pass.value });
+  } else if (m.kind === 'text') {
+    const [a, text] = field('Your answer', { type: 'text', value: m.value });
+    $('ask-h').textContent = `${m.host} asks`; $('ask-p').textContent = m.message; $('ask-body').replaceChildren(a);
+    askValue = () => text.value;
+  } else {
+    let picked = m.sources[0]?.id; const g = Object.assign(document.createElement('div'), { className: 'picks' });
+    g.append(...m.sources.map(s => { const b = Object.assign(document.createElement('button'), { type: 'button', ariaPressed: String(s.id === picked) }); b.append(Object.assign(document.createElement('img'), { src: s.thumb, alt: '' }), s.name);
+      b.onclick = () => { picked = s.id; for (const x of g.children) x.ariaPressed = String(x === b); }; return b; }));
+    $('ask-h').textContent = 'Share your screen'; $('ask-p').textContent = `${m.host} wants to see a screen or window. Pick which.`; $('ask-body').replaceChildren(g); $('ask-ok').textContent = 'Share';
+    askValue = () => picked;
+  }
+  openSheet('ask');
+  asking = m.id;
+});
+$('ask-form').onsubmit = e => { e.preventDefault(); const id = asking, value = askValue(); asking = null; $('ask-body').replaceChildren(); closeSheets(); nova.send('prompt-answer', { id, value }); };
+$('ask-no').onclick = () => closeSheets();
+$('popblock').onclick = () => nova.send('open-blocked');
 
 // how this page looks
 let view = { presets: [], hide: [] }, host = '';

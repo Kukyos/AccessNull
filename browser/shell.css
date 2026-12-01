@@ -93,6 +93,12 @@ body[data-os=mac][data-tabs=top] .tabs { padding: 0 12px 0 88px; } body[data-os=
 .star svg { width: 18px; height: 18px; fill: none; stroke: currentColor; stroke-width: 1.7; stroke-linejoin: round; }
 .star:hover { color: var(--ink); } .star[aria-pressed=true] { color: var(--accent); } .star[aria-pressed=true] svg { fill: currentColor; }
 
+.popblock { right: 36px; color: var(--hot); } .popblock[hidden] { display: none; }
+#sheet-ask .field { padding: 4px 0 10px; } #sheet-ask .field input { height: 42px; border: 2px solid var(--line); border-radius: 11px; padding: 0 12px; background: var(--wash); color: var(--ink); font-size: 16px; }
+#sheet-ask { white-space: pre-wrap; overflow-wrap: anywhere; } #sheet-ask form { white-space: normal; }
+.picks { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; margin-bottom: 14px; } .picks button { border: 2px solid var(--line); border-radius: 10px; background: var(--wash); color: var(--ink); padding: 8px; cursor: pointer; font-size: 13px; overflow: hidden; } .picks img { width: 100%; display: block; margin-bottom: 6px; border-radius: 6px; }
+.picks button[aria-pressed=true] { border-color: var(--accent); box-shadow: 0 0 0 2px var(--accent); }
+
 /* ---------- bookmarks bar ---------- */
 .bmbar { grid-area: bm; display: flex; align-items: center; gap: 2px; padding: 0 10px 6px; background: var(--bar); border-bottom: 1px solid var(--line); overflow: hidden; min-width: 0; }
 body[data-bm=off] .bmbar, body[data-bm=newtab]:not(.on-start) .bmbar { display: none; }

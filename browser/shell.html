@@ -24,6 +24,7 @@
     <svg class="lock" viewBox="0 0 20 20" aria-hidden="true"><rect x="5" y="9" width="10" height="7.5" rx="1.6"/><path d="M7.3 9V6.8a2.7 2.7 0 0 1 5.4 0V9"/></svg>
     <input id="address" autocomplete="off" spellcheck="false" placeholder="Search the web, or type an address" role="combobox" aria-autocomplete="list" aria-expanded="false" aria-controls="drop">
     <div id="drop" class="vh" role="listbox" aria-label="Suggestions"></div>
+    <button type="button" id="popblock" class="star popblock" hidden aria-label="Pop-ups blocked: open them" title="Pop-ups blocked. Press to open them"><svg viewBox="0 0 20 20"><rect x="3" y="4" width="14" height="12" rx="2"/><path d="M7 8l6 5M13 8l-6 5"/></svg></button>
     <button type="button" id="star" class="star" aria-label="Bookmark this page (Ctrl+D)" aria-pressed="false" title="Bookmark this page (Ctrl+D)"><svg viewBox="0 0 20 20"><path d="M10 3l2.1 4.4 4.8.6-3.5 3.3.9 4.7L10 13.7 5.7 16l.9-4.7L3.1 8l4.8-.6Z"/></svg></button>
   </form>
   <button id="look" class="icon look" aria-label="How this page looks" title="How this page looks"><span aria-hidden="true">Aa</span></button>
@@ -100,6 +101,13 @@
   <p id="hidden-count" class="note"></p>
   <label class="switch"><input type="checkbox" id="save"> <span>Always show <b id="save-host">this site</b> like this</span></label>
   <button id="original" class="plain">Show the original page</button>
+</section>
+
+<!-- a website's login, its prompt(), or a screen to share (main.js: askShell). What is typed goes only to whoever asked -->
+<section id="sheet-ask" class="sheet" role="dialog" aria-modal="true" aria-labelledby="ask-h" aria-describedby="ask-p" hidden>
+  <h2 id="ask-h"></h2>
+  <p class="lede" id="ask-p"></p>
+  <form id="ask-form" autocomplete="off"><div id="ask-body"></div><div class="row"><button id="ask-ok">OK</button><button type="button" class="plain" id="ask-no" style="margin:0">Cancel</button></div></form>
 </section>
 
 <section id="sheet-style" class="sheet" role="dialog" aria-labelledby="style-h" hidden>
