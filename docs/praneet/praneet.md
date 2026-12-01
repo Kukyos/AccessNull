@@ -187,6 +187,13 @@ Suspected but not reproduced: a quick panel switch showing the wrong panel. A sm
 **Known limits, not fixed:** elements in shadow DOM and iframes aren't seen (shown by test). `look` sends a screenshot to the vision model, including anything visible in card or OTP boxes.
 **Checked:** `extension/reading.test.html` (new; 11 of 15 fail on the old code), headless pages for the drawer, pills and history, stubs for errands, and one app run: same as the baseline, and the question drawer works by keyboard. No real screen reader was used.
 
+### Product page (branch `product-page`, 1 Dec 2026)
+- `site/` renamed to `product-page/`, page contents unchanged. References updated in `CLAUDE.md`, `README.md`, `docs/ROUND2_SETUP.md` and `docs/team/NOTES.md`.
+- Planned stack, nothing built yet: React + Tailwind, Supabase (backend and database), Vercel (hosting).
+- **Not checked:** the Vercel project's Root Directory setting. If it is `site`, it must become `product-page/frontend` before this reaches `main`.
+- Split into `frontend/` (the existing pages and `vercel.json`) and `backend/` (Supabase).
+- Supabase initialised in `product-page/backend/supabase/` and linked to the project `NovellaUsers`. **Checked:** the CLI connects to the remote database; no migrations yet, and Postgres is 17 on both sides. The link is per machine: teammates must log in and run `supabase link` themselves.
+
 ### Local only (not in git)
 - `extension/keys.local.json`: `smartModel` set to Haiku 5.5. Sonnet was used by Careful mode and by page cleanup. The backup and vision models are still GPT-4.1 mini.
 - The Voice ID model was downloaded into `browser/models/speaker/`.
