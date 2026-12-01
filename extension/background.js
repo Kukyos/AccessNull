@@ -848,6 +848,7 @@ async function quick(t, onlyBrowser = false) {
     await (chrome.nova ? chrome.nova.openDashboard() : chrome.tabs.create({ url: chrome.runtime.getURL('options.html') }));
     return reply('Here is my dashboard.');
   }
+  if (chrome.nova?.skills && aboutSkill(t, () => chrome.nova.skills.all().map(s => s.name))) return false; // the planner's, with make-a-skill: not something to remember or forget
   const rem = t.match(/^(?:please )?remember (?:that )?(.+)$/);
   if (rem) return reply(`Okay, I'll remember: ${(await remember(rem[1])).replace(/^remembered: /, '')}.`);
   const fg = t.match(/^(?:please )?forget (?:that |about )?(.+)$/);
@@ -1050,6 +1051,7 @@ async function startBackground(goal, rec = null, extra = '') {
       return reply;
     },
     gone() { job.abort = true; rec.step = 'Its tab was closed.'; },
+    background: true,
     aborted: () => job.abort,
     words: stripBackground(goal), // without `extra`, which can quote a page
     inbox: job.inbox,
@@ -1111,10 +1113,25 @@ function repeatEvery(n, unit, goal) {
 // ---------- triggers: what she does by herself, on a schedule or when something happens. Kept in settings (triggers), so
 // they outlive a restart; "every 15 minutes, check my mail" is one too. Each firing is a background errand: her risky steps
 // still wait for the user's yes. nova://skills shows them and turns them on and off.
-const WHEN = /^(every \d{1,4}[mh]|daily ([01]\d|2[0-3]):[0-5]\d|startup|download|site [a-z0-9.-]+\.[a-z]{2,})$/;
+const WHEN = /^(every \d{1,4}[mh]|(?:daily|weekdays|weekends) ([01]\d|2[0-3]):[0-5]\d|startup|download|site [a-z0-9.-]+\.[a-z]{2,})$/;
 export const whenText = w => { const [k, a] = String(w).split(' ');
-  return k === 'every' ? `every ${parseInt(a)} ${a.endsWith('h') ? (parseInt(a) === 1 ? 'hour' : 'hours') : (parseInt(a) === 1 ? 'minute' : 'minutes')}` : k === 'daily' ? `every day at ${a}`
+  return k === 'every' ? `every ${parseInt(a)} ${a.endsWith('h') ? (parseInt(a) === 1 ? 'hour' : 'hours') : (parseInt(a) === 1 ? 'minute' : 'minutes')}` : k === 'daily' ? `every day at ${a}` : k === 'weekdays' ? `every weekday at ${a}` : k === 'weekends' ? `every Saturday and Sunday at ${a}`
     : k === 'startup' ? 'each time the browser starts' : k === 'download' ? 'whenever a download finishes' : `whenever you open ${a}`; };
+// the next time a clock trigger goes off: today if that time is still ahead and the day fits, else the next day that does
+export function nextAt(kind, hhmm, now = Date.now()) {
+  const [h, m] = hhmm.split(':').map(Number), at = new Date(now), fits = d => kind === 'daily' || (kind === 'weekends') === [0, 6].includes(d.getDay());
+  at.setHours(h, m, 0, 0);
+  while (at <= now || !fits(at)) at.setDate(at.getDate() + 1);
+  return at.getTime();
+}
+// "remember how to order my groceries", "forget the coffee skill": about a skill, not about a memory
+export function aboutSkill(t, names) {
+  if (/^(?:please )?remember (?:how to\b|(?:this|that|it) as a skill\b)/.test(t)) return true;
+  const m = t.match(/^(?:please )?forget (?:about )?(?:the |my |your |that |this )?(?:skill (?:called |named )?(.+)|(.*?) ?skill)$/);
+  if (!m) return false;
+  const said = (m[1] || m[2] || '').replace(/-/g, ' ').split(/\s+/).filter(Boolean);
+  return !said.length || names().some(n => said.every(w => n.split('-').includes(w)));
+}
 let triggers = [], armed = [], booted = false;
 const siteFired = new Map(); // trigger id -> last time a site trigger fired: once per 30 minutes, not on every page of the site
 const getTriggers = async () => (await chrome.storage.local.get('triggers')).triggers || [];
@@ -1133,11 +1150,8 @@ function arm(list) {
   for (const tr of live) {
     const [kind, arg] = tr.when.split(' ');
     if (kind === 'every' && !repeats.some(r => r.trigger === tr.id)) Object.assign(repeatEvery(parseInt(arg), arg.endsWith('h') ? 'hours' : 'minutes', tr.goal), { trigger: tr.id, when: tr.when });
-    else if (kind === 'daily') {
-      const [h, m] = arg.split(':').map(Number), at = new Date();
-      at.setHours(h, m, 0, 0);
-      if (at <= Date.now()) at.setDate(at.getDate() + 1);
-      armed.push(setTimeout(() => { fireTrigger(tr); getTriggers().then(arm); }, at - Date.now()));
+    else if (/^(daily|weekdays|weekends)$/.test(kind)) {
+      armed.push(setTimeout(() => { fireTrigger(tr); getTriggers().then(arm); }, nextAt(kind, arg) - Date.now()));
     } else if (kind === 'startup' && !booted) fireTrigger(tr);
   }
   booted = true;
@@ -1165,10 +1179,11 @@ io.triggerOp = async a => {
     return `removed: ${tr.goal}, ${whenText(tr.when)}`;
   }
   const when = String(a.when || '').trim().toLowerCase().replace(/^every (\d+) ?(?:minutes?|mins?)$/, 'every $1m').replace(/^every (\d+) ?(?:hours?|hrs?)$/, 'every $1h');
-  if (a.op !== 'add' || !WHEN.test(when) || !String(a.goal || '').trim()) return 'FAILED: add needs a goal and a when: "every 15m", "every 2h", "daily 08:00", "startup", "download" or "site example.com"';
+  if (a.op !== 'add' || !WHEN.test(when) || !String(a.goal || '').trim()) return 'FAILED: add needs a goal and a when: "every 15m", "every 2h", "daily 08:00", "weekdays 08:00", "weekends 08:00", "startup", "download" or "site example.com"';
   if (!(await io.confirm(`Should I ${String(a.goal).replace(/^./, c => c.toLowerCase()).replace(/\.$/, '')}, ${whenText(when)}, by myself?`))) return 'the user said no';
   const id = Math.max(0, ...list.map(t => t.id || 0)) + 1;
-  await putTriggers([...list, { id, when, goal: String(a.goal).slice(0, 300), on: true }]);
+  const goal = String(a.goal).slice(0, 300), skill = chrome.nova?.skills?.using?.({ goal }); // taking that skill away then stops this too
+  await putTriggers([...list, { id, when, goal, ...(skill && { skill }), on: true }]);
   return `added trigger ${id}: ${whenText(when)}`;
 };
 

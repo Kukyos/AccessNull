@@ -60,6 +60,14 @@ const askText = label => new Promise(ok => {
   d.onclose = () => { d.remove(); ok(d.returnValue === 'ok' ? input.value.trim() : ''); };
   document.body.append(d); d.showModal(); input.focus();
 });
+// yes or no, in a small dialog. Resolves to true only for the button that does it; Escape is a no
+const askYes = (title, body, yes) => new Promise(ok => {
+  const no = el('button', { class: 'btn', value: '', text: 'Cancel' });
+  const d = el('dialog', { class: 'card', 'aria-label': title, style: 'color:inherit;max-width:min(440px,85vw)' }, el('form', { method: 'dialog' }, el('h3', { text: title }), el('p', { text: body }),
+    el('div', { style: 'display:flex;gap:8px;justify-content:flex-end;margin-top:14px' }, no, el('button', { class: 'btn danger', value: 'ok', text: yes }))));
+  d.onclose = () => { d.remove(); ok(d.returnValue === 'ok'); };
+  document.body.append(d); d.showModal(); no.focus();
+});
 const get = keys => N.call('get', { keys });
 const set = obj => N.call('set', { obj });
 // a segmented choice bound to a setting: [['value', 'Label'], …]

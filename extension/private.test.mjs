@@ -2,7 +2,7 @@
 // stubbed browser: every AI request, message to a page, stored value, task list and spoken line is recorded and searched.
 import fs from 'node:fs'; import os from 'node:os'; import path from 'node:path'; import { spawnSync } from 'node:child_process'; import { fileURLToPath, pathToFileURL } from 'node:url';
 const only = process.argv[2], HERE = path.dirname(fileURLToPath(import.meta.url)), ROOT = process.argv[3] || path.join(HERE, '..');
-const CASES = ['summary', 'instant', 'running', 'followup', 'planner', 'poison', 'sealed', 'novoice', 'novavoice', 'gate', 'chrome', 'background'];
+const CASES = ['summary', 'instant', 'running', 'followup', 'planner', 'poison', 'sealed', 'sealedskill', 'novoice', 'novavoice', 'gate', 'chrome', 'background'];
 if (!only || only === 'all') {
   let bad = 0;
   for (const c of CASES) { const r = spawnSync(process.execPath, [fileURLToPath(import.meta.url), c, ROOT], { encoding: 'utf8', timeout: 40000 }); if (r.status) { bad++; console.log(`${c} FAIL\n${r.stdout}${r.stderr.slice(0, 900)}`); } }
@@ -62,8 +62,8 @@ const T = {
     plan = [{ type: 'book', op: 'goal', kind: 'spend', n: 1 }, { type: 'done', answer: 'ok' }]; await H('summarise this page please'); for (let i = 0; i < 40 && !A.state().pending; i++) await sleep(50); check('a goal asks too', A.state().pending, 'confirm'); await H('no'); await idle();
     for (const a of [{ op: 'erase' }, { op: 'undo' }, { op: 'remove', id: 1 }, { op: 'export' }, { op: 'view' }, { op: 'add', entries: 'x' }, { op: 'add', entries: [null, { kind: '__proto__', n: 1 }] }, { op: 'strip', kind: 'constructor' }, {}]) { const b = JSON.stringify(book.raw()); plan = [{ type: 'book', ...a }, { type: 'done', answer: 'ok' }]; await H('summarise this page please'); await idle(); check(`refused: ${JSON.stringify(a)}`, JSON.stringify(book.raw()), b); }
   },
-  async sealed() {
-    Object.assign(tab, { url: 'file:///x/browser/pages/me.html', title: 'PAGE-TITLE' });
+  async sealed(file = 'me') {
+    Object.assign(tab, { url: `file:///x/browser/pages/${file}.html`, title: 'PAGE-TITLE' });
     for (const a of ['read', 'look', 'readaloud', 'scroll', 'key', 'media', 'exec', 'fill']) { const n = acts.length; plan = [{ type: a, keys: 'a', fields: [], code: '1' }, { type: 'done', answer: 'ok' }]; await H(`please ${a} things here now`); await idle(); check(`${a} refused`, acts.length, n); }
     plan = [{ type: 'view', keep: 'x' }, { type: 'done', answer: 'ok' }]; await H('please keep only the numbers on here'); await idle(); plan = [{ type: 'point', text: 'x' }, { type: 'done', answer: 'ok' }]; await H('where does it say the total'); await idle();
     const n = ai.length; await H('describe this page'); check('describe: no picture, no AI', [ai.length, acts.includes('shot')], [n, false]);
@@ -71,6 +71,7 @@ const T = {
     check('never read', [snaps, ai.some(b => /SNAPSHOT-TEXT|PAGE-TITLE/.test(b)), toPages.some(m => m.type === 'sections')], [0, false, false]);
     plan = [{ type: 'navigate', url: 'https://shop.test/' }, { type: 'done', answer: 'ok' }]; await H('please find me a place to buy shoes'); await idle(); check('she can still go elsewhere', JSON.parse(JSON.parse(ai.at(-1)).messages[1].content).steps_so_far.at(-1).result, 'opened https://shop.test/');
   },
+  async sealedskill() { await T.sealed('skill'); },
   async novoice() { sysVoice = false; await H('I spent 7351 on zebrajuice'); await H('how much have i spent today'); check('no voice on this computer: the numbers stay', [leaks(), said.length, /screen/.test(said[0].text), uis.some(u => /7,351/.test(u.text))], [NONE, 2, true, true]); },
   async novavoice() { await H('I spent 7351 on zebrajuice'); check('only if the user chose her voice', [said.some(s => !s.local && /7,351/.test(s.text)), { ...leaks(), cloudVoice: 0 }], [true, NONE]); },
   async gate() { // talk near her that wasn't meant for her

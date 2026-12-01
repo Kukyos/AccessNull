@@ -39,7 +39,7 @@ function resolve(url = START) {
   const name = m[1].toLowerCase();
   if (name === 'dashboard') return page('settings') + '#nova';
   if (name === 'newtab' || name === 'start') return START;
-  return ['settings', 'history', 'downloads', 'bookmarks', 'welcome', 'calibrate', 'skills', 'me', 'learn', 'apps', 'demo'].includes(name) ? page(name) + (m[2] || '') : START;
+  return ['settings', 'history', 'downloads', 'bookmarks', 'welcome', 'calibrate', 'skills', 'skill', 'me', 'learn', 'apps', 'demo'].includes(name) ? page(name) + (m[2] || '') : START;
 }
 const isOurs = u => String(u || '').startsWith(PAGES);
 const failedUrl = u => String(u || '').startsWith(page('error')) ? new URL(u).searchParams.get('u') : null; // the address an error page stands for
@@ -77,6 +77,32 @@ const SIDE_W = 340; // the floating task pills, top right over the page // fullT
 // the NovellaBuilding launcher also writes its log to <profile>/debug.log, so a failed try at home can be read afterwards
 // her skills: the ones Novella ships, then the ones she or the user made (in this profile)
 const skills = skillsLib.make([path.join(HERE, 'skills'), path.join(app.getPath('userData'), 'skills')], () => areas.local.skillsOff);
+// by voice or by hand, a deleted skill takes its automations with it: one that ran without its instructions would make things up
+const libRemove = skills.remove;
+skills.remove = name => {
+  const r = libRemove(name);
+  if (r.ok) area('local').set({ triggers: (areas.local.triggers || []).filter(t => !skillsLib.usesSkill(t, name)), skillsOff: [].concat(areas.local.skillsOff || []).filter(n => n !== name), skillsAt: Date.now() });
+  return r;
+};
+const libSave = skills.save;
+skills.save = x => { const r = libSave(x); if (r.ok) area('local').set({ skillsAt: Date.now() }); return r; }; // skillsAt: nova://skills looks again
+skills.using = t => skills.all().filter(s => skillsLib.usesSkill(t, s.name, true)).sort((a, b) => b.name.length - a.name.length)[0]?.name || null; // "morning news", not "news"
+// skills written by hand. Only from these two pages, and saving only from nova://skill, which the AI can't see or touch
+function skillOp(wc, m) {
+  const at = wc.getURL().split(/[?#]/)[0], made = n => skills.all().find(s => s.name === n && s.origin === 'made');
+  if (m.do === 'delete' && [page('skills'), page('skill')].includes(at)) return skills.remove(String(m.name || ''));
+  if (at !== page('skill')) return null;
+  if (m.do === 'get') { const s = made(m.name); return s ? { ...s, body: skills.body(s.name) } : null; }
+  if (m.do !== 'save') return null;
+  const x = m.skill || {}, name = m.name || skillsLib.slug(x.name), old = made(m.name);
+  if (m.name && !old) return { ok: false, error: 'That skill was deleted.' };
+  if (!name) return { ok: false, error: 'Give it a name with English letters or numbers.' };
+  if (!m.name && skills.all().some(s => s.name === name)) return { ok: false, error: 'There is already a skill called that. Pick another name.' };
+  const r = skills.save({ ...x, name });
+  // a time taken off the skill stops running too
+  if (r.ok && old) { const now = made(name)?.triggers || [], gone = old.triggers.filter(w => !now.includes(w)); if (gone.length) area('local').set({ triggers: (areas.local.triggers || []).filter(t => !(t.skill === name && gone.includes(t.when))) }); }
+  return { ...r, name };
+}
 const LOG_FILE = process.argv.includes('--building') && !process.env.NOVA_PROFILE ? path.join(app.getPath('userData'), 'debug.log') : null;
 const log = (...a) => {
   if (process.env.NOVA_DEBUG) console.log('[nova]', ...a);
@@ -976,6 +1002,7 @@ async function runCode(code = '') {
       return area('local').set({ customTheme: { ...(areas.local.customTheme || {}), ...ok } }).then(() => `set ${Object.keys(ok).length} tokens`);
     },
   };
+  if (/\bnova:\/\/skill\b|\bskill\.html|novella\s*\.\s*call/i.test(code)) return { ok: false, error: 'skills only change through a "skill" save step, which the user confirms' };
   if (SECRET.test(code)) return { ok: false, error: 'that code touches secrets (keys, the password vault, cookies), which are off limits' };
   log('exec', code.slice(0, 300).replace(/\s+/g, ' '));
   try {
@@ -1794,7 +1821,8 @@ ipcMain.handle('internal', async (e, m) => {
     case 'dl-pick': { const r = await dialog.showOpenDialog(win, { properties: ['openDirectory'] }); if (!r.canceled) return features.run('download_folder', r.filePaths[0]); return null; }
     case 'dl-dir': return features.downloadDir();
     case 'vault-sites': return vault.sites();
-    case 'skills': return { skills: skills.all(), ready: { avatar: areas.local.avatar === 'on', app: apps.list().length > 0 } };
+    case 'skill': return skillOp(e.sender, m);
+    case 'skills': return { skills: skills.all().map(s => ({ ...s, body: skills.body(s.name) })), ready: { avatar: areas.local.avatar === 'on', app: apps.list().length > 0 } };
     case 'vault-forget': return vault.forget(m.name);
     case 'ext-list': return session.fromPartition('persist:nova').extensions.getAllExtensions().map(e => ({ id: e.name, name: e.name, version: e.version }));
     case 'ext-remove': return extensions.remove(m.id);

@@ -137,10 +137,14 @@ export function facts(a, el, url = '') {
   }
 }
 export const EXEC_ASK = 'I want to run my own code in the browser. It can reach your files and accounts. Only say yes if you asked for something that needs it. Should I run it?';
+// a skill steers her every time it is used, so all of it is read out before the yes: what will be written, and the sites it may have come from
+export const skillWords = s => [`Here is the whole skill, ${s.name}. What it is for: ${s.description}`, `What it tells me to do: ${s.body}`, s.examples.length && `You start it by saying: ${s.examples.join('; ')}`, s.triggers.length && `It offers to run by itself: ${s.triggers.join('; ')}`]
+  .filter(Boolean).map(t => t.replace(/([^.!?…])$/, '$1.')).join('\n');
+export const skillAsk = (s, exists, read = []) => `${read.length ? `I read ${read.slice(0, 3).join(', ')} in this task, so some of those words may come from there. ` : ''}${exists ? `Should I change my skill ${s.name} to that?` : `Should I save that as a skill called ${s.name}?`}`;
 export const PRIVATE_ASK = "This is a private tab. Can I read it? What's on it goes to the AI service.";
 // the AI sees a private tab only once the user has said yes for that tab
-// Novella's own pages about the user (spending, health, connected apps) are never shown to the AI: no yes opens them
-export const sealed = url => /^file:.*\/pages\/(me|learn|apps)\.html/i.test(url || '') || /^nova:\/\/(me|learn|apps)\b/i.test(url || '');
+// Novella's own pages about the user (spending, health, connected apps), and the one where they write skills by hand, are never shown to the AI: no yes opens them
+export const sealed = url => /^file:.*\/pages\/(me|learn|apps|skill)\.html/i.test(url || '') || /^nova:\/\/(me|learn|apps|skill)\b/i.test(url || '');
 export const aiMayRead = tab => !sealed(tab?.url) && (!tab?.private || tab.aiOk === true);
 export const tabName = t => (sealed(t?.url) ? "the user's own page" : aiMayRead(t) ? t?.title || t?.url || '' : 'private tab');
 
