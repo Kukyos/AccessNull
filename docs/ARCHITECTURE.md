@@ -120,3 +120,9 @@ Frameworks track an input's value through the prototype setter, so `el.value = x
 - Pages that block extensions (chrome://, the Web Store) can't be scripted; the agent jumps to duckduckgo.com.
 - Speech recognition runs in the page, so the browser asks for the mic once per site. ElevenLabs Scribe in the offscreen document removes that (roadmap).
 - Web Speech recognition sends audio to the browser vendor's cloud. Moving to ElevenLabs Scribe is on the roadmap.
+
+## Browsing like a normal browser (1 Dec 2026)
+- `browser/omnibox.js` decides address or search; the address bar never reaches Nova. Her typed requests come from her panel's box and the start page.
+- `openWindow` in `main.js`: a person's new-window link is a tab; pop-ups adopt the engine's own page (`createWindow`) so `window.opener` works. Nova's clicks (`t.acted`) and errand tabs (`t.busy`) stay in their tab.
+- `closeTab` is async: false means the user chose to stay. `askShell` queues the sheets (login, prompt, screen picker); their answers go only to whoever asked.
+- `step` and `reload` skip error pages. `throttle` decides which hidden pages run at full speed.

@@ -32,8 +32,11 @@ ipcRenderer.on('storage-changed', (_e, changes, area) => {
 // browser (here it closes this tab, if a page opened it)
 process.once('document-start', () => { try {
   require('electron').contextBridge.executeInMainWorld({
-    func: (ask, close) => { window.close = () => close(); window.prompt = (m = '', d = '') => ask(String(m ?? ''), String(d ?? '')); },
-    args: [(m, d) => ipcRenderer.sendSync('page-prompt', m, d), () => ipcRenderer.send('page-close')],
+    func: (ask, close, drm) => { window.close = () => close(); window.prompt = (m = '', d = '') => ask(String(m ?? ''), String(d ?? ''));
+      const N = globalThis.Navigator?.prototype, rq = N?.requestMediaKeySystemAccess; // films with copy protection (Widevine), which Electron leaves out
+      if (rq && /(^|\.)(netflix|spotify|primevideo|hotstar|jiohotstar|disneyplus|hulu|max|sonyliv|zee5|crunchyroll)\.com$/.test(location.hostname)) N.requestMediaKeySystemAccess = function (k, c) { const p = rq.call(this, k, c); if (/widevine/.test(k)) p.catch(() => drm()); return p; };
+    },
+    args: [(m, d) => ipcRenderer.sendSync('page-prompt', m, d), () => ipcRenderer.send('page-close'), () => ipcRenderer.send('drm')],
   });
 } catch {} });
 // a site's notifications ("New message from Ravi") also reach Nova, who reads them out.
@@ -68,9 +71,11 @@ addEventListener('click', e => e.target?.closest?.('button,input[type=submit]') 
 if (/^https?:/.test(location.href)) try {
   new PerformanceObserver((list, o) => { if (list.getEntries().some(x => x.name === 'first-contentful-paint')) { o.disconnect(); ipcRenderer.send('painted'); } }).observe({ type: 'paint', buffered: true });
 } catch {}
+// the mouse's Back and Forward buttons
+addEventListener('mouseup', e => { if (e.isTrusted && (e.button === 3 || e.button === 4)) setTimeout(() => e.defaultPrevented || ipcRenderer.send('page-mouse', e.button === 3 ? -1 : 1), 0); }, true);
 // shortcuts a page may use for itself (Ctrl+S, Ctrl+P, Ctrl+U, Ctrl+G, F3): the browser gets the ones it left alone
 addEventListener('keydown', e => {
-  if (!e.isTrusted || !/^([spug]|f3)$/i.test(e.key) && !/^Key[SPUG]$/.test(e.code) || !(e.ctrlKey || e.metaKey || /^f3$/i.test(e.key))) return;
+  if (!e.isTrusted || e.isComposing || !/^([spugkeo]|f3)$/i.test(e.key) && !/^Key[SPUGKEO]$/.test(e.code) || !(e.ctrlKey || e.metaKey || /^f3$/i.test(e.key))) return;
   const k = { key: e.key, code: e.code, control: e.ctrlKey, alt: e.altKey, shift: e.shiftKey, meta: e.metaKey, repeat: e.repeat };
   setTimeout(() => e.defaultPrevented || ipcRenderer.send('page-key', k), 0); // after the page's own listeners
 }, true);

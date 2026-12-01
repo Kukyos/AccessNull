@@ -49,7 +49,7 @@ export async function run(op, arg, wc) {
         : /^(reset|normal|100|default)$/.test(a) ? 100 : Math.min(500, Math.max(25, parseInt(a, 10) || now));
       wc.setZoomFactor(to / 100);
       const h = host(wc);
-      if (h) { store.zoom = { ...store.zoom, [h]: to }; if (to === 100) delete store.zoom[h]; save(); }
+      if (h && wc.session?.isPersistent?.() !== false) { store.zoom = { ...store.zoom, [h]: to }; if (to === 100) delete store.zoom[h]; save(); }
       return { ok: true, did: `zoom ${to}%` };
     }
     case 'print': {

@@ -186,7 +186,7 @@ section('import', 'Import',
     el('div', {}, el('div', { class: 'row' }, el('button', { class: 'btn', text: 'Import from Chrome', onclick: imp('chrome') }), el('button', { class: 'btn', text: 'Import from Edge', onclick: imp('edge') })), importOut)));
 
 // Shortcuts
-const KEYS = [['Alt+Shift+A', 'Talk to Nova'], ['Esc', 'Stop Nova / close find'], ['Ctrl+L', 'Address box'], ['Ctrl+T', 'New tab'], ['Ctrl+W', 'Close tab'], ['Ctrl+Shift+T', 'Reopen closed tab'], ['Ctrl+Shift+N', 'Private tab'],
+const KEYS = [['Alt+Shift+A', 'Talk to Nova'], ['Esc', 'Stop Nova / close find'], ['Ctrl+L / Ctrl+K', 'Address box'], ['Ctrl+O', 'Open a file'], ['Ctrl+Shift+Delete', 'Privacy and clearing data'], ['Ctrl+T', 'New tab'], ['Ctrl+W', 'Close tab'], ['Ctrl+Shift+T', 'Reopen closed tab'], ['Ctrl+Shift+N', 'Private tab'],
   ['Ctrl+Tab', 'Next tab'], ['Ctrl+Shift+Tab', 'Previous tab'], ['Ctrl+Shift+PageUp / PageDown', 'Move the tab'], ['Ctrl+click', 'Open a link in a new tab'], ['Ctrl+Shift+click', 'Open a link in a new tab and go to it'], ['Ctrl+1…9', 'Go to tab'], ['Ctrl+F', 'Find on page'], ['Ctrl+D', 'Bookmark this page'], ['Ctrl+Shift+B', 'Bookmarks bar'], ['Ctrl+H', 'History'], ['Ctrl+J', 'Downloads'], ['Ctrl+R / F5', 'Reload'], ['Ctrl+Shift+R', 'Reload without the saved copy'],
   ['Alt+Left', 'Back'], ['Alt+Right', 'Forward'], ['Alt+Home', 'Start page'], ['F3 / Ctrl+G', 'Find next'], ['F11', 'Full screen'], ['F12', 'Developer tools'], ['Ctrl+P', 'Print'], ['Ctrl+S', 'Save page'], ['Ctrl+U', 'Page source'], ['Ctrl+Shift+O', 'Bookmarks'], ['Ctrl+Shift+W', 'Close the window'], ['Ctrl + / − / 0', 'Zoom']];
 section('shortcuts', 'Keyboard shortcuts',

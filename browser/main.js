@@ -38,6 +38,7 @@ function resolve(url = START) {
   return ['settings', 'history', 'downloads', 'bookmarks', 'welcome', 'calibrate'].includes(name) ? page(name) + (m[2] || '') : START;
 }
 const isOurs = u => String(u || '').startsWith(PAGES);
+const failedUrl = u => String(u || '').startsWith(page('error')) ? new URL(u).searchParams.get('u') : null; // the address an error page stands for
 const internalName = u => isOurs(u) ? 'nova://' + String(u).slice(PAGES.length).replace(/\.html.*$/, '') : null;
 const SEARCH = { google: 'https://www.google.com/search?q=', duckduckgo: 'https://duckduckgo.com/?q=', bing: 'https://www.bing.com/search?q=', brave: 'https://search.brave.com/search?q=' };
 const searchUrl = q => (SEARCH[areas.local.search] || SEARCH.google) + encodeURIComponent(q);
@@ -219,7 +220,7 @@ function info(t) {
     favicon: z?.favicon || t.favicon, canBack: wc.navigationHistory.canGoBack(), canForward: wc.navigationHistory.canGoForward(),
     audible: wc.isCurrentlyAudible(), muted: wc.isAudioMuted(), busy: !!t.busy, private: !!t.private, asleep: !!z,
     pinned: !!t.pinned, group: t.group || null, groupName: groups.get(t.group)?.name || null,
-    blocked: t.blocked?.length || 0, internal: internalName(z?.url || wc.getURL() || t.pending), start: (z?.url || wc.getURL() || t.pending || START).startsWith(START) };
+    shown: failedUrl(wc.getURL()), blocked: t.blocked?.length || 0, internal: internalName(z?.url || wc.getURL() || t.pending), start: (z?.url || wc.getURL() || t.pending || START).startsWith(START) };
 }
 // opts.activate=false: a background task's tab, loaded out of sight; opts.private: its own throwaway cookies, no history
 // opts.opener: the tab whose link this is; the new tab goes beside it, in its group, and is private if it was
@@ -244,8 +245,8 @@ function newTab(url = START, { activate = true, private: priv = false, opener = 
   const wc = view.webContents;
   wc.on('media-started-playing', () => pushTabs());
   wc.on('media-paused', () => pushTabs());
-  wc.on('audio-state-changed', () => pushTabs());
-  wc.on('page-title-updated', () => !priv && visited(wc));
+  wc.on('audio-state-changed', () => { throttle(t); pushTabs(); });
+  wc.on('page-title-updated', () => !priv && !t.asleep && visited(wc));
   wc.on('did-navigate', () => features.applyZoom(wc)); // each site keeps its own zoom
   watchInput(t, wc);
   wc.setWindowOpenHandler(o => openWindow(t, wc, o));
@@ -271,9 +272,23 @@ function newTab(url = START, { activate = true, private: priv = false, opener = 
     wc.setUserAgent(uaFor(u));
     if (GOOGLE_AUTH.test(u)) setImmediate(() => wc.loadURL(u)); // started by loadURL with the old agent: again, with the right one
   });
-  wc.on('did-navigate', (_e, u) => { t.at = u; t.touched = false; dropPrompts(t); if (!/^https?:/.test(u)) uncover(t); });
+  wc.on('did-navigate', (_e, u) => { t.at = u; t.touched = t.media = t.drm = false; dropPrompts(t); if (!/^https?:/.test(u)) uncover(t); });
   wc.on('did-stop-loading', () => !wc.isLoading() && uncover(t));
-  wc.on('render-process-gone', () => uncover(t));
+  wc.on('render-process-gone', (_e, d) => {
+    uncover(t);
+    if (fullTab === t.id) leaveFull(false);
+    dropPrompts(t); t.touched = false;
+    if (d.reason === 'clean-exit' || t.closing || quitting) return;
+    const u = failedUrl(wc.getURL()) || wc.getURL() || t.at;
+    setTimeout(() => !wc.isDestroyed() && wc.loadURL(page('error') + '?' + new URLSearchParams({ u: /^(https?|file|view-source):/.test(u || '') && !isOurs(u) ? u : 'nova://start', c: 'crash', d: d.reason })).catch(() => {}), 50); // not the page itself: one that crashes at once would crash for ever
+  });
+  wc.on('unresponsive', async () => {
+    if (t.hung || t.busy || t.id !== activeId) return;
+    t.hung = true;
+    const r = await dialog.showMessageBox(...ownWin(), { type: 'warning', buttons: ['Wait', 'Stop the page'], defaultId: 0, cancelId: 0, title: 'Novella', message: "This page isn't responding.", detail: 'You can wait for it, or stop it and load it again.' });
+    t.hung = false;
+    if (r.response === 1 && !wc.isDestroyed()) wc.forcefullyCrashRenderer();
+  });
   wc.on('before-input-event', (e, input) => keys(e, input, true));
   wc.on('context-menu', (_e, p) => pageMenu(wc, p));
   wc.on('found-in-page', (_e, r) => t.id === activeId && shell?.webContents.send('find', { result: { matches: r.matches, active: r.activeMatchOrdinal } }));
@@ -289,7 +304,7 @@ function newTab(url = START, { activate = true, private: priv = false, opener = 
   else if (/^https?:/.test(url)) {
     t.waiting = t.pending = url;
     cover(t, url);
-    extensions.ready.then(() => { // see extensions.js: ready
+    Promise.all([extensions.ready, priv && privGone]).then(() => { // see extensions.js: ready
       if (wc.isDestroyed() || t.waiting !== url) return; // closed, stopped or sent elsewhere meanwhile
       t.waiting = null;
       return wc.loadURL(url, { ...(referrer && { httpReferrer: referrer }), ...(postBody && { postData: postBody.data, extraHeaders: `content-type: ${postBody.contentType}${postBody.boundary ? `; boundary=${postBody.boundary}` : ''}` }) });
@@ -299,6 +314,21 @@ function newTab(url = START, { activate = true, private: priv = false, opener = 
   if (activate) select(t.id); else layout(), pushTabs();
   return t;
 }
+// a sleeping tab comes back where it was, with its Back and Forward
+function wakeUp(t) {
+  const { url, slept } = t.asleep, wc = t.view.webContents;
+  t.asleep = null; t.pending = url;
+  extensions.ready.then(async () => {
+    if (wc.isDestroyed()) return;
+    if (slept && wc.getURL() === 'about:blank' && wc.navigationHistory.canGoBack()) { t.slept = true; return wc.navigationHistory.goBack(); } // it slept on a blank page after its own
+    return wc.loadURL(url);
+  }).catch(() => {});
+}
+// a page out of sight runs slowly, as in any browser, unless something there needs full speed
+function throttle(t) {
+  const wc = t.view.webContents, slow = !(t.id === activeId || t.busy || t.popup || t.media || t.notifies || Date.now() - (t.acted || 0) < 60000 || wc.isCurrentlyAudible());
+  if (t.slow !== slow) { t.slow = slow; wc.setBackgroundThrottling(slow); }
+}
 function select(id) {
   const was = active();
   if (was && was.id !== id && !was.view.webContents.isDestroyed()) was.view.webContents.stopFindInPage('clearSelection'); // the find bar closes with its tab
@@ -306,7 +336,7 @@ function select(id) {
   activeId = id;
   const t = active();
   if (t) t.seen = Date.now();
-  if (t?.asleep) { const { url } = t.asleep; t.asleep = null; t.view.webContents.loadURL(url); } // wake it
+  if (t?.asleep) wakeUp(t);
   layout();
   pushTabs();
   focusPage();
@@ -429,6 +459,13 @@ function uncover(t) {
   if (t.id === activeId) layout();
 }
 ipcMain.on('painted', e => { const t = tabOf(e.sender); if (t) uncover(t); }); // page-preload.cjs: first words or picture on screen
+// Back and Forward step over error pages, and Back from one over the address that failed (going there would only fail again)
+function step(wc, by) {
+  const h = wc.navigationHistory, all = h.getAllEntries(), at = h.getActiveIndex(), bad = by < 0 && failedUrl(wc.getURL());
+  for (let i = at + by; i >= 0 && i < all.length; i += by) if (!failedUrl(all[i].url) && !(all[i].url === 'about:blank' && tabOf(wc)?.slept) && !(bad && all[i].url === bad)) return h.goToIndex(i);
+}
+// Reload on an error page tries the address again
+function reload(wc, hard) { const u = failedUrl(wc.getURL()); if (u) wc.loadURL(resolve(u)).catch(() => {}); else if (hard) wc.reloadIgnoringCache(); else wc.reload(); }
 function stopLoading(t) {
   if (!t) return;
   const wc = t.view.webContents, never = !t.at;
@@ -448,7 +485,14 @@ function leaveFull(tell = true) {
   layout();
 }
 let privGone = null;
-function privateTabGone() {}
+// the last private tab has closed: what its sites left behind goes with it. A new private tab waits until that is done.
+function privateTabGone() {
+  if (tabs.some(t => t.private)) return;
+  const s = session.fromPartition('nova-private');
+  const done = Promise.all([s.clearStorageData(), s.clearCache(), s.clearAuthCache(), downloads.some(d => d.priv && d.state === 'downloading') ? null : s.closeAllConnections()])
+    .catch(e => log('private:', e.message)).then(() => { if (privGone === done) privGone = null; });
+  privGone = done;
+}
 const closed = []; // for "reopen the tab I closed" / Ctrl+Shift+T
 // resolves to false when the user chose to stay. A page nobody touched closes at once; one they used may first ask about unsaved work.
 async function closeTab(id, { voice = false } = {}) {
@@ -528,7 +572,7 @@ function layout() {
   shell.setBounds({ x: 0, y: 0, width, height });
   win.contentView.addChildView(shell);
   const r = full ? { x: 0, y: 0, width, height } : pageRect || { x: 0, y: shellH, width, height: Math.max(0, height - shellH) };
-  for (const t of tabs) { t.view.setVisible(t.id === activeId); t.view.setBounds(r); }
+  for (const t of tabs) { throttle(t); t.view.setVisible(t.id === activeId); t.view.setBounds(r); }
   if (active()) win.contentView.addChildView(active().view);
   for (const [u, v] of appViews) {
     const on = !full && u === appOn && appRect?.width > 0;
@@ -596,17 +640,24 @@ function visited(wc) {
 
 // sleeping tabs: one not looked at for 30 minutes, not playing and not doing an errand, gives its memory back.
 // ponytail: it forgets its back/forward history when it sleeps; keep a navigation list if users miss it.
-setInterval(() => {
+setInterval(() => sleepTabs(), 60000);
+function sleepTabs() {
   for (const t of tabs) {
     const wc = t.view.webContents;
     if (t.id === activeId || t.busy || t.asleep || !t.seen || t.notifies || /mail\.google|web\.whatsapp|outlook\.|teams\.|slack\.com|discord\.com|messenger\.com|telegram\.org/.test(t.view.webContents.getURL()) || wc.isCurrentlyAudible() || Date.now() - t.seen < 30 * 60000) continue;
     const i = info(t);
     if (!/^https?:/.test(i.url)) continue;
-    t.asleep = { url: i.url, title: i.title, favicon: t.favicon };
-    wc.loadURL('about:blank');
+    if (t.media || t.closing || t.popup || tabs.some(x => x.popup && x.opener === t.id)) continue; // a call, or a page another one talks to
+    // something typed and not sent keeps it awake
+    wc.executeJavaScript(`[...document.querySelectorAll('input,textarea')].some(e => e.type !== 'hidden' && (/^(checkbox|radio)$/.test(e.type) ? e.checked !== e.defaultChecked : e.value !== e.defaultValue)) || [...document.querySelectorAll('[contenteditable=true],[contenteditable=""]')].some(e => e.innerText.trim())`).catch(() => false).then(dirty => {
+      if (dirty || wc.isDestroyed() || t.id === activeId || t.busy || t.asleep) return;
+      t.asleep = { url: i.url, title: i.title, favicon: t.favicon, slept: true };
+      wc.loadURL('about:blank').catch(() => {});
+      pushTabs();
+    });
   }
   pushTabs();
-}, 60000);
+}
 
 // ---------- page messaging: chrome.tabs.sendMessage → the page's content script (preload) ----------
 let rid = 0;
@@ -664,7 +715,7 @@ globalThis.chrome = {
     async remove(ids) { return closeTabs([].concat(ids), { voice: true }); },
     async get(id) { const t = tabs.find(x => x.id === id); if (!t) throw new Error('no tab'); return info(t); },
     async update(id, { url, active: on }) { if (url) url = resolve(url); const t = tabs.find(x => x.id === id); if (on) select(id); if (url) { t.pending = url; t.asleep = null; extensions.ready.then(() => t.view.webContents.loadURL(url)).catch(() => {}); } return info(t); },
-    async goBack(id) { tabs.find(x => x.id === id)?.view.webContents.navigationHistory.goBack(); },
+    async goBack(id) { const t = tabs.find(x => x.id === id); if (t) step(t.view.webContents, -1); },
     sendMessage: (id, msg) => toPage(id, msg),
     async captureVisibleTab() { return 'data:image/jpeg;base64,' + (await active().view.webContents.capturePage()).toJPEG(60).toString('base64'); },
   },
@@ -733,7 +784,7 @@ globalThis.chrome = {
         return { ok: true, did: 'volume ' + cur + '% to ' + next + '%' };
       })()`, true).catch(e => ({ ok: false, error: e.message }));
     },
-    busy(tabId, on) { const t = tabs.find(x => x.id === tabId); if (t) { t.busy = on; pushTabs(); } },
+    busy(tabId, on) { const t = tabs.find(x => x.id === tabId); if (t) { t.busy = on; throttle(t); pushTabs(); } },
     mute(tabId, on) { tabs.find(x => x.id === tabId)?.view.webContents.setAudioMuted(on); pushTabs(); },
     notify(title, body) { if (Notification.isSupported() && !process.env.NOVA_QUIET) new Notification({ title, body: body.slice(0, 200), icon: path.join(HERE, 'icon.png'), silent: true }).show(); },
     async reopen() { const c = closed.pop(); if (!c) return null; newTab(c.url); return c.title || c.url; },
@@ -1147,9 +1198,9 @@ ipcMain.on('shell', async (_e, m) => {
     if (m.typed) focusPage(true);
   }
   else if (m.type === 'say') toBrain({ type: 'heard', text: m.text, typed: true });
-  else if (m.type === 'back') t?.view.webContents.navigationHistory.goBack();
-  else if (m.type === 'forward') t?.view.webContents.navigationHistory.goForward();
-  else if (m.type === 'reload') t?.view.webContents.reload();
+  else if (m.type === 'back') t && step(t.view.webContents, -1);
+  else if (m.type === 'forward') t && step(t.view.webContents, 1);
+  else if (m.type === 'reload') t && reload(t.view.webContents);
   else if (m.type === 'home') t?.view.webContents.loadURL(START);
   else if (m.type === 'newTab') { newTab(); focusAddress(); }
   else if (m.type === 'suggest') {
@@ -1263,7 +1314,7 @@ function openSheet(which) { shell?.webContents.send('open-sheet', which); }
 
 // ---------- keys (the list is in keys.js). fromPage: the press happened in a tab, which gets the LATE ones first ----------
 function keys(e, input, fromPage = false) {
-  if (input.type !== 'keyDown') return;
+  if (input.type !== 'keyDown' || input.isComposing) return; // half-typed Hindi or Japanese is the input method's
   const action = shortcut(asPcKey(process.platform, input));
   if (!action) return;
   if (action === 'stop') { const t = active(); if (t && (t.waiting || t.cover || t.view.webContents.isLoadingMainFrame())) stopLoading(t); return; } // the page, and Nova, still get their Esc
@@ -1277,6 +1328,9 @@ ipcMain.on('page-key', (e, k) => {
   const action = shortcut(asPcKey(process.platform, { key: String(k?.key || ''), code: String(k?.code || ''), control: !!k?.control, alt: !!k?.alt, shift: !!k?.shift, meta: !!k?.meta, isAutoRepeat: !!k?.repeat }));
   if (isLate(action)) runKey(action);
 });
+ipcMain.on('page-mouse', (e, by) => { if (tabOf(e.sender) === active() && Math.abs(by) === 1) step(e.sender, by); }); // the mouse's Back and Forward buttons, when the page left them alone
+// a film site asked for copy protection and was refused: say why, once
+ipcMain.on('drm', e => { const t = tabOf(e.sender); if (!t || t.drm || t.busy || t.id !== activeId) return; t.drm = true; caption({ kind: 'nova', text: "Novella can't play this site's protected video yet. It will play in Chrome or Firefox." }); });
 function moveTab(t, by) {
   const i = tabs.indexOf(t), o = tabs[i + by];
   if (!t || !o || !!o.pinned !== !!t.pinned || (o.group || null) !== (t.group || null)) return;
@@ -1290,14 +1344,16 @@ function runKey(action) {
   if (/^tab-\d$/.test(action)) return go(action === 'tab-9' ? tabs.at(-1) : tabs[+action.at(-1) - 1]);
   switch (action) {
     case 'talk': return commandListeners.forEach(f => f('toggle-listen'));
-    case 'address': return shellFocus('focus-address');
+    case 'open-file': return dialog.showOpenDialog(...ownWin(), { properties: ['openFile'] }).then(r => { if (!r.canceled) newTab(pathToFileURL(r.filePaths[0]).href), focusPage(true); });
+    case 'clear-data': openPage('settings', 'privacy'); return focusPage(true);
+    case 'address': case 'address-k': return shellFocus('focus-address');
     case 'find': return shellFocus('find', { open: true });
     case 'find-next': case 'find-prev': return shellFocus('find', { open: true, step: true, back: action === 'find-prev' });
     case 'bookmark': return toggleBookmark();
     case 'bookmarks-bar': return area('local').set({ bmbar: (areas.local.bmbar || 'on') === 'on' ? 'off' : 'on' });
     case 'history': case 'downloads': case 'bookmarks': openPage(action); return focusPage(true);
-    case 'reload': return wakeTab(t) || wc?.reload();
-    case 'hard-reload': return wakeTab(t) || wc?.reloadIgnoringCache();
+    case 'reload': return wakeTab(t) || (wc && reload(wc));
+    case 'hard-reload': return wakeTab(t) || (wc && reload(wc, true));
     case 'next-tab': case 'prev-tab': return go(tabs[(tabs.indexOf(t) + (action === 'prev-tab' ? -1 : 1) + tabs.length) % tabs.length]);
     case 'move-left': return moveTab(t, -1);
     case 'move-right': return moveTab(t, 1);
@@ -1307,8 +1363,8 @@ function runKey(action) {
     case 'close-tab': closeTab(activeId).then(() => focusPage(true)); return focusPage(true);
     case 'close-window': return win.close();
     case 'zoom-in': case 'zoom-out': case 'zoom-reset': return wc && features.run('zoom', action.slice(5), wc);
-    case 'back': return wc?.navigationHistory.goBack();
-    case 'forward': return wc?.navigationHistory.goForward();
+    case 'back': return wc && step(wc, -1);
+    case 'forward': return wc && step(wc, 1);
     case 'home': return wc?.loadURL(START).catch(() => {});
     case 'fullscreen':
       if (fullTab != null) return tabs.find(x => x.id === fullTab)?.view.webContents.executeJavaScript('document.exitFullscreen()', true).catch(() => {});
@@ -1352,7 +1408,7 @@ function watchDownloads(ses, priv = false) {
     if (picked) { saveTo.delete(from); p = picked; } // "Save as…": the user chose the place, and agreed to replace what was there
     item.setSavePath(p);
     taken.add(p);
-    const d = { id: Date.now() + Math.random(), name: path.basename(p), path: p, url: item.getURL(), t: Date.now(), state: 'downloading', percent: 0 };
+    const d = { id: Date.now() + Math.random(), name: path.basename(p), path: p, url: item.getURL(), t: Date.now(), state: 'downloading', percent: 0, priv };
     downloads.push(d);
     const save = () => priv || area('local').set({ downloadList: [...(areas.local.downloadList || []).filter(x => x.id !== d.id), { ...d }].slice(-50) });
     save();
@@ -1372,31 +1428,70 @@ function watchDownloads(ses, priv = false) {
 let getSettings, askUser;
 // site permissions: camera, mic, location and notifications are asked once per site, by voice or the Yes/No buttons,
 // and remembered (settings → Site permissions to change). Full screen and copy are harmless; everything else is refused.
-const ASKED = { media: 'use your microphone or camera', geolocation: 'know your location', notifications: 'show you notifications' };
-const permKey = (perm, d) => perm === 'media' ? `media:${[...(d?.mediaTypes || ['audio'])].sort().join('+')}` : perm;
+const ASKED = { media: 'use your microphone or camera', geolocation: 'know your location', notifications: 'show you notifications', 'clipboard-read': 'read what you copied', pointerLock: 'hide and hold your mouse pointer' };
 // the user signed in on a page themselves: offer to save it. The origin is the sender's real address, not anything the page says.
 ipcMain.on('login-seen', (e, d) => {
   if (e.sender.session !== session.fromPartition('persist:nova')) return; // private tabs remember nothing
   vault.offer(e.sender.getURL(), d?.username, d?.password, askUser).catch(err => log('vault:', err.message));
 });
+const originOf = u => { try { const o = new URL(u).origin; return o === 'null' ? null : o; } catch { return null; } };
+// what was answered for a site: the microphone and the camera apart, older answers kept them together
+function savedPerm(origin, perm, types) {
+  const s = areas.local.sitePerms?.[origin] || {};
+  if (perm !== 'media') return s[perm];
+  const each = types.map(x => s[`media:${x}`] ?? s['media:audio+video']);
+  return each.includes(false) ? false : each.every(x => x === true) ? true : undefined;
+}
+const FREE = ['fullscreen', 'clipboard-sanitized-write', 'display-capture']; // display-capture: the picker asks
+const NEVER_OPEN = /^(file|javascript|data|vbscript|shell|about|blob|chrome|devtools|nova|search(-ms)?|ms-.*|res|jar|view-source):/i; // a link must not start these programs
+const asking = new Map(); // the same question twice at once is asked once
 function permissions(s, priv) {
   // Nova's own pages (the voice line with her microphone, the dashboard) are files we ship, never a website: always allowed
   // (a file: page that isn't ours, such as a saved web page, gets nothing)
   const ours = url => String(url || '').startsWith(OURS);
-  s.setPermissionCheckHandler((wc, perm, origin, d) => ours(d?.requestingUrl || (/^file:/.test(origin) ? wc?.getURL() : origin)) || ['fullscreen', 'clipboard-sanitized-write'].includes(perm) || (!priv && areas.local.sitePerms?.[origin]?.[perm] === true));
-  s.setPermissionRequestHandler(async (_wc, perm, cb, d) => {
-    if (ours(d?.requestingUrl) || ['fullscreen', 'clipboard-sanitized-write'].includes(perm)) return cb(true);
-    if (!ASKED[perm] || !askUser) return cb(false);
-    let origin = 'null';
-    try { origin = new URL(d?.requestingUrl).origin; } catch {}
-    if (origin === 'null') return cb(false); // a sandboxed or data: frame has no address to name or remember: refused
-    const key = permKey(perm, d);
-    const saved = areas.local.sitePerms?.[origin]?.[key];
-    if (saved != null) return cb(saved);
-    const ok = await askUser(`${new URL(origin).hostname.replace(/^www\./, '')} wants to ${ASKED[perm]}. Allow it?`).catch(() => false);
-    if (!priv) { const all = areas.local.sitePerms || {}; all[origin] = { ...all[origin], [key]: ok, ...(perm !== 'media' && { [perm]: ok }) }; areas.local.sitePerms = all; persist(); }
-    cb(ok);
+  s.setPermissionCheckHandler((wc, perm, origin, d) => {
+    if (ours(d?.requestingUrl || (/^file:/.test(origin) ? wc?.getURL() : origin)) || FREE.includes(perm)) return true;
+    if (priv) return false;
+    const o = originOf(origin), type = d?.mediaType;
+    if (perm === 'speaker-selection') return savedPerm(o, 'media', ['audio']) === true;
+    return savedPerm(o, perm, type === 'audio' || type === 'video' ? [type] : ['audio', 'video']) === true;
   });
+  s.setPermissionRequestHandler(async (wc, perm, cb, d) => {
+    if (ours(d?.requestingUrl) || FREE.includes(perm)) return cb(true);
+    const t = wc && tabOf(wc);
+    if (perm === 'openExternal') { // mailto:, zoommtg: and the like: asked every time, and only after a real press
+      const u = String(d?.externalURL || '');
+      if (!u || NEVER_OPEN.test(u) || !t || t.busy || t.id !== activeId || Date.now() - (t.input || 0) > 10000) return cb(false);
+      const r = await dialog.showMessageBox(...ownWin(), { type: 'question', buttons: ['Open', 'Cancel'], defaultId: 1, cancelId: 1, title: 'Novella', message: `Open this ${u.split(':')[0]} link in another app?`, detail: `${originOf(d?.requestingUrl) || 'This page'} asks for it.\n${u.slice(0, 200)}` });
+      return cb(r.response === 0);
+    }
+    if (!ASKED[perm] || !askUser) return cb(false);
+    const origin = originOf(d?.requestingUrl);
+    if (!origin) return cb(false); // a sandboxed or data: frame has no address to name or remember: refused
+    const types = perm === 'media' ? (d?.mediaTypes?.length ? [...d.mediaTypes] : ['audio']) : [];
+    const give = yes => { if (yes && perm === 'media' && t) t.media = true; cb(yes); };
+    const saved = savedPerm(origin, perm, types);
+    if (saved != null) return give(saved);
+    const key = `${priv} ${origin} ${perm} ${types}`;
+    const what = perm !== 'media' ? ASKED[perm] : types.length > 1 ? 'use your microphone and camera' : types[0] === 'video' ? 'use your camera' : 'use your microphone';
+    if (!asking.has(key)) asking.set(key, askUser(`${new URL(origin).hostname.replace(/^www\./, '')} wants to ${what}. Allow it?`).catch(() => false).finally(() => asking.delete(key)));
+    const ok = await asking.get(key);
+    if (!priv) { const all = { ...areas.local.sitePerms }; all[origin] = { ...all[origin], ...(perm === 'media' ? Object.fromEntries(types.map(x => [`media:${x}`, ok])) : { [perm]: ok }) }; areas.local.sitePerms = all; persist(); }
+    give(ok);
+  });
+  // sharing a screen or a window. Wayland and macOS show their own picker; elsewhere it is Novella's
+  s.setDisplayMediaRequestHandler(async (req, cb) => {
+    const give = v => { try { cb(v); } catch {} };
+    const wc = req.frame && webContents.fromFrame(req.frame), t = wc && tabOf(wc);
+    if (!t || t.busy || t.id !== activeId || !req.videoRequested) return give(null);
+    const list = await electron.desktopCapturer.getSources({ types: ['screen', 'window'], thumbnailSize: { width: 320, height: 200 } }).catch(() => []);
+    if (!list.length) return give(null);
+    let pick;
+    if (process.platform === 'linux' && app.commandLine.getSwitchValue('ozone-platform') === 'wayland') pick = list[0];
+    else { const id = await askShell(t, { kind: 'pick', host: originOf(req.securityOrigin)?.replace(/^https?:\/\//, '') || 'This page', sources: list.map(x => ({ id: x.id, name: x.name, thumb: x.thumbnail.toDataURL() })) }); pick = list.find(x => x.id === id); }
+    if (pick) t.media = true;
+    give(pick ? { video: pick } : null);
+  }, { useSystemPicker: true });
 }
 // ---------- Novella's own pages ----------
 function openPage(name, hash = '') {
@@ -1447,7 +1542,7 @@ function pageMenu(wc, p) {
     bookmarkPage: () => toggleBookmark(), ask: text => toBrain({ type: 'heard', text, typed: true }), read: x => speakAs(x),
     external: u => desktop.openExternal(u), spell: w => wc.replaceMisspelling(w), learn: w => wc.session.addWordToSpellCheckerDictionary(w),
     edit: what => wc[what](), media, emoji: app.isEmojiPanelSupported() ? () => app.showEmojiPanel() : null,
-    back: () => wc.navigationHistory.goBack(), forward: () => wc.navigationHistory.goForward(), reload: () => wc.reload(), hardReload: () => wc.reloadIgnoringCache(), stop: () => t ? stopLoading(t) : wc.stop(),
+    back: () => step(wc, -1), forward: () => step(wc, 1), reload: () => reload(wc), hardReload: () => wc.reloadIgnoringCache(), stop: () => t ? stopLoading(t) : wc.stop(),
     savePage: () => savePage(wc), pdf: () => features.run('pdf', null, wc), print: () => wc.print(), find: () => runKey('find'), zoom: how => features.run('zoom', how, wc),
     mute: () => { wc.setAudioMuted(!wc.isAudioMuted()); pushTabs(); }, fullscreen: () => runKey('fullscreen'), reloadFrame: () => p.frame?.reload(), source: () => t && viewSource(t), inspect: () => wc.inspectElement(p.x, p.y),
   });
@@ -1474,7 +1569,7 @@ function tabMenu(id) {
   popup(tabItems(i, { groups: [...groups.entries()].filter(([g]) => g !== t.group).map(([, g]) => g.name), bookmarked: all.some(b => b.url === i.url), canLeft: near(tabs[at - 1]), canRight: near(tabs[at + 1]),
     left: left.length, right: right.length, others: left.length + right.length, canReopen: closed.length > 0 }, {
     newBeside: () => { newTab(START, { opener: t, private: t.private }); focusAddress(); }, newPrivate: () => { newTab(START, { private: true }); focusAddress(); },
-    reload: () => wakeTab(t) || wc.reload(), stop: () => stopLoading(t), duplicate: () => newTab(i.url, { opener: t }), pin: () => groupOp(i.pinned ? 'unpin' : 'pin', null, id),
+    reload: () => wakeTab(t) || reload(wc), stop: () => stopLoading(t), duplicate: () => newTab(i.url, { opener: t }), pin: () => groupOp(i.pinned ? 'unpin' : 'pin', null, id),
     mute: () => chrome.nova.mute(id, !i.muted), group: () => groupOp(i.group ? 'ungroup' : 'group', null, id), joinGroup: g => groupOp('group', g, id), move: by => moveTab(t, by), copy: () => clipboard.writeText(i.url),
     bookmark: () => area('local').set({ bookmarks: all.some(b => b.url === i.url) ? all.filter(b => b.url !== i.url) : [...all, { url: i.url, title: i.title || i.url, t: Date.now() }] }),
     sidebar: () => { const apps = areas.local.webApps || DEFAULT_APPS; if (!apps.some(a => a.url === i.url)) area('local').set({ webApps: [...apps, { url: i.url, title: i.title }] }); },
@@ -1618,11 +1713,11 @@ app.whenReady().then(async () => {
   // Nova's brain: the extension's own service worker code, unchanged
   ({ getSettings, askUser } = await import(pathToFileURL(path.join(EXT, 'background.js')).href));
   const asked = process.argv.find(a => /^https?:\/\//.test(a));
-  const restore = !asked && !process.env.NOVA_QUIET && !process.argv.includes('--demo-reset') ? (areas.local.openTabs || []).slice(0, 12) : [];
+  const restore = !asked && !process.env.NOVA_QUIET && !process.argv.includes('--demo-reset') ? (areas.local.openTabs || []).slice(0, 200) : [];
   const quiet = !!process.env.NOVA_QUIET;
   const startup = areas.local.startup || 'restore'; // where I left off (as before), Nova's start page, or a site
   if (!quiet && !asked && !areas.local.setupDone) newTab(page('welcome')); // first run: the walkthrough (skippable)
-  else if (restore.length && startup === 'restore') { restore.forEach((u, k) => newTab(u, { activate: k === 0 })); select(tabs[0].id); }
+  else if (restore.length && startup === 'restore') { restore.forEach((u, k) => newTab(u, { activate: k === 0, asleep: k > 0 })); select(tabs[0].id); }
   else newTab(asked || (startup === 'site' && /^https?:/.test(areas.local.startupUrl || '') ? areas.local.startupUrl : START));
   if (!process.env.NOVA_QUIET && areas.local.setupDone) setTimeout(() => commandListeners.forEach(f => f('toggle-listen')), 600); // first run: the welcome page does the talking
   if (!areas.local.setupDone) shell.webContents.send('setup', true); // first run: only the welcome page, no browser around it until setup ends
@@ -1652,4 +1747,5 @@ globalThis.__nova = {
   cover: () => ({ name: active()?.cover?.name || null, shown: !!veil?.getVisible() }), key: runKey,
   shotOf: async (id, file) => fs.writeFileSync(file, (await tabs.find(t => t.id === id).view.webContents.capturePage(undefined, { stayHidden: true })).toPNG()),
   userData: () => app.getPath('userData'),
+  sleepNow: () => { for (const t of tabs) if (t.id !== activeId) t.seen = 1; sleepTabs(); },
 };

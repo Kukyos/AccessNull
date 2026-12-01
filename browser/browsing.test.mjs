@@ -6,7 +6,7 @@ const press = (combo, o = {}) => { const p = combo.split('+'); return shortcut({
 for (const [k, a] of Object.entries({ 'Ctrl+t': 'new-tab', 'Ctrl+w': 'close-tab', 'Ctrl+F4': 'close-tab', 'Ctrl+Tab': 'next-tab', 'Ctrl+Shift+Tab': 'prev-tab', 'Ctrl+PageDown': 'next-tab', 'Ctrl+PageUp': 'prev-tab',
   'Ctrl+Shift+PageUp': 'move-left', 'Ctrl+Shift+T': 'reopen', 'Ctrl+Shift+N': 'private-tab', 'Ctrl+1': 'tab-1', 'Ctrl+9': 'tab-9', 'Ctrl+l': 'address', F6: 'address', 'Alt+d': 'address', 'Ctrl+f': 'find', 'Ctrl+d': 'bookmark',
   'Ctrl+Shift+B': 'bookmarks-bar', 'Ctrl+h': 'history', 'Ctrl+j': 'downloads', 'Ctrl+r': 'reload', F5: 'reload', 'Ctrl+Shift+R': 'hard-reload', 'Alt+ArrowLeft': 'back', 'Alt+ArrowRight': 'forward', 'Alt+Home': 'home',
-  F11: 'fullscreen', F12: 'devtools', Escape: 'stop', F3: 'find-next', 'Shift+F3': 'find-prev', 'Ctrl+=': 'zoom-in', 'Ctrl+-': 'zoom-out', 'Ctrl+0': 'zoom-reset', 'Alt+Shift+A': 'talk' })) assert.equal(press(k), a, k);
+  F11: 'fullscreen', F12: 'devtools', Escape: 'stop', F3: 'find-next', 'Shift+F3': 'find-prev', 'Ctrl+=': 'zoom-in', 'Ctrl+-': 'zoom-out', 'Ctrl+0': 'zoom-reset', 'Alt+Shift+A': 'talk', 'Ctrl+k': 'address-k', 'Ctrl+e': 'address-k', 'Ctrl+o': 'open-file', 'Ctrl+Shift+Delete': 'clear-data' })) assert.equal(press(k), a, k);
 for (const k of ['t', 'Tab', 'Shift+Tab', 'Ctrl+a', 'Ctrl+c', 'Ctrl+v', 'Ctrl+z', 'Ctrl+Shift+V', 'ArrowLeft', 'Ctrl+Alt+t', 'Ctrl+Enter', 'Alt+Shift+D']) assert.equal(press(k), null, k);
 assert.equal(shortcut({ key: 'е', code: 'KeyT', control: true }), 'new-tab', 'a Russian keyboard');
 assert.equal(shortcut({ key: 'F11', isAutoRepeat: true }), null);
