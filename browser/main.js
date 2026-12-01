@@ -830,7 +830,7 @@ globalThis.chrome = {
     downloads: () => downloads.filter(d => !d.priv).slice(-3).map(({ name, state, percent }) => ({ name, state, percent })),
     skills,
     apps: { list: () => { try { return apps.list(); } catch { return []; } }, app: id => apps.app(id), tools: id => apps.tools(id), call: (...a) => apps.call(...a) },
-    book: bookOp, learn: learnOp, move, sysVoice: () => sysVoices !== 0, // false only once the shell has said there is no voice at all
+    book: bookOp, learn: learnOp, move: name => move(name), sysVoice: () => sysVoices !== 0, // false only once the shell has said there is no voice at all
     openDownloads: () => desktop.openPath(features.downloadDir()),
     async openDashboard(hash = 'nova') { openPage('settings', hash); },
   },
