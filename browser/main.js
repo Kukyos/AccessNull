@@ -517,7 +517,7 @@ globalThis.chrome = {
     },
     downloads: () => downloads.slice(-3).map(({ name, state, percent }) => ({ name, state, percent })),
     openDownloads: () => desktop.openPath(features.downloadDir()),
-    async openDashboard() { openPage('settings', 'nova'); },
+    async openDashboard(hash = 'nova') { openPage('settings', hash); },
   },
   commands: { onCommand: event(commandListeners) },
 };

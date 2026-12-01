@@ -9,8 +9,17 @@
 <link rel="stylesheet" href="../chibi.css">
 <style>
 /* Settings: every choice in Novella, grouped, filling the window. Each one is also a sentence Nova understands (shown under it). */
-main section { margin-bottom: 34px; scroll-margin-top: 20px; }
-main h2 { font-size: 40px; margin: 0 0 16px 2px; }
+/* a Pinterest-style board: every card in one masonry wall across the window, a chip row on top to narrow it */
+.top { position: sticky; top: 0; z-index: 5; background: var(--bg); padding: 22px 24px 14px; display: flex; flex-wrap: wrap; gap: 12px 18px; align-items: center; border-bottom: 1px solid var(--line); }
+.top h1 { font-size: 40px; margin: 0; }
+.top #search { flex: 0 1 300px; }
+#toc { display: flex; flex-wrap: wrap; gap: 6px; flex: 1 1 100%; }
+#toc a { font-size: 14px; font-weight: 700; padding: 6px 13px; border-radius: 999px; border: 1px solid var(--line); color: var(--muted); text-decoration: none; }
+#toc a:hover { color: var(--ink); background: var(--wash); }
+#toc a.on { background: var(--accent); color: var(--on-accent); border-color: var(--accent); }
+#board { columns: 330px; column-gap: 16px; padding: 18px 24px 60px; }
+#board .card { break-inside: avoid; margin: 0 0 16px; display: block; }
+.tag { display: inline-block; font-size: 11px; font-weight: 700; letter-spacing: .06em; text-transform: uppercase; color: var(--muted); margin-bottom: 8px; }
 .say { margin-top: 10px; font-size: 13px; color: var(--muted); } .say q { color: var(--ink); font-weight: 700; }
 .swatches { display: flex; flex-wrap: wrap; gap: 10px; align-items: center; }
 .sw { width: 34px; height: 34px; border-radius: 50%; border: 2px solid var(--line); cursor: pointer; padding: 0; }
@@ -45,14 +54,12 @@ kbd { font: inherit; font-weight: 700; background: var(--wash); border: 1px soli
 </style>
 </head>
 <body>
-<div class="frame">
-  <nav aria-label="Settings sections">
-    <h1 class="display">Settings</h1>
-    <input class="input" id="search" placeholder="Search settings" aria-label="Search settings" style="width:100%;margin-bottom:12px">
-    <div id="toc"></div>
-  </nav>
-  <main id="main"></main>
-</div>
+<header class="top">
+  <h1 class="display">Settings</h1>
+  <input class="input" id="search" placeholder="Search settings" aria-label="Search settings">
+  <nav id="toc" aria-label="Settings sections"></nav>
+</header>
+<main id="board"></main>
 <script src="common.js"></script>
 <script src="../chibi.js"></script>
 <script>
@@ -69,7 +76,7 @@ const emptyLi = t => el('p', { class: 'muted', text: t, style: 'margin:6px 0' })
 
 // ---------- sections ----------
 const S = [];
-const section = (id, title, ...cards) => S.push({ id, title, node: el('section', { id }, el('h2', { class: 'display', text: title }), el('div', { class: 'wide-grid' }, ...cards)) });
+const section = (id, title, ...cards) => { for (const c of cards) c.dataset.s = id, c.prepend(el('div', { class: 'tag', text: title })); S.push({ id, title, cards }); };
 
 // Look
 const swatches = el('div', { class: 'swatches' });
@@ -153,7 +160,7 @@ section('nova', 'Nova',
   card('Language', 'What she listens for and speaks.', lang, 'speak Tamil'),
   card('Listening', 'With the name gate on, nothing you say leaves this computer until it hears her name.', toggle('wake', 'Wait for her name', 'on', 'off', 'local', 'on'), 'only listen when I say your name'),
   card('Voice ID', 'Read three sentences once; after that only your voice reaches Nova. Other people, the TV and her own voice are ignored on this computer. It keeps learning your voice. Not a password: a recording of you could fool it.', voiceIdWidget()),
-  card('How she works', '', el('div', {}, toggle('confirm', 'Ask me before paying, ordering, sending or deleting', 'on', 'off', 'session', 'on'), toggle('narrate', 'Tell me what you\'re doing as you go', 'on', 'off', 'local', 'on'), toggle('notes', 'Read out notifications from sites', 'on', 'off', 'local', 'on')), 'just do what I say'),
+  card('How she works', '', el('div', {}, toggle('confirm', 'Ask me before paying, ordering, sending or deleting', 'on', 'off', 'session', 'on'), toggle('narrate', 'Tell me what you\'re doing as you go', 'on', 'off', 'local', 'on'), toggle('announce', 'Say when a task is done', 'on', 'off', 'local', 'on'), toggle('notes', 'Read out notifications from sites', 'on', 'off', 'local', 'on')), 'just do what I say'),
   card('Thinking', 'Quick is cheaper and faster. Careful uses a stronger model.', seg('tier', [['cheap', 'Quick'], ['smart', 'Careful']], 'cheap'), 'use a smarter model'),
   card('Voice', 'How fast she talks.', el('div', {}, el('div', { class: 'row' }, 'Speed ', rateOut), rate), 'speak faster'),
   card('Personality', 'How she talks to you.', persona, 'be more cheerful'),
@@ -215,15 +222,15 @@ section('about', 'About',
     el('button', { class: 'btn', text: 'Run the setup again', onclick: () => N.call('open', { url: 'nova://welcome' }) })), 'run the setup again'));
 
 // ---------- page ----------
-$('#main').append(...S.map(x => x.node));
-$('#toc').append(...S.map(x => el('a', { href: '#' + x.id, text: x.title, 'data-id': x.id })));
-const spy = new IntersectionObserver(es => { for (const e of es) if (e.isIntersecting) for (const a of $$('#toc a')) a.classList.toggle('on', a.dataset.id === e.target.id); }, { rootMargin: '-10% 0px -80% 0px' });
-S.forEach(x => spy.observe(x.node));
-$('#search').oninput = () => {
-  const q = $('#search').value.trim().toLowerCase();
-  for (const c of $$('.card')) c.hidden = !!q && !c.dataset.q.includes(q);
-  for (const x of S) x.node.hidden = !!q && !x.node.querySelector('.card:not([hidden])');
-};
+$('#board').append(...S.flatMap(x => x.cards));
+$('#toc').append(el('a', { href: '#', text: 'All', 'data-id': '' }), ...S.map(x => el('a', { href: '#' + x.id, text: x.title, 'data-id': x.id })));
+// a chip (or nova://settings#plan) narrows the board to that section; the search box narrows it further
+function filter() {
+  const s = location.hash.slice(1), q = $('#search').value.trim().toLowerCase();
+  for (const c of $$('#board > .card')) c.hidden = (!!s && c.dataset.s !== s) || (!!q && !c.dataset.q.includes(q));
+  for (const a of $$('#toc a')) a.classList.toggle('on', a.dataset.id === s);
+}
+$('#search').oninput = filter;
 const pretty = m => (m || '').split('/').pop().replace(/-(\d+)-(\d+)$/, ' $1.$2').split('-').map(w => w && w[0].toUpperCase() + w.slice(1)).join(' ');
 const usd = n => n == null ? '…' : n < 0.01 ? `$${n.toFixed(4)}` : n < 1 ? `$${n.toFixed(3)}` : `$${n.toFixed(2)}`;
 async function draw() {
@@ -267,8 +274,8 @@ async function live() {
 }
 N.onChange(draw);
 draw(); live(); setInterval(live, 30000);
-// nova://settings#look scrolls to that section and flashes it
-function jump() { const t = document.getElementById(location.hash.slice(1)); if (t) { t.scrollIntoView(); t.querySelector('.card')?.classList.add('hit'); setTimeout(() => t.querySelector('.card')?.classList.remove('hit'), 1600); } }
+// nova://settings#look shows that section's cards and flashes the first
+function jump() { filter(); scrollTo(0, 0); const c = document.querySelector('#board > .card[data-s="' + CSS.escape(location.hash.slice(1)) + '"]'); if (c) { c.classList.add('hit'); setTimeout(() => c.classList.remove('hit'), 1600); } }
 addEventListener('hashchange', jump); setTimeout(jump, 50);
 </script>
 </body>

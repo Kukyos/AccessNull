@@ -92,7 +92,7 @@ export const askUser = question => io.confirm(question);
 
 // ---------- io for the agent loop ----------
 const io = {
-  say(text, opts) { show(running ? 'working' : 'done', text); return speak(text, opts); },
+  say(text, opts) { show(running ? 'working' : 'done', text); if (!opts?.quiet) return speak(text, opts); },
   log(kind, text) {
     trace('log', { level: kind, text });
     if (kind === 'think' && ui.state !== 'working') show('working', ui.text || 'Working on it…');
@@ -138,6 +138,10 @@ async function setSetting(key, value) {
     await chrome.storage.local.set({ narrate: off ? 'off' : 'on' });
     if (off) hush();
     msg = off ? "Okay, I'll work quietly and only speak when I have the answer." : "Okay, I'll tell you what I'm doing as I go.";
+  } else if (key === 'announce') {
+    const off = /off|no|false|quiet|disable/.test(v);
+    await chrome.storage.local.set({ announce: off ? 'off' : 'on' });
+    msg = off ? "Okay, when a task is done the task pill will show it. I'll still say answers." : "Okay, I'll tell you when each task is done.";
   } else if (key === 'model') {
     const tier = /smart|best|sonnet|better|power/.test(v) ? 'smart' : 'cheap';
     await chrome.storage.local.set({ tier });
@@ -255,6 +259,8 @@ const SETTING_CMDS = [
   [/^(just do (it|what i say)|(disable|turn off|remove) (the )?(guardrails|confirmations?|safety)|stop asking|don'?t ask( me)?)\b/, 'confirm', 'off'],
   [/^((enable|turn on) (the )?(guardrails|confirmations?|safety)|ask (me )?(first|before))\b/, 'confirm', 'on'],
   [/^(stop (screen )?(reading|narrating|talking so much)|be quiet|work quietly|less talking|don'?t narrate)\b/, 'narrate', 'off'],
+  [/^(don'?t|stop|no need to) (tell|telling|announce|announcing|say|saying)( me)? (when|that) (you'?re|you are|it'?s|it is|the task is) (done|finished)/, 'announce', 'off'],
+  [/^(tell|announce|say)( me)? (when|that) (you'?re|you are|it'?s|it is|the task is) (done|finished)/, 'announce', 'on'],
   [/^(start narrating|tell me what you'?re doing|narrate( again)?|keep me posted)\b/, 'narrate', 'on'],
   [/\b(use|switch to) (a |the )?(cheaper|faster|cheap|fast) model\b/, 'model', 'cheap'],
   [/\b(use|switch to) (a |the )?(smarter|better|best|smart|stronger) model\b/, 'model', 'smart'],
@@ -754,7 +760,7 @@ async function quick(t, onlyBrowser = false) {
   if (/^(open|show)( me)? (the |my )?downloads?( folder)?$/.test(t) && chrome.nova) return chrome.nova.openDownloads(), reply('Opening your downloads folder.');
   if (isDashboard(t) && /\b(spent|spend|spending|cost|costs|balance|credits)\b/.test(t) && chrome.nova?.spend) {
     const s = await chrome.nova.spend();
-    await (chrome.nova.openDashboard());
+    await chrome.nova.openDashboard('plan'); // straight to the Spending card
     if (!s) return reply("Here is my dashboard. I couldn't reach Speko for the numbers just now.");
     const usd = n => n < 0.01 ? 'less than a cent' : n < 1 ? `${Math.round(n * 100)} cents` : `$${n.toFixed(2)}`;
     return reply(`This session cost ${usd(s.session)}, today ${usd(s.today)}. $${s.balanceUsd.toFixed(2)} left.`);
@@ -928,7 +934,7 @@ async function startBackground(goal, rec = null, extra = '') {
       publish();
       if (rec.repeat && /^nothing new\b/i.test(text)) return trace('log', { level: 'bg', text: `[bg ${rec.id}] nothing new` });
       if (job.prefix && !running && !pending) show('done', text); // the answer replaces "doing that in the background"
-      return speak(job.prefix ? `${job.prefix} ${text}` : text, opts);
+      if (!opts?.quiet) return speak(job.prefix ? `${job.prefix} ${text}` : text, opts);
     },
     log(kind, text) {
       trace('log', { level: kind, text: `[bg ${rec.id}] ${text}` });
