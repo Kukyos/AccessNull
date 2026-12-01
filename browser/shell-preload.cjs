@@ -16,3 +16,17 @@ contextBridge.exposeInMainWorld('nova', {
   set: (area, obj) => ipcRenderer.invoke('storage-set', area, obj),
   on: (ch, f) => CHANNELS.includes(ch) && ipcRenderer.on(ch, (_e, ...a) => f(...a)),
 });
+// Hold Space to talk in the ticker and the task pills too (shell.js has its own): her yes/no question puts the keyboard in the ticker,
+// so the answer has to be sayable there. Space never presses its Yes: Enter does.
+if (!/shell\.html$/.test(location.pathname)) {
+  const typesHere = e => /^(INPUT|TEXTAREA|SELECT)$/.test(e.target?.tagName) || !!e.target?.isContentEditable;
+  let held = false;
+  addEventListener('keydown', e => {
+    if (e.code !== 'Space' || !e.isTrusted || e.ctrlKey || e.altKey || e.metaKey || e.shiftKey || e.isComposing) return;
+    if (!held && (e.repeat || typesHere(e) || !ipcRenderer.sendSync('ptt', 'down'))) return;
+    held = true; e.preventDefault(); e.stopImmediatePropagation();
+  }, true);
+  const up = () => { if (held) { held = false; ipcRenderer.send('ptt-up'); } };
+  addEventListener('keyup', e => { if (e.code === 'Space' && held) { e.preventDefault(); e.stopImmediatePropagation(); up(); } }, true);
+  addEventListener('blur', up);
+}

@@ -64,6 +64,16 @@ await part('B5 and C3 microphone', async () => {
   m = make(); await m.c.startMic(); feed(m, [...Array(20).fill(0.002), ...Array(30).fill(0.1), ...Array(10).fill(0.002)]); check('a normal sentence', m.s.ended, 1);
   m = make(); await m.c.startMic(); for (let k = 0; k < 60; k++) feed(m, [0.1, 0.12, 0.09, 0.1, 0.004, 0.1, 0.11, 0.1]); const before = m.s.pcm; feed(m, Array(8).fill(0.002)); feed(m, Array(5).fill(0.1)); check('after a 48 s speech she still hears', m.s.pcm > before + 4, true);
 });
+await part('hold Space to talk in the ticker and the pills', () => {
+  const make = (pathname, takes = true) => { const h = {}, sent = []; const c = vm.createContext({ location: { pathname }, addEventListener: (k, f) => { (h[k] ||= []).push(f); }, require: () => ({ contextBridge: { exposeInMainWorld() {} }, ipcRenderer: { sendSync: (k, v) => { sent.push(k + v); return takes; }, send: k => sent.push(k), on() {}, invoke() {} } }) }); vm.runInContext(R('browser/shell-preload.cjs'), c);
+    return { sent, n: Object.keys(h).length, key: (k, o = {}) => { let stopped = false; for (const f of h[k] || []) f({ code: 'Space', isTrusted: true, target: { tagName: 'DIV' }, preventDefault() { stopped = true; }, stopImmediatePropagation() {}, ...o }); return stopped; } }; };
+  check('the shell keeps its own', make('/x/browser/shell.html').n, 0);
+  let m = make('/x/browser/ticker.html'); check('held, repeated, let go', [m.key('keydown'), m.key('keydown', { repeat: true }), m.key('keyup'), m.sent], [true, true, true, ['pttdown', 'ptt-up']]);
+  m = make('/x/browser/ticker.html'); check('on Yes it talks, it does not press', [m.key('keydown', { target: { tagName: 'BUTTON' } }), m.key('keyup', { target: { tagName: 'BUTTON' } })], [true, true]);
+  m = make('/x/browser/ticker.html'); m.key('keydown'); m.key('blur'); check('losing the keyboard ends it', m.sent, ['pttdown', 'ptt-up']);
+  m = make('/x/browser/ticker.html', false); check('hands-free or mic off: the key is left alone', [m.key('keydown'), m.key('keyup'), m.sent], [false, false, ['pttdown']]);
+  m = make('/x/browser/ticker.html'); check('Enter, Ctrl+Space, made-up presses, a text box', [m.key('keydown', { code: 'Enter' }), m.key('keydown', { ctrlKey: true }), m.key('keydown', { isTrusted: false }), m.key('keydown', { target: { tagName: 'INPUT' } }), m.sent], [false, false, false, false, []]);
+});
 await part('C1 ears', async () => {
   const src = cut(R('browser/main.js'), 'const ears = {', '// ---------- the mic gate:').replace('const ears', 'var pushTalk = () => {}, ptt = { said: false }; var ears');
   const sent = [];
