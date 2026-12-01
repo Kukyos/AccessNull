@@ -9,7 +9,7 @@ import { baselineReport } from './report.mjs';
 import { createServer } from './server.mjs';
 import { PROMPTS } from './prompts.mjs';
 import { createHearing, runClip, createDetector } from './pipeline.mjs';
-import { openCalib, calibrate, choose, scenes } from './calibrate.mjs';
+import { openCalib, calibrate, lowest } from './calibrate.mjs';
 import { STEPS } from './steps.mjs';
 import * as voiceid from '../browser/voiceid.js';
 let bad = 0, n = 0;
@@ -140,7 +140,7 @@ await part('smoke: real models', async () => {
   const dir = path.join(LAB, '../browser/models/sherpa-onnx-kws-zipformer-gigaspeech-3.3M-2024-01-01/test_wavs'), a = readWav(path.join(dir, '0.wav')), b = readWav(path.join(dir, '1.wav'));
   const st = openStore(path.join(tmp, 'smoke')); st.addSpeaker({ code: 'a', consent: true, upload: true });
   // one long wav, cut into 3 takes of 2.5 s for enrolment; the other wav as a command
-  for (let k = 0; k < 3; k++) st.addClip({ kind: 'enrol', speaker: 'a', session: '1', lines: [{ who: 'a', text: 'x' }] }, b.slice(k * 2.5 * RATE, (k + 1) * 2.5 * RATE));
+  for (let k = 0; k < 3; k++) st.addClip({ kind: 'enrol', prompt: `enrol${k + 1}`, speaker: 'a', session: '1', lines: [{ who: 'a', text: 'x' }] }, b.slice(k * 2.5 * RATE, (k + 1) * 2.5 * RATE));
   st.addClip({ kind: 'command', speaker: 'a', session: '2', lines: [{ who: 'a', text: 'x' }] }, a);
   const run = async () => JSON.stringify(await baselineReport(st, { log() {}, modes: ['off', 'normal'] }), (k, v) => k === 'cpu' ? 0 : v), one = await run(), rows = JSON.parse(one);
   check('four rows', rows.map(r => [r.voiceId, r.wake]), [['off', true], ['off', false], ['normal', true], ['normal', false]]);
@@ -160,6 +160,8 @@ await part('new hearing: rules', () => {
   check('bystander alone', go(seq(quiet(1), tone(3, OTHER), quiet(2))).sent.length, 0);
   check('a short word', go(seq(quiet(1), tone(0.4, ME), quiet(2))).commits.length, 1); check('a short word from someone else', go(seq(quiet(1), tone(0.4, OTHER), quiet(2))).sent.length, 0);
   check('the pause is a setting', [0.8, 1.2].map(pause => go(seq(quiet(1), tone(1, ME), quiet(1), tone(1, ME), quiet(2)), { pause }).commits.length), [2, 1]);
+  for (const n of [0.5, 0.6, 0.7, 0.9, 1.0]) check(`a ${n} s answer just under the bar`, runClip(seq(quiet(1), tone(n, ME), quiet(2)), { print: [1, 0], config: cfg, detect: f => Math.max(...f) > 500, embed: () => [0.55, 0] }).commits.length, 1);
+  check('a long stretch just under the bar gets no allowance', runClip(seq(quiet(1), tone(4, OTHER), quiet(2)), { print: [1, 0], config: cfg, detect: f => Math.max(...f) > 500, embed: () => [0.55, 0] }).sent.length, 0);
   check('too faint to be the user', go(seq(quiet(1), tone(2, ME, 0.05), quiet(2)), { gate: 0.1 }).sent.length, 0);
 });
 await part('calibration: checks on each take', async () => {
@@ -167,6 +169,16 @@ await part('calibration: checks on each take', async () => {
   check('muted', /almost no sound/.test(await fails(() => c.save('t1', quiet(3)))), true); check('too short to enrol', /whole line/.test(await fails(() => c.save('e1', seq(quiet(1), tone(0.5, ME), quiet(1))))), true);
   check('no background voices', /barely heard/.test(await fails(() => c.save('bg', quiet(20)))), true); check('unknown step', await fails(() => c.save('../x', tone(1, ME))), 'unknown step'); check('nothing kept', c.have(), []);
   check('not finished', /still missing/.test(await fails(() => calibrate(c))), true);
+});
+await part('calibration: the threshold never locks the user out', () => {
+  check('far apart: just above the background', +lowest([0.05, 0.1, 0.2], [0.6, 0.7, 0.8]).toFixed(2), 0.18 < 0.2 ? 0.2 : 0.18);
+  check('a background like the user', lowest([0.8, 0.9, 0.95], [0.55, 0.7, 0.8]) < 0.55, true);
+  check('no voices found', lowest([], []) <= 0.6, true);
+  for (let k = 0; k <= 10; k++) for (let m = 4; m <= 10; m++) if (lowest([k / 10], [m / 10]) > m / 10 - 0.09 || lowest([k / 10], [m / 10]) > 0.6) check(`background ${k / 10}, user ${m / 10}`, 'locked out', 'passes');
+});
+await part('calibration: old takes lose the switch-on noise, new ones are whole', () => {
+  const c = openCalib(path.join(tmp, 'old')), p = seq(quiet(1), tone(2, ME), quiet(1)), f = path.join(tmp, 'old', 'calibration', 't1.wav');
+  c.save('t1', p); check('new', c.pcm('t1').length, p.length); fs.rmSync(f + '.ok'); check('old', c.pcm('t1').length, p.length - 0.75 * RATE); check('both files deleted', (c.clear(), fs.existsSync(f)), false);
 });
 await part('calibration: two real voices', async () => {
   const dir = path.join(LAB, '../browser/models/sherpa-onnx-kws-zipformer-gigaspeech-3.3M-2024-01-01/test_wavs'), bg = readWav(path.join(dir, '0.wav')), me = readWav(path.join(dir, '1.wav')), c = openCalib(path.join(tmp, 'calib'));

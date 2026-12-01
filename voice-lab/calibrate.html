@@ -23,9 +23,9 @@ const msg = (t, bad) => { $('msg').textContent = t; $('msg').className = bad ? '
 async function api(method, url, body) { const r = await fetch('/api/' + url, { method, body, headers: { 'x-voice-lab': '1' } }), j = await r.json(); if (!r.ok) throw new Error(j.error); return j; }
 async function mic(onFrame) {
   const stream = await navigator.mediaDevices.getUserMedia({ audio: { echoCancellation: true, noiseSuppression: true, autoGainControl: true, channelCount: 1 } }), ctx = new AudioContext({ sampleRate: 16000 });
-  await ctx.audioWorklet.addModule('/mic-worklet.js'); const node = new AudioWorkletNode(ctx, 'pcm');
-  node.port.onmessage = ({ data }) => { $('level').style.width = Math.min(100, data.rms * 500) + '%'; onFrame(new Int16Array(data.pcm)); };
-  ctx.createMediaStreamSource(stream).connect(node);
+  await ctx.audioWorklet.addModule('/mic-worklet.js'); const node = new AudioWorkletNode(ctx, 'pcm'); let ready = false;
+  node.port.onmessage = ({ data }) => { if (!ready) return; $('level').style.width = Math.min(100, data.rms * 500) + '%'; onFrame(new Int16Array(data.pcm)); };
+  ctx.createMediaStreamSource(stream).connect(node); await new Promise(r => setTimeout(r, 1200)); ready = true; // the microphone takes about 0.6 s to settle after switching on
   return async () => { stream.getTracks().forEach(t => t.stop()); await ctx.close(); $('level').style.width = 0; };
 }
 function draw() {
@@ -35,12 +35,12 @@ function draw() {
   $('go').hidden = !s && !!result; $('go').textContent = rec ? (rec.s.secs ? 'Recording…' : 'Done') : s ? 'Start' : 'Calibrate';
   if (s && !rec && !$('msg').textContent) msg(s.show.includes('…') ? 'Pause for a second at each …' : s.kind === 'line' ? 'Press Start, say the line, press Done. The space bar works too.' : '');
 }
-async function stop() { const r = rec; rec = null; await r.off(); const pcm = new Int16Array(r.got.length * 1600); r.got.forEach((f, k) => pcm.set(f, k * 1600)); await api('PUT', 'calib/' + r.s.id, pcm.buffer); result = null; i++; msg(''); }
+async function stop() { const r = rec; rec = null; await r.off(); if (r.s.kind === 'line') r.got.splice(-2); const pcm = new Int16Array(r.got.length * 1600); r.got.forEach((f, k) => pcm.set(f, k * 1600)); await api('PUT', 'calib/' + r.s.id, pcm.buffer); result = null; i++; msg(''); }
 async function press() {
   if (busy || (rec && rec.s.secs)) return; busy = true;
   try {
     if (rec) await stop();
-    else if (STEPS[i]) { msg(''); const s = STEPS[i], got = [], r = { s, got }; r.off = await mic(f => { got.push(f); if (s.secs && rec === r) { $('count').textContent = `${Math.max(0, Math.ceil(s.secs - got.length / 10))} s`; if (got.length >= s.secs * 10) { r.s = { ...s, secs: 0 }; press(); } } else if (got.length === 580 && rec === r) press(); }); rec = r; if (s.kind === 'line') msg('Recording. Press Done when you finish.'); }
+    else if (STEPS[i]) { msg('Wait…'); $('go').textContent = 'Wait…'; const s = STEPS[i], got = [], r = { s, got }; r.off = await mic(f => { got.push(f); if (s.secs && rec === r) { $('count').textContent = `${Math.max(0, Math.ceil(s.secs - got.length / 10))} s`; if (got.length >= s.secs * 10) { r.s = { ...s, secs: 0 }; press(); } } else if (got.length === 580 && rec === r) press(); }); rec = r; msg(s.kind === 'line' ? 'Speak now. Press Done when you finish.' : 'Recording.'); }
     else { msg('Working it out. This takes a minute or so…'); $('go').disabled = true; try { result = await api('POST', 'calib'); msg(''); show(); } finally { $('go').disabled = false; } }
   } catch (e) { msg(e.message, true); } finally { busy = false; draw(); }
 }

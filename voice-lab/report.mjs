@@ -15,7 +15,7 @@ export async function baselineReport(store, { scribe = false, log = console.log,
   for (const voiceId of modes) for (const wake of gates) {
     const scored = [], lost = [], seen = [];
     for (const user of people) {
-      const enrolClips = all.filter(c => c.kind === 'enrol' && c.speaker === user && c.variant === 'nova').sort((a, b) => a.at.localeCompare(b.at)), session = enrolClips.at(-1)?.session;
+      const enrolClips = all.filter(c => c.kind === 'enrol' && c.speaker === user && c.variant === 'nova').sort((a, b) => a.at.localeCompare(b.at) || a.prompt.localeCompare(b.prompt)), session = enrolClips.at(-1)?.session;
       const enrol = enrolClips.filter(c => c.session === session);
       let base; try { base = createBaseline({ voiceId, wake, enrol: enrol.map(c => store.pcm(c.id)) }); } catch (e) { if (!/enrolment/.test(e.message)) throw e; lost.push(user); continue; }
       for (const c of ready) {

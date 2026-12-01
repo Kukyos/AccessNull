@@ -19,9 +19,9 @@ const glue = list => { const o = new Int16Array(list.length * FRAME); list.forEa
 
 // config: { window s, enter, leave, ease (short words), pause s, gate (rms below this is not the user) }
 export function createHearing({ print, config: c, detect, embed = (_k, p) => voiceid.embed(p) }) {
-  const W = Math.round(c.window * 10), LEAD = 4, MIN = 6, PAUSE = Math.round(c.pause * 10);
+  const W = Math.round(c.window * 10), LEAD = 4, MIN = 6, RECENT = 8, PAUSE = Math.round(c.pause * 10);
   let i = -1, ring = [], sp = [], start = 0, since = 0, silent = 0, low = 0, state = 'unknown', last = -1, score = null;
-  const measure = () => voiceid.similarity(print, embed(sp.map(x => x.i).join(), glue(sp)));
+  const of = l => voiceid.similarity(print, embed(l.map(x => x.i).join(), glue(l))), measure = () => of(sp), recent = () => of(sp.slice(-RECENT)); // the last 0.8 s notices a change of speaker sooner than the whole window
   return pcm => {
     i++;
     const f = { i, pcm }, send = []; let commit = false;
@@ -30,13 +30,14 @@ export function createHearing({ print, config: c, detect, embed = (_k, p) => voi
     const release = from => { for (const x of ring) if (x.i >= from && x.i > last && x.i < i) { send.push(x); last = x.i; } };
     if (speech) { if (!sp.length) { start = i; score = null; } sp.push(f); if (sp.length > W) sp.shift(); since++; silent = 0; } else silent++;
     if (speech && since >= 3 && sp.length >= MIN) {
-      since = 0; score = measure();
-      if (state !== 'me' && score >= c.enter) { release(Math.max(start, sp[0].i) - LEAD); state = 'me'; low = 0; }
+      since = 0; score = state === 'me' ? recent() : state === 'other' ? Math.max(measure(), recent()) : measure();
+      // after someone else, only what is recent: further back is their voice
+      if (state !== 'me' && score >= c.enter) { release(state === 'other' ? sp.at(-Math.min(sp.length, RECENT)).i : Math.max(start, sp[0].i) - LEAD); state = 'me'; low = 0; }
       else if (state === 'me') { low = score < c.leave ? low + 1 : 0; if (low >= 2) { state = 'other'; commit = true; low = 0; } } // twice running: one odd sound isn't a new person
       else state = 'other';
     }
-    // a word too short to judge while it was being said
-    if (state === 'unknown' && silent === 3 && sp.length >= 2 && sp.length < MIN + 3) { score = measure(); if (score >= c.enter - c.ease) { release(start - LEAD); state = 'me'; low = 0; } }
+    // a word or two, over before there was enough to judge well: short speech matches less closely, so it's allowed a little less
+    if (state !== 'me' && silent === 3 && sp.length >= 2 && i - start <= 15) { score = measure(); if (score >= c.enter - c.ease) { release(start - LEAD); state = 'me'; low = 0; } }
     if (state === 'me') { send.push(f); last = i; if (silent >= PAUSE) { commit = true; state = 'unknown'; sp = []; since = 0; } }
     else if (silent >= 8) { state = 'unknown'; sp = []; since = 0; }
     return { send, commit, speech, score, state, rms: rmsOf(pcm) };
