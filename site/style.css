@@ -1,4 +1,4 @@
-/* accessnull site. Same tokens as the browser's shell (nova/shell.css). ponytail: placeholder look until the design session picks a style. */
+/* accessnull site. Same tokens as the browser's shell (browser/shell.css). ponytail: placeholder look until the design session picks a style. */
 :root {
   --paper: #FBFBFD; --ink: #1C1B22; --muted: #5C5B66; --line: #E6E5EC; --wash: #F1F0F6; --focus: #0A6FD6;
   --spectrum: linear-gradient(90deg, #FFD60A, #FF9F0A 22%, #FF375F 45%, #BF5AF2 68%, #0A84FF 90%);

@@ -1,13 +1,20 @@
 # CLAUDE.md
 
-Repo has three projects. **`nova/` (the Novella browser) + `extension/` (Nova's brain, shared)** are the live work.
+Repo layout (since 1 Dec 2026), one folder per job:
+- `browser/` Novella (Electron). Owner: Armaan.
+- `site/` product website (static). Owner: Praneet.
+- `extension/` Nova's brain, shared by the browser and the Chrome extension.
+- `docs/` every doc. Keep them all; `docs/team/BUGS.md` is the bug log for the alpha build.
+- `dist/` (git-ignored) dev build. Double-click `build.cmd` at the root, then run **`dist\Novella\Novella.exe`**.
+
+Releases: cut a GitHub release **only from a build Armaan has approved in chat**. Tag `vX.Y.Z-alpha` or `-beta` as a pre-release and attach the zipped `dist/Novella`. Day-to-day testing uses the dev build, never a release. Current tester build: `v0.3.0-alpha`.
 
 - `extension/`: **AccessNull**, the browser agent. wHACKiest 2026 Track 2 entry (Team null: A M Armaan). Chrome/Edge MV3, plain JS ES modules, **no build step, no dependencies**. Load unpacked.
-- `nova/`: **Novella** (the browser, renamed from AccessNull on 30 Nov 2026; Nova is its assistant), Electron 45 shell built around Nova. `main.js` gives the extension's `background.js`/`agent.js` a `chrome` shim (tabs, storage, messaging, capture), Speko streaming speech-to-text (ears) and ElevenLabs (voice). `page-preload.cjs` loads `content.js` into every page, and gives Novella's own pages (`nova/pages/`, addressed `nova://settings|history|downloads|bookmarks|welcome|start`) their `window.novella` door. `shell.*` = the whole frame: tabs, toolbar, bookmarks bar, sidebar (rail + panels + web apps), find bar, splash, sheets; it reports `#hole` and main puts the page view there. `theme.css` = the themes (Mono default, Neon = `street`, Day, Classic), shared by the shell and the pages. `chibi.*` = Nova's full-body rig. Run `npm start` in `nova/`.
+- `browser/`: **Novella** (the browser, renamed from AccessNull on 30 Nov 2026; Nova is its assistant), Electron 45 shell built around Nova. `main.js` gives the extension's `background.js`/`agent.js` a `chrome` shim (tabs, storage, messaging, capture), Speko streaming speech-to-text (ears) and ElevenLabs (voice). `page-preload.cjs` loads `content.js` into every page, and gives Novella's own pages (`browser/pages/`, addressed `nova://settings|history|downloads|bookmarks|welcome|start`) their `window.novella` door. `shell.*` = the whole frame: tabs, toolbar, bookmarks bar, sidebar (rail + panels + web apps), find bar, splash, sheets; it reports `#hole` and main puts the page view there. `theme.css` = the themes (Mono default, Neon = `street`, Day, Classic), shared by the shell and the pages. `chibi.*` = Nova's full-body rig. Run `npm start` in `browser/`.
   - Internal names stay `AccessNull`/`__accessnull`/`persist:nova`, and the profile folder stays `%APPDATA%/AccessNull` (pinned in main.js), so existing profiles keep their data.
-  - Voice ID (`nova/voiceid.js` + the `pcm` path in main.js): each utterance is held until 1.5 s of it is compared with the enrolled voiceprint (sherpa-onnx CAM++); others' speech is dropped before the wake word and Speko. The model lives in `nova/models/speaker/` (git-ignored): `npm run fetch-model` gets it with the wake-word model.
+  - Voice ID (`browser/voiceid.js` + the `pcm` path in main.js): each utterance is held until 1.5 s of it is compared with the enrolled voiceprint (sherpa-onnx CAM++); others' speech is dropped before the wake word and Speko. The model lives in `browser/models/speaker/` (git-ignored): `npm run fetch-model` gets it with the wake-word model.
   - Tests are the Electron harness scripts in the wHACKiest workspace (`video/tools/recorder/novella-test.cjs`, `nova-*-test.cjs`).
-- `src/` + root Vite config: **AccessPoint**, older head-pointer React app (MediaPipe). Reference for porting the head pointer. Docs in `docs/ACCESSPOINT.md`, `SETUP.md`.
+- AccessPoint, the old head-pointer React app, was removed on 1 Dec 2026 (it's still in git history before that date). Its docs stay in `docs/ACCESSPOINT.md` and `docs/ACCESSPOINT_SETUP.md`.
 
 ## Map
 - `extension/agent.js`: loop, planner + vision calls (Groq), safety gate (`IRREVERSIBLE`, `needsConfirm`), offline matcher (`matchLabel`), snapshot compaction, tab plumbing
@@ -33,7 +40,7 @@ Repo has three projects. **`nova/` (the Novella browser) + `extension/` (Nova's 
 
 ## Status (update as you go)
 - 26 Nov 2026 late: branch `background-tasks`. Background errands in hidden tabs (routing in `agent.wantsBackground`, runner `background.startBackground`). Browser features by voice: find on page, reopen tab, private tab, mute, timers and reminders, repeating checks, spoken site notifications, history search, session restore, sleeping tabs. See ARCHITECTURE "Background tasks". Live tests: `video/tools/recorder/nova-bg-test.cjs`, `nova-features-test.cjs`, `nova-gate-test.cjs` (needs `python -m http.server 8765 --directory testshop`), `nova-restore-test.cjs`, `nova-race-test.cjs` (same server), `nova-repeat-test.cjs`, all in the wHACKiest workspace.
-- 26 Nov 2026: AccessNull browser (`nova/`) built around the assistant Nova. Planner via Speko (Claude Haiku 5.5, Sonnet 5 on request), page remodel with per-site memory, settings by voice, tab actions, transcripts on disk. Live-tested via Playwright `_electron` (harness in the wHACKiest workspace, `video/tools/recorder/nova-run.cjs`).
+- 26 Nov 2026: AccessNull browser (`browser/`) built around the assistant Nova. Planner via Speko (Claude Haiku 5.5, Sonnet 5 on request), page remodel with per-site memory, settings by voice, tab actions, transcripts on disk. Live-tested via Playwright `_electron` (harness in the wHACKiest workspace, `video/tools/recorder/nova-run.cjs`).
 - 24 Nov 2026 night: read aloud with highlight, numbers only on demand, safe-list for add-to-cart/continue, snapshot retries, typing into div textboxes fixed. The demo film and deck are built outside this repo: see `C:/Users/Cleo/Desktop/hackathons/wHACKiest/HANDOFF.md`. Known site limits: Spotify playback fails in automated Edge (DRM); Swiggy's location modal loops the agent.
 - 24 Nov 2026 afternoon: v2.1, side panel replaced by the glass pill + service-worker brain. Tested live on Wikipedia, YouTube, Amazon.in (gate at checkout), Netflix (password handover). Provider is any OpenAI-compatible API (airouter.in gpt-4.1-mini during the ideathon).
 - 24 Nov 2026: v2 agent extension built and checked (unit + page self-check + loaded in Edge, snapshot on live Wikipedia). Not yet tested end to end with real Groq/ElevenLabs keys.

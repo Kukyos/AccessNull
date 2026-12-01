@@ -17,7 +17,7 @@ import { readSealed, writeSealed } from './safefile.js';
 
 const HERE = path.dirname(fileURLToPath(import.meta.url));
 const EXT = path.join(HERE, '..', 'extension');
-// Novella's own pages live in nova/pages and are addressed as nova://name (start, settings, history, downloads, bookmarks, welcome)
+// Novella's own pages live in browser/pages and are addressed as nova://name (start, settings, history, downloads, bookmarks, welcome)
 const PAGES = pathToFileURL(path.join(HERE, 'pages')).href + '/';
 const OURS = pathToFileURL(HERE).href + '/'; // everything Novella ships: the shell, the ticker, its pages
 const START = PAGES + 'start.html';
@@ -1032,7 +1032,7 @@ function tabMenu(id) {
     { label: 'Reopen closed tab', enabled: closed.length > 0, click: () => chrome.nova.reopen() },
   ]).popup({ window: win });
 }
-// the door for Novella's own pages: only senders whose address is inside nova/pages get through
+// the door for Novella's own pages: only senders whose address is inside browser/pages get through
 ipcMain.handle('internal', async (e, m) => {
   if (!isOurs(e.sender.getURL())) throw new Error('not allowed');
   const t = tabOf(e.sender);

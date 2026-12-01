@@ -24,11 +24,11 @@ Built for **wHACKiest 2026 · Track 2: Beyond the Browser** by Team null (A M Ar
 ## Run the browser
 
 ```bash
-cd nova
+cd browser
 npm install
 npm start          # npm run demo = clean demo settings, waits for "Nova, …"
 ```
-Keys live in `extension/keys.local.json` (git-ignored): `apiBase`/`apiKey`/`model` (any OpenAI-compatible router; we use Speko → Claude Haiku 5.5, `smartModel` Claude Sonnet 5), `spekoKey` (speech-to-text), `visionBase`/`visionKey`/`visionModel`, `elevenKey` (voice). `powershell -File nova/install-shortcut.ps1` adds a desktop shortcut.
+Keys live in `extension/keys.local.json` (git-ignored): `apiBase`/`apiKey`/`model` (any OpenAI-compatible router; we use Speko → Claude Haiku 5.5, `smartModel` Claude Sonnet 5), `spekoKey` (speech-to-text), `visionBase`/`visionKey`/`visionModel`, `elevenKey` (voice). `powershell -File browser/install-shortcut.ps1` adds a desktop shortcut.
 
 **Also as an extension:** the same brain runs as a Chrome/Edge extension. `chrome://extensions` → Developer mode → Load unpacked → `extension/`, then Alt+Shift+A.
 
@@ -51,10 +51,14 @@ Details: [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md) · Roadmap: [docs/ROADMAP.
 ## Repo layout
 
 ```
-extension/   AccessNull: the browser agent (Chrome/Edge MV3, plain JS, no build step, no dependencies)
-src/         AccessPoint: head-pointer web app (React + MediaPipe), see docs/ACCESSPOINT.md
-docs/        architecture, roadmap, AccessPoint docs
+browser/     Novella: the Electron browser built around Nova
+site/        product website (static)
+extension/   Nova's brain (also runs as a Chrome/Edge MV3 extension)
+docs/        architecture, roadmap, team notes, bug log
+build.cmd    builds dist\Novella\Novella.exe
 ```
+
+Stable test builds are on [Releases](https://github.com/Kukyos/AccessNull/releases).
 
 ## Team null
 

@@ -12,7 +12,7 @@ const stub = path.join(tmp, 'electron.mjs');
 fs.mkdirSync(path.join(tmp, 'extensions'));
 fs.writeFileSync(stub, `export const app = { getPath: () => ${JSON.stringify(tmp)} }; export const all = []; export const safeStorage = { isEncryptionAvailable: () => true, encryptString: s => Buffer.from(s), decryptString: b => String(b) };
 export const session = { fromPartition: () => ({ extensions: { getAllExtensions: () => [...all], removeExtension: id => all.splice(all.findIndex(e => e.id === id), 1) } }) };`);
-const load = f => { const p = path.join(tmp, f.replace('.js', '.mjs')); fs.writeFileSync(p, R('nova/' + f).replace("'electron'", `'${pathToFileURL(stub).href}'`).replace(/'\.\/(safefile|unzip|platform)\.js'/g, (_m, n) => `'${pathToFileURL(path.join(ROOT, 'nova', n + '.js')).href}'`)); return import(pathToFileURL(p).href); };
+const load = f => { const p = path.join(tmp, f.replace('.js', '.mjs')); fs.writeFileSync(p, R('browser/' + f).replace("'electron'", `'${pathToFileURL(stub).href}'`).replace(/'\.\/(safefile|unzip|platform)\.js'/g, (_m, n) => `'${pathToFileURL(path.join(ROOT, 'browser', n + '.js')).href}'`)); return import(pathToFileURL(p).href); };
 
 await part('B1 forgetting a login', async () => {
   const V = await load('vault.js'), put = async () => { for (const o of ['https://x.com', 'https://netflix.com', 'https://fedex.com', 'https://www.mail.google.com', 'https://accounts.google.com']) await V.offer(o + '/', 'u', 'p', async () => true); };
@@ -43,15 +43,15 @@ await part('B3 bookmarks and extensions', async () => {
   check('installing one whose file name is part of another name', await ext('dark reader', { quiet: true }), [null, 'abc']);
 });
 await part('B4 private downloads', async () => {
-  const M = R('nova/main.js'), src = cut(M, M.includes('const taken = ') ? 'const taken = ' : 'function watchDownloads(', 'let getSettings, askUser;');
+  const M = R('browser/main.js'), src = cut(M, M.includes('const taken = ') ? 'const taken = ' : 'function watchDownloads(', 'let getSettings, askUser;');
   const listed = priv => { const local = {}; let on; const c = vm.createContext({ features: { downloadDir: () => tmp }, fs, path, downloads: [], areas: { local }, area: () => ({ set: o => Object.assign(local, o) }), toBrain() {}, Date, Math, Map, Set }); vm.runInContext(src.replace('function watchDownloads', 'var watchDownloads = function'), c);
     c.watchDownloads({ on: (_e, f) => (on = f) }, priv); const item = { getFilename: () => 'a.pdf', setSavePath(p) { this.p = p; }, getURL: () => 'u', on() {}, once() {}, getTotalBytes: () => 1, getReceivedBytes: () => 1 }, two = { ...item }; on({}, item); on({}, two); return [(local.downloadList || []).length, item.p !== two.p]; };
   check('normal tab: listed, names differ', listed(false), [2, true]);
   check('private tab: not listed', listed(true)[0], 0);
-  check('main passes it', /watchDownloads\(priv, true\)/.test(R('nova/main.js')), true);
+  check('main passes it', /watchDownloads\(priv, true\)/.test(R('browser/main.js')), true);
 });
 await part('B5 and C3 microphone', async () => {
-  const src = cut(R('nova/shell.js'), 'async function startMic() {', '// ---------- bookmarks: the bar'), head = 'var mic = null, micWanted = false, micStarting = null, playingId = null, userTalking = false, audio = null;';
+  const src = cut(R('browser/shell.js'), 'async function startMic() {', '// ---------- bookmarks: the bar'), head = 'var mic = null, micWanted = false, micStarting = null, playingId = null, userTalking = false, audio = null;';
   const make = () => { const s = { stopped: 0, opened: 0, ended: 0, pcm: 0, port: {} }; const el = { style: { setProperty() {} } };
     const c = vm.createContext({ navigator: { mediaDevices: { getUserMedia: async () => { s.opened++; await z(20); return { getTracks: () => [{ stop: () => s.stopped++ }] }; } } }, AudioContext: class { constructor() { this.audioWorklet = { addModule: () => z(5) }; } createMediaStreamSource() { return { connect() {} }; } close() {} }, AudioWorkletNode: class { constructor() { this.port = s.port; } },
       document: { documentElement: el }, console: { log() {} }, nova: { pcm: () => s.pcm++, utteranceEnd: () => s.ended++ }, novaLine: {}, Math }); vm.runInContext(head + src, c); return { s, c }; };
@@ -65,7 +65,7 @@ await part('B5 and C3 microphone', async () => {
   m = make(); await m.c.startMic(); for (let k = 0; k < 60; k++) feed(m, [0.1, 0.12, 0.09, 0.1, 0.004, 0.1, 0.11, 0.1]); const before = m.s.pcm; feed(m, Array(8).fill(0.002)); feed(m, Array(5).fill(0.1)); check('after a 48 s speech she still hears', m.s.pcm > before + 4, true);
 });
 await part('C1 ears', async () => {
-  const src = cut(R('nova/main.js'), 'const ears = {', '// ---------- the mic gate:').replace('const ears', 'var ears');
+  const src = cut(R('browser/main.js'), 'const ears = {', '// ---------- the mic gate:').replace('const ears', 'var ears');
   const make = () => { const socks = []; class WS { constructor() { this.h = {}; this.readyState = 0; socks.push(this); setTimeout(() => { if (this.readyState) return; this.readyState = 1; this.h.open?.(); }, 5); } on(e, f) { this.h[e] = f; } send(d) { if (this.readyState !== 1) throw new Error('not open'); } close() { this.readyState = 2; setTimeout(() => { this.readyState = 3; this.h.close?.(); }, 15); } }
     const f = async () => ({ json: async () => ({ spekoKey: 'k' }) }); const c = vm.createContext({ WebSocket: WS, SPEKO_LANG: {}, area: () => ({ get: async () => ({}) }), shell: null, caption() {}, log() {}, gateOpen: () => true, wakeMissing: false, named: x => x, toBrain() {}, setTimeout, clearTimeout, process: { platform: 'linux' }, globalThis: { fetch: f }, systemPreferences: {} }); vm.runInContext(src, c); return { e: c.ears, live: () => socks.filter(s => s.readyState < 2).length, socks }; };
   let m = make(); await m.e.listen(true); await z(30); m.e.close(); await m.e.listen(true); await z(700); check('language change: one connection', m.live(), 1);
@@ -82,7 +82,7 @@ await part('C2 the extension voice', async () => {
   V.speak('after', {}); await z(60); check('she can speak again', said.at(-1).text, 'after');
 });
 await part('C4 the transcript drawer', async () => {
-  const src = cut(R('nova/ticker.js'), '    offset -= w;', '  requestAnimationFrame(frame);\n}').replace(/^.*\n  }\n/, '');
+  const src = cut(R('browser/ticker.js'), '    offset -= w;', '  requestAnimationFrame(frame);\n}').replace(/^.*\n  }\n/, '');
   const shut = (age, you) => { const c = vm.createContext({ open: true, asking: false, hovering: false, voice: null, you, last: Date.now() - age, HOLD: 5000, Date, body: { classList: { remove() {} } }, nova: { send() {} }, setTimeout() {} }); vm.runInContext(src, c); return !c.open; };
   check('words never finished, 30 s', shut(30000, {}), true); check('still talking', shut(3000, {}), false); check('finished, 6 s', shut(6000, null), true);
 });

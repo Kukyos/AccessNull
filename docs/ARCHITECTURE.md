@@ -53,7 +53,7 @@ The safety gate is the same code. There is one yes/no slot (`pending`). Every as
 
 "Stop" is matched on the sentence with its polite front removed (`agent.isStop`: "can you stop", "okay, now can you stop talking?", "be quiet", "enough"), with or without her name, and always silences her. It ends the foreground task only. Background errands and repeats end only on "stop everything", "stop the background task" or "stop checking". A plain "stop" while only errands run tells the user so. "Stop the video/music" pauses the media and doesn't cancel anything. While a foreground task runs, browser commands ("switch to it", timers, mute, find) go to `quick(t, true)` before steering. At most 2 jobs run; more queue. Only request-shaped sentences (`agent.looksLikeRequest`) become errands. Remarks ("my library is not empty") run in front, with the last task and its answer attached as context. Follow-ups ("I've logged in, play…") and anything with "play" also stay in front. Music sites count as "watching" only while they make sound. A background question nobody answers gives up after a minute. A remark mid-task is shown, not answered with "Got it". Repeats (`every N minutes, …`) re-run a job, feed it its last answer and stay silent on "nothing new"; their tabs close after each round.
 
-Electron side (`nova/main.js`):
+Electron side (`browser/main.js`):
 - `newTab(url, {activate:false})`.
 - `backgroundThrottling: false` on pages, so hidden tabs type and wait at full speed.
 - `chrome.nova.keys` only focuses the active tab.

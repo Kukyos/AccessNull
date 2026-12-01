@@ -3,7 +3,7 @@
 ## Where things are
 - **Code:** `C:\Users\Cleo\Desktop\SHITIBUILT\Accessnullfr\AccessNULL`. Work is on branch **`round2`**.
   - `main` was fast-forwarded locally to `background-tasks` on 29 Nov. **Not pushed**; pushing is Armaan's call.
-- **The browser** is `nova/` (Electron 45.4.1). The brain is in `extension/`: `background.js`, `agent.js` and `content.js`, shared with the extension.
+- **The browser** is `browser/` (Electron 45.4.1). The brain is in `extension/`: `background.js`, `agent.js` and `content.js`, shared with the extension.
 - **Tests:** `video/tools/recorder/nova-*-test.cjs`, run with `node <file>` from that folder. They use the `AccessNull-test` profile, which persists between runs, so reset anything a test depends on (for example `sitePerms`).
 - **Plan:** `C:\Users\Cleo\.claude\plans\round-1-was-a-cozy-koala.md`, approved 29 Nov. Phases:
   - 1: privacy holes
@@ -50,7 +50,7 @@
   - Placeholder chibi Nova (original SVG) in the voice line; body classes `listening`/`working`/`speaking`/`asking`; colours `--hair`/`--eyes`/`--outfit`. Shots: `video/tools/recorder/nova-chibi-shot.cjs`.
   - Only A M Armaan is credited anywhere.
 - **29 Nov, `3a6abde`, spikes 1 (wake word) and 4 (Google sign-in):**
-  - **Wake word:** `nova/wake.js`, sherpa-onnx-node 2.0.3 running in main on the 16 kHz PCM frames. The model is `nova/models/sherpa-onnx-kws-zipformer-gigaspeech-3.3M-2024-01-01` (git-ignored; `npm run fetch-model`). The `-mobile` export crashes onnxruntime (Reshape), so we use the regular one.
+  - **Wake word:** `browser/wake.js`, sherpa-onnx-node 2.0.3 running in main on the 16 kHz PCM frames. The model is `browser/models/sherpa-onnx-kws-zipformer-gigaspeech-3.3M-2024-01-01` (git-ignored; `npm run fetch-model`). The `-mobile` export crashes onnxruntime (Reshape), so we use the regular one.
   - Her name is encoded by our own unigram Viterbi over `bpe.model` (the package can't encode it without a bpe.vocab), so renames work.
   - **Mic gate** (`gateOpen()` in main): with `wake=on`, the Speko socket is closed until a local hit, which sends a 2 s pre-roll so the brain hears "Nova, …". The gate stays open while `busy()`, running or pending, and 10 s after, which is the brain's follow-up window. If the model fails to load, it streams as before (logged).
   - **Google:** `accounts.google.com` and `accounts.youtube.com` get Electron's stock UA (header + navigator); all other sites get the plain Chrome UA. A real sign-in by Armaan is still the proof.
@@ -86,11 +86,11 @@
 - **Note:** a "yes" said while Nova is still talking counts as echo, by design. Tests must wait on `__accessnull.busy()`.
 
 - **30 Nov, capability day** (all on `round2`, local commits, nothing pushed):
-  - `8d0ff57` **Chibi Nova:** `nova/chibi.js` + `chibi.css` (one rig, also used by `docs/redesign/chibi/builder.html`, which holds a copy). Layered SVG: 4 hair, 3 outfits, 4 accessories, halo, 6 colours, 4 presets; stored as local `look`, edited in the style sheet ("Nova's look", live preview). Head and eyes follow the cursor, rigged like Live2D Angle X (all head parts share the head transform; features shift more; back hair counter-shifts; near eye narrows); glances around after 2.5 s idle. Main sends the cursor at 20 Hz while focused (`cursor` channel). Concept art from Gemini: `docs/redesign/chibi/nova-concept-v1.png`. Shots: `nova-chibi-shot.cjs` → `video/footage/chibi/`.
-  - `fd4457d` **Extensions** (`nova/extensions.js`): install from a Chrome Web Store URL/id or a developer's GitHub release (.zip/.crx; CRX header stripped, unzipped with Windows `tar.exe`) into `<userData>/extensions/`, loaded every start into `persist:nova` (not private tabs). Only Store or github.com sources; `check()` runs before the consent question. The Store no longer serves classic uBlock Origin (HTTP 204); uBO Lite needs `declarativeNetRequest`, which Electron lacks, so she gets real uBO 1.77.4 from GitHub. Electron 45 runs it (MV2, `chrome.webRequest` blocking). YouTube without uBO: ads, then frozen at 0:00 (Armaan's "stuck"); with it: clean playback only some of the time (see `27c5389` below).
-  - **Saved logins** (`nova/vault.js`): offered after the user submits a login they typed (`page-preload.cjs` sends `login-seen` on trusted submit/Enter/click, straight to main), saved only on "yes", encrypted with safeStorage in `vault.bin`, filled only into the exact origin after a spoken yes (`login` planner action, always confirmed), in an isolated world. Filled boxes get `data-nova-secret`, so the snapshot shows "(filled, hidden)" for the username too. The planner gets `page.saved_login: true`, never values. "Yes" is consent, not identity (voice ID is a later milestone).
+  - `8d0ff57` **Chibi Nova:** `browser/chibi.js` + `chibi.css` (one rig, also used by `docs/redesign/chibi/builder.html`, which holds a copy). Layered SVG: 4 hair, 3 outfits, 4 accessories, halo, 6 colours, 4 presets; stored as local `look`, edited in the style sheet ("Nova's look", live preview). Head and eyes follow the cursor, rigged like Live2D Angle X (all head parts share the head transform; features shift more; back hair counter-shifts; near eye narrows); glances around after 2.5 s idle. Main sends the cursor at 20 Hz while focused (`cursor` channel). Concept art from Gemini: `docs/redesign/chibi/nova-concept-v1.png`. Shots: `nova-chibi-shot.cjs` → `video/footage/chibi/`.
+  - `fd4457d` **Extensions** (`browser/extensions.js`): install from a Chrome Web Store URL/id or a developer's GitHub release (.zip/.crx; CRX header stripped, unzipped with Windows `tar.exe`) into `<userData>/extensions/`, loaded every start into `persist:nova` (not private tabs). Only Store or github.com sources; `check()` runs before the consent question. The Store no longer serves classic uBlock Origin (HTTP 204); uBO Lite needs `declarativeNetRequest`, which Electron lacks, so she gets real uBO 1.77.4 from GitHub. Electron 45 runs it (MV2, `chrome.webRequest` blocking). YouTube without uBO: ads, then frozen at 0:00 (Armaan's "stuck"); with it: clean playback only some of the time (see `27c5389` below).
+  - **Saved logins** (`browser/vault.js`): offered after the user submits a login they typed (`page-preload.cjs` sends `login-seen` on trusted submit/Enter/click, straight to main), saved only on "yes", encrypted with safeStorage in `vault.bin`, filled only into the exact origin after a spoken yes (`login` planner action, always confirmed), in an isolated world. Filled boxes get `data-nova-secret`, so the snapshot shows "(filled, hidden)" for the username too. The planner gets `page.saved_login: true`, never values. "Yes" is consent, not identity (voice ID is a later milestone).
   - **Media in any tab** (`background.js` `parseMedia`/`mediaTarget`/`mediaCommand`): pause/play/mute/unmute/volume/seek/restart/fullscreen in this tab, "the other tab", a named site or tab N; else whatever is playing; "what's playing". A player counts only if it is real playback (playing, played, or > 30 s): Wikipedia's pronunciation clips are not "media".
-  - **Browser features** (`nova/features.js`, `chrome.nova.browser`, planner `browser` action): download folder (Downloads/Desktop/… or a path; `downloadDir` in local), zoom per site (Chrome's steps, Ctrl +/−/0), print (asks; this PC has no printer), save as PDF, picture-in-picture, bookmarks (add/list/open/remove), clear site cookies and data (asks), clear history (asks).
+  - **Browser features** (`browser/features.js`, `chrome.nova.browser`, planner `browser` action): download folder (Downloads/Desktop/… or a path; `downloadDir` in local), zoom per site (Chrome's steps, Ctrl +/−/0), print (asks; this PC has no printer), save as PDF, picture-in-picture, bookmarks (add/list/open/remove), clear site cookies and data (asks), clear history (asks).
   - **Page reading** (`content.js` `pageText`): an open dialog first; a `<main>`/`<article>` under 30 % of the body text is ignored (redBus's seat view had a promo-only `<article>`); long pages start near the viewport. Link `href` kept to 500 chars (the planner never sees it; installs need the whole address).
   - `9957603` **Pinned tabs and tab groups:** groups live in main (`groups` Map, `arrange()`, `groupOp()`); chips in the strip collapse on click. Voice: stack my tabs, pin/unpin, put this tab in a group called X, collapse/expand/close/ungroup the X group, ungroup all, what groups do I have. Groups and pins are not saved across restarts.
   - **Echo:** a command that starts with her name is never treated as her own echo; a pending yes/no keeps the strict check.
@@ -145,7 +145,7 @@
     | `setupDone` | |
 
   - **Voice:** `sidebar`, `bmbar`, `vibe`, `wallpaper` and theme `mono`/neon are in `SETTING_CMDS` and the planner `set` keys. "Hide the tasks" now only means the task pills (`panel`).
-  - **Own pages:** `nova/pages/*.html`, addressed as `nova://name` through `resolve()` in main: start, settings (the dashboard is folded in at `#nova`, `#plan`, …), history, downloads, bookmarks, welcome (first run, skippable), error.
+  - **Own pages:** `browser/pages/*.html`, addressed as `nova://name` through `resolve()` in main: start, settings (the dashboard is folded in at `#nova`, `#plan`, …), history, downloads, bookmarks, welcome (first run, skippable), error.
     - One preload for every tab. `page-preload.cjs` exposes `window.novella` only under `pages/`, and main re-checks the sender (`isOurs`) on `internal` and `dash`.
     - `dashboard.*`, `dash-preload.cjs` and the root `start.html` are deleted.
   - **Browser basics:**
@@ -160,7 +160,7 @@
   - **Shots:** `novella-shots.cjs` → `video/footage/novella/`. **Tests:** `novella-test.cjs` (new). The style and dash tests were updated for the sidebar rail and the Settings page.
 
 - **30 Nov, voice ID (she only hears Armaan):**
-  - Code is `nova/voiceid.js` plus main's `pcm` path: `hear()`, `judge()`, `enrolTake()`.
+  - Code is `browser/voiceid.js` plus main's `pcm` path: `hear()`, `judge()`, `enrolTake()`.
   - **Model:** sherpa-onnx CAM++ English (`models/speaker/campplus_en.onnx`, 29 MB, fetched by `npm run fetch-model`). It was picked over WeSpeaker ResNet34 and ERes2Net on the test voices.
   - **How it judges:**
     - Each utterance is held until 1.5 s of it (or all of it, if shorter) is compared with the voiceprint.

@@ -1,20 +1,20 @@
 // Assemble a portable Windows build of Novella: Electron's runtime + only the app files it needs. Never the keys.
-const fs = require('fs'), path = require('path'); // npm run pack  →  dist/AccessNull (then zip it for a release)
+const fs = require('fs'), path = require('path'); // npm run pack  →  dist/Novella (then zip it for a release)
 const R = path.resolve(__dirname, '..', '..');
 const B = path.join(R, 'dist'), O = B + '/Novella', A = O + '/resources/app';
 fs.rmSync(B, { recursive: true, force: true });
-fs.cpSync(R + '/nova/node_modules/electron/dist', O, { recursive: true });
+fs.cpSync(R + '/browser/node_modules/electron/dist', O, { recursive: true });
 fs.renameSync(O + '/electron.exe', O + '/Novella.exe');
 const skip = /^(install-shortcut\.ps1|\.gitignore|package-lock\.json)$/;
-fs.mkdirSync(A + '/nova/node_modules', { recursive: true });
-for (const f of fs.readdirSync(R + '/nova', { withFileTypes: true })) if (f.isFile() && !skip.test(f.name)) fs.copyFileSync(`${R}/nova/${f.name}`, `${A}/nova/${f.name}`);
-fs.cpSync(R + '/nova/pages', A + '/nova/pages', { recursive: true }); // Novella's own pages (start, settings, history…)
-for (const m of ['ws', 'sherpa-onnx-node', 'sherpa-onnx-win-x64']) fs.cpSync(`${R}/nova/node_modules/${m}`, `${A}/nova/node_modules/${m}`, { recursive: true });
+fs.mkdirSync(A + '/browser/node_modules', { recursive: true });
+for (const f of fs.readdirSync(R + '/browser', { withFileTypes: true })) if (f.isFile() && !skip.test(f.name)) fs.copyFileSync(`${R}/browser/${f.name}`, `${A}/browser/${f.name}`);
+fs.cpSync(R + '/browser/pages', A + '/browser/pages', { recursive: true }); // Novella's own pages (start, settings, history…)
+for (const m of ['ws', 'sherpa-onnx-node', 'sherpa-onnx-win-x64']) fs.cpSync(`${R}/browser/node_modules/${m}`, `${A}/browser/node_modules/${m}`, { recursive: true });
 const M = 'models/sherpa-onnx-kws-zipformer-gigaspeech-3.3M-2024-01-01';
-fs.cpSync(`${R}/nova/${M}`, `${A}/nova/${M}`, { recursive: true, filter: s => !/test_wavs/.test(s) });
-if (fs.existsSync(R + '/nova/models/speaker')) fs.cpSync(R + '/nova/models/speaker', A + '/nova/models/speaker', { recursive: true }); // voice ID
+fs.cpSync(`${R}/browser/${M}`, `${A}/browser/${M}`, { recursive: true, filter: s => !/test_wavs/.test(s) });
+if (fs.existsSync(R + '/browser/models/speaker')) fs.cpSync(R + '/browser/models/speaker', A + '/browser/models/speaker', { recursive: true }); // voice ID
 fs.cpSync(R + '/extension', A + '/extension', { recursive: true, filter: s => !/keys\.local\.json$/.test(s) });
-fs.writeFileSync(A + '/package.json', JSON.stringify({ name: 'novella', productName: 'Novella', version: '0.2.0', main: 'nova/main.js' }, null, 2));
+fs.writeFileSync(A + '/package.json', JSON.stringify({ name: 'novella', productName: 'Novella', version: '0.3.0', main: 'browser/main.js' }, null, 2));
 // checks
 const walk = d => fs.readdirSync(d, { withFileTypes: true }).flatMap(e => e.isDirectory() ? walk(path.join(d, e.name)) : [path.join(d, e.name)]);
 const all = walk(O);

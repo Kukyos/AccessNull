@@ -32,23 +32,23 @@ Nothing has been run on **Windows or macOS** yet. Please check 1.1 to 1.4, 1.12,
 
 ### 1.1 Settings never saved on some Linux desktops
 - **Problem:** Electron chooses a keyring by desktop name. On Hyprland it chose none, so encryption was unavailable and every save threw an uncaught error.
-- **Change:** `nova/platform.js` picks `gnome-libsecret` on Linux desktops Electron doesn't know. GNOME, KDE, XFCE and others, Windows and macOS keep Electron's own choice. A `--password-store` given by the user wins.
-- With no keyring: no crash, nothing is stored in plaintext, and the user is told (`saveStore` in `nova/main.js`).
+- **Change:** `browser/platform.js` picks `gnome-libsecret` on Linux desktops Electron doesn't know. GNOME, KDE, XFCE and others, Windows and macOS keep Electron's own choice. A `--password-store` given by the user wins.
+- With no keyring: no crash, nothing is stored in plaintext, and the user is told (`saveStore` in `browser/main.js`).
 - **Checked:** saves encrypted, kept after a restart, no-keyring case.
 
 ### 1.2 Never overwrite what couldn't be read
 - **Problem:** if decryption failed, settings (`main.js`) and saved logins (`vault.js`) loaded as empty, and the next save replaced the real file.
-- **Change:** `nova/safefile.js`. An unreadable file is copied to `<name>.unreadable-<time>` before anything new is written, and writes go to a temporary file and are then renamed. A change made just before quitting is saved. The old plaintext settings file is deleted only after its contents are saved.
+- **Change:** `browser/safefile.js`. An unreadable file is copied to `<name>.unreadable-<time>` before anything new is written, and writes go to a temporary file and are then renamed. A change made just before quitting is saved. The old plaintext settings file is deleted only after its contents are saved.
 - **Checked:** unreadable file kept, existing file unchanged without a keyring, save on quit, plaintext move. `vault.js` uses the same helper but wasn't exercised with a real login.
 
 ### 1.10 Home page
 - **Problem:** in short windows the tiles shrank to 12 px and the side column to 0 with no scrolling. "Change wallpaper" floated over the search box, suggestions and cards. A half-screen tile showed this too.
-- **Change:** CSS only, in `nova/pages/start.html`. Short or narrow windows scroll, and the button has its own band at the bottom.
+- **Change:** CSS only, in `browser/pages/start.html`. Short or narrow windows scroll, and the button has its own band at the bottom.
 - **Checked:** 9 window sizes, side tabs, open panel and all four themes. 1440x900 looks the same as before. For `welcome.html` see 1.13. The page view always matched its slot, so `layout()` wasn't changed.
 
 ### 1.3 Installing extensions
 - **Problem:** `extensions.js` ran Windows' `tar.exe`. Linux's `tar` can't read zips.
-- **Change:** `nova/unzip.js` reads zips in-process on every system, with no new dependency. It refuses paths outside the folder, damaged files and oversized contents, and writes nothing if any entry is bad.
+- **Change:** `browser/unzip.js` reads zips in-process on every system, with no new dependency. It refuses paths outside the folder, damaged files and oversized contents, and writes nothing if any entry is bad.
 - **Checked:** real `.zip` and `.crx` packages installed, listed and one removed, with the download stubbed. Not tried with a real store download.
 - **Note for Windows:** this replaces `tar.exe` there too.
 
@@ -60,7 +60,7 @@ Nothing has been run on **Windows or macOS** yet. Please check 1.1 to 1.4, 1.12,
 
 ### 1.4 Importing bookmarks
 - **Problem:** only `%LOCALAPPDATA%` was searched.
-- **Change:** `bookmarkFiles` in `nova/platform.js` knows the Linux, macOS and Windows folders. On Linux and macOS, "Chrome" falls back to Chromium. Only the `Default` profile is read, as before.
+- **Change:** `bookmarkFiles` in `browser/platform.js` knows the Linux, macOS and Windows folders. On Linux and macOS, "Chrome" falls back to Chromium. Only the `Default` profile is read, as before.
 - **Checked:** paths for all three systems by test; import in the app with a made-up Chromium profile.
 
 ### 1.13 Welcome page (reported by Praneet)
@@ -149,7 +149,7 @@ Suspected but not reproduced: a quick panel switch showing the wrong panel. A sm
 - **C2.** In the standalone extension, "stop" drops waiting lines, and the system voice follows the speed setting.
 - **C3.** 20 s of sound without a break ends the utterance and is taken as the room's noise. Someone talking 20 s without any pause is cut there too.
 - **C4.** The transcript drawer closes after 20 s if words are never finished.
-- **Checked:** `nova/parts.test.mjs` (new) with Electron, the network and the microphone stubbed. It failed 28 checks on the old code, and fixes were broken on purpose to prove it notices. After groups B to D the app was run once: same as the baseline on all 31 lines, and the mic turns on and off properly, with a fake microphone. No real microphone or speech service was used.
+- **Checked:** `browser/parts.test.mjs` (new) with Electron, the network and the microphone stubbed. It failed 28 checks on the old code, and fixes were broken on purpose to prove it notices. After groups B to D the app was run once: same as the baseline on all 31 lines, and the mic turns on and off properly, with a fake microphone. No real microphone or speech service was used.
 
 ### Second search, group D: wrong behaviour (fixed)
 - **D1.** "Cancel my Amazon order" and "quiet cafes near me" were taken as stop. "Stop", "shut up" and "ruko" still stop her whatever follows. After cancel, abort, quiet, bas, enough, silence or hush, every other word must belong to a stop. So "cancel my order" is now a request, while "cancel the order" still stops.
@@ -189,7 +189,7 @@ Suspected but not reproduced: a quick panel switch showing the wrong panel. A sm
 
 ### Local only (not in git)
 - `extension/keys.local.json`: `smartModel` set to Haiku 5.5. Sonnet was used by Careful mode and by page cleanup. The backup and vision models are still GPT-4.1 mini.
-- The Voice ID model was downloaded into `nova/models/speaker/`.
+- The Voice ID model was downloaded into `browser/models/speaker/`.
 
 ## Open
 - **Decisions:** two-word "PIN code" boxes; whether "stop everything" cancels timers; whether GPT-4.1 mini stays as backup and for screenshots.
@@ -197,8 +197,8 @@ Suspected but not reproduced: a quick panel switch showing the wrong panel. A sm
 - **Next:** reading iframes and shadow DOM; a real screen reader; live voice and AI.
 
 ## How to check
-- `cd nova && node platform.test.mjs`: keyring choice, safe files, unzip and bookmark paths, page scripts, keys, cookie sites, control characters (new; works on any system)
-- `cd nova && node parts.test.mjs`: logins, memories, bookmarks, downloads, microphone, voice (new)
+- `cd browser && node platform.test.mjs`: keyring choice, safe files, unzip and bookmark paths, page scripts, keys, cookie sites, control characters (new; works on any system)
+- `cd browser && node parts.test.mjs`: logins, memories, bookmarks, downloads, microphone, voice (new)
 - `extension/reading.test.html` in a fresh browser profile must say `ALL PASS` (new)
 - `cd extension && node gate.test.mjs`: the safety gate (new)
 - `cd extension && node tasks.test.mjs`: tasks, queues, stop and timers (new)

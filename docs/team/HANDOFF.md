@@ -8,7 +8,7 @@ Deadline: ideathon submission **24 Nov 2026, 11:59 PM IST** on Devnovate (PPT Dr
 ## 26 Nov (pitch eve): AccessNull is now a browser built around **Nova**
 **Pitch:** 27 Nov, 5 min + 3 min Q&A, Armaan solo, live demo. Read `pitch/PITCH.md`, `pitch/QA.md` and `pitch/DEMO_RUNBOOK.md`. Present `ppt/TeamNull_Track2_pitch.pptx`, a copy built by `python ppt/build_ppt3.py`. The submitted v2 deck is untouched.
 
-**The browser:** repo `nova/`, Electron 45.4.1. Start it from the desktop shortcut "AccessNull", or with `npm start` in `nova/`.
+**The browser:** repo `browser/`, Electron 45.4.1. Start it from the desktop shortcut "AccessNull", or with `npm start` in `browser/`.
 - The brain is the extension's own `background.js` + `agent.js`, unchanged, running in Electron main through a small `chrome` shim.
 - The page preload loads `content.js`.
 - **Ears:** Speko streaming speech-to-text. A voice detector in the shell commits after 0.6 s of silence; the final transcript arrives about 0.2–0.4 s later.
