@@ -7,11 +7,12 @@ What Nova may do, what she must ask first, and what leaves the computer. The rul
 |---|---|---|
 | **Free** | Reading, scrolling, searching, ordinary clicks, the browser's look | |
 | **Ask** | Submit, confirm, sign up, Accept, I agree, Log out, Block, Unfollow, "Continue with Google", Save on a security page, a button with no name, printing, changing the download folder, anything the AI marks risky, words from one site going to another (once per site, per task) | Not asked |
-| **Always** | Money, sending and posting (Reply, Share, Forward, Invite), deleting, account security, granting access (Allow, Authorize, Connect), installing or removing extensions, saved logins, `exec`, anything the AI wants to remember, her guarded settings, reading a private tab | Still asked |
+| **Always** | Money, sending and posting (Reply, Share, Forward, Invite), deleting, account security, granting access (Allow, Authorize, Connect), installing or removing extensions, unlocking or forgetting saved logins, `exec`, anything the AI wants to remember, her guarded settings, reading a private tab | Still asked |
 | **Never** | Typing passwords, card numbers, CVV, OTP or PIN; the AI turning confirmations off; addresses that aren't websites or Novella's pages | |
 
 - Anything that asks on a payment page is **Always** there.
-- Guarded settings: voice ID, its strictness, the name gate, how long the log is kept, the start page, the search engine, her personality. Saying them yourself in a known phrase is not asked about. The AI setting them is.
+- Saved logins unlock once (Windows Hello, else a yes) for 30 minutes, longer with each use. Until then signing in with one isn't asked about. They lock when the screen locks, the computer sleeps, or the user says so.
+- Guarded settings: voice ID, its strictness, the name gate, hold Space or hands-free, how long the log is kept, the start page, the search engine, her personality. Saying them yourself in a known phrase is not asked about. The AI setting them is.
 - Skills and adding automations always ask, in their own words.
 - "Just do what I say" lasts until the browser closes.
 
@@ -49,7 +50,7 @@ After reading one site, opening or typing into another asks, once per site per t
 ## What leaves the computer
 | What | To | When |
 |---|---|---|
-| Speech | ElevenLabs (Scribe) | After her name is heard on the computer, while she works or asks, and for 10 s after. If the wake model is missing, all speech (she says so) |
+| Speech | ElevenLabs (Scribe) | While Space is held (the default; voice ID doesn't check it). Hands-free: after her name is heard on the computer, while she works or asks, and for 10 s after. If the wake model is missing, all speech (she says so) |
 | Request, page outline, notes, memories, open tab titles | The AI service in `keys.local.json` (Speko) | Each step of a task. Values in secret boxes are replaced first |
 | Screenshot | The vision service in `keys.local.json` | `look` and "describe" |
 | What she says | ElevenLabs | Except in a private tab she wasn't let into |

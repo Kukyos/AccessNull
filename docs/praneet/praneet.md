@@ -309,6 +309,18 @@ Tracks 1, 3 and 4 as features of Novella. Built and committed one step at a time
 - **Checked:** `showcase.test.mjs` (stopped at every line, parts that fail, crash, yes to Pay presses nothing). In the real app on Linux: the whole demo, the answer to the quiz, stop, and one part through live Haiku. Theme, colour and tabs were the same before and after.
 - **Not checked:** with her real voice, a screen reader, Windows, macOS.
 
+### Merging `skills` into main (2 Dec 2026)
+Into main at `abd3668` (Armaan's Vivaldi import, hold Space to talk, Careful by default). One conflict in the text: `shell-preload.cjs`, both channels kept. Everything else merged by itself, but these clashed once running, and are fixed:
+- **A question couldn't be answered by voice.** Her yes/no question puts the keyboard in the ticker, which had no hold-Space. Space on its Yes also pressed it. Now Space talks there too, and only Enter presses. **For Armaan:** this was in main as well.
+- **Task pills froze** once the demo or "review my cards" had run: their task held a function, which can't be sent to the window that draws them. From `skills`.
+- **Hold Space or hands-free** (`talk`) could be changed by the AI without asking. It is guarded now, like the name gate. Saying it yourself is still free.
+- **The demo** told people to just speak. It says to hold the space bar when that is on, and its practice form gives the keyboard back, since Space in a text box types.
+- **The prompt** told her to answer "quizzes"; it now says the site's own, not her `quiz` action.
+- `SAFETY.md` now has the 30-minute unlock of saved logins, and that held-Space speech skips voice ID.
+- **Checked:** every suite, plus `test.html` and `reading.test.html`; `tasks` `plain` and `b9` fail exactly as on main and on `skills` before. Each code fix in the extension and preload was broken on purpose and a test failed. Linux, real app, throwaway profile, no keys: every page, chips, Space in a page, the shell, a text box and the ticker, hands-free and back, the vault (locked, no, yes, lock), and the quick demo to the end with both answers.
+- **Not checked:** live AI and voice, the Vivaldi import and Windows Hello (Windows only), a packaged build, macOS, a screen reader.
+- **Already so, left alone:** with no `extension/keys.local.json` at all she hears nothing and says nothing about it (an empty `{}` is enough). `fuses.cjs` only knows `electron.exe`, so on Linux and macOS the cookie encryption switch isn't turned on (npm prints a warning).
+
 ### Local only (not in git)
 - `extension/keys.local.json`: `smartModel` set to Haiku 5.5. Sonnet was used by Careful mode and by page cleanup. The backup and vision models are still GPT-4.1 mini.
 - The Voice ID model was downloaded into `browser/models/speaker/`.
