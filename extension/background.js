@@ -1137,7 +1137,7 @@ async function byPhone(question, job, signal, rec) {
 // stop, "what are you doing", settings and quick browser commands at once; an answer to a question Nova asked on WhatsApp
 // resolves it; anything else is a new errand, done in the background, with its answer (and screenshots) sent back.
 const chatWaits = new Set();
-const CHAT_NOTE = ' (The user sent this from WhatsApp on their phone: they are away from the computer. Your final answer is sent back to them on WhatsApp automatically, so keep it short and don\'t send it again yourself. When the page itself is the answer or they must see it (a QR code to pay, seats, a result card, a human check), use the whatsapp action with screenshot true.)';
+const CHAT_NOTE = ' (The user sent this from WhatsApp on their phone: they are away from the computer. Your final answer is sent back to them on WhatsApp automatically, so keep it short and don\'t send it again yourself. When the page itself is the answer or they must see it (a QR code to pay, seats, a result card, a human check), use the whatsapp action with screenshot true. When they ask for a screenshot or picture of something, open the page that shows it first (e.g. the GitHub page of the repo for its folders), then send it with screenshot true; sending words alone is not a screenshot, and never say you sent a picture unless the whatsapp action with screenshot true came back ok.)';
 async function fromChat(text) {
   trace('heard', { text: `[WhatsApp] ${text}` });
   const reply = m => chrome.nova?.whatsapp?.send(`Nova: ${m}`);
