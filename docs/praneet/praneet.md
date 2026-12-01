@@ -189,10 +189,21 @@ Suspected but not reproduced: a quick panel switch showing the wrong panel. A sm
 
 ### Product page (branch `product-page`, 1 Dec 2026)
 - `site/` renamed to `product-page/`, page contents unchanged. References updated in `CLAUDE.md`, `README.md`, `docs/ROUND2_SETUP.md` and `docs/team/NOTES.md`.
-- Planned stack, nothing built yet: React + Tailwind, Supabase (backend and database), Vercel (hosting).
+- Stack: React + Tailwind, Supabase (backend and database), Vercel (hosting).
 - **Not checked:** the Vercel project's Root Directory setting. If it is `site`, it must become `product-page/frontend` before this reaches `main`.
 - Split into `frontend/` (the existing pages and `vercel.json`) and `backend/` (Supabase).
 - Supabase initialised in `product-page/backend/supabase/` and linked to the project `NovellaUsers`. **Checked:** the CLI connects to the remote database; no migrations yet, and Postgres is 17 on both sides. The link is per machine: teammates must log in and run `supabase link` themselves.
+
+- Built the site in `product-page/frontend/` (Vite, React, TypeScript, Tailwind v4, Classic theme): home (hero, comparison, features, pricing placeholder), download, accounts, and the four legal pages ported at the same URLs and renamed Novella. The old static files are removed.
+- Comparison: the visitor's browser is detected in the page and shown first; scrolling goes through the others. Rival cells need an official source, else "Not compared". Small windows and reduced motion get a plain list. Novella sends a Chrome UA, so it isn't recognised by name.
+- `backend/supabase/migrations/20261201070000_profiles.sql`: `profiles` with row level security and a sign-up trigger. Pushed to the live NovellaUsers project on 1 Dec 2026, at Praneet's request.
+- **Checked:** 28 unit tests, type check and build; 13 routes in headless Chromium with no page errors or sideways scroll; scroll order and keyboard buttons; keys in `.env.local` reach the right project.
+- **Checked on a local Supabase (18 checks, production build, default service versions):** sign-up with email confirmation, login, reset, sign-out, name editing, the sign-up trigger, safe redirects, and that one user can't read or change another's row. A linked folder can't start local Supabase yet (`postgrest v17.1` isn't in the registries): run it from an unlinked copy.
+- Google sign-in works on the live project: one account was made with it.
+- **Not checked:** email accounts on the live project; real email; Vercel; real Firefox, Safari or a screen reader.
+- **Open:** Terms, Refunds and Privacy still mention Pro, pricing doesn't. Contact has no email. Mozilla's support page was read through search, not directly.
+
+- `20261201082400_account_details.sql`: `profiles` gains email (a read-only copy), date of birth, country, language; `subscriptions` and `plans` (only Free alpha) hold the plan, which users can read but never change. Pushed to the live project on 1 Dec 2026 at Praneet's request, with the existing account filled in; the account page and privacy page match it. **Checked locally:** upgrading an existing account, 26 new checks, and the earlier 18 again.
 
 ### Local only (not in git)
 - `extension/keys.local.json`: `smartModel` set to Haiku 5.5. Sonnet was used by Careful mode and by page cleanup. The backup and vision models are still GPT-4.1 mini.

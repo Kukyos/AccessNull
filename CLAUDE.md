@@ -2,7 +2,7 @@
 
 Repo layout (since 1 Dec 2026), one folder per job:
 - `browser/` Novella (Electron). Owner: Armaan.
-- `product-page/` product website. Owner: Praneet. `frontend/` is the site (static for now, moving to React + Tailwind on Vercel); `backend/` is Supabase.
+- `product-page/` product website. Owner: Praneet. `frontend/` is the site (Vite, React, TypeScript, Tailwind v4; `npm run dev`, `npm test`, `npm run build`), hosted on Vercel; `backend/` is Supabase (accounts and `profiles`). Rival claims in `src/data/comparison.ts` need an official source. Never run `supabase config push`.
 - `extension/` Nova's brain, shared by the browser and the Chrome extension.
 - `docs/` every doc. Keep them all; `docs/team/BUGS.md` is the bug log for the alpha build.
 - `dist/` (git-ignored) dev build. Double-click `build.cmd` at the root, then run **`dist\Novella\Novella.exe`**.

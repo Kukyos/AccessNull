@@ -1,1 +1,7 @@
-{ "cleanUrls": true, "installCommand": "echo static", "buildCommand": "echo static", "outputDirectory": "." }
+{
+  "framework": "vite",
+  "installCommand": "npm ci",
+  "buildCommand": "npm run build",
+  "outputDirectory": "dist",
+  "rewrites": [{ "source": "/(.*)", "destination": "/index.html" }]
+}
