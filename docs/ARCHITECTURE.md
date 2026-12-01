@@ -148,3 +148,16 @@ When she shows something or works on a form, chibi Nova leaves the tab strip and
 - `openWindow` in `main.js`: a person's new-window link is a tab; pop-ups adopt the engine's own page (`createWindow`) so `window.opener` works. Nova's clicks (`t.acted`) and errand tabs (`t.busy`) stay in their tab.
 - `closeTab` is async: false means the user chose to stay. `askShell` queues the sheets (login, prompt, screen picker); their answers go only to whoever asked.
 - `step` and `reload` skip error pages. `throttle` decides which hidden pages run at full speed.
+
+## Marketplace skills
+| Piece | File |
+|---|---|
+| Skills: folders with a `SKILL.md`, shelves, taken-away list | `browser/skills.js`, `browser/skills/`, `nova://skills` |
+| The user's spending, health, cards; insights | `browser/book.js` (`me.bin`), `nova://me`, `nova://learn` |
+| Plain phrases without the AI | `extension/mine.js` (called first in `heard`) |
+| Files picked by the user | `browser/imports.js` |
+| Tours and quizzes | `extension/lessons.js` |
+| MCP client and its shelf | `browser/mcp.js`, `browser/apps.json` (`apps.bin`), `nova://apps` |
+| Chips on the tab strip | `#mine` in `shell.html`, `fitMine` in `shell.js`. Values come from `book.chips()` over the `strip` channel |
+
+The planner's actions are `tour`, `quiz`, `book` and `app`. What `book` answers is spoken by the code (`io.own`) and never goes back to the planner, except `summary` and `passport` after a yes.
