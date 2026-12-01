@@ -51,7 +51,7 @@ await part('B4 private downloads', async () => {
   check('main passes it', /watchDownloads\(priv, true\)/.test(R('browser/main.js')), true);
 });
 await part('B5 and C3 microphone', async () => {
-  const src = cut(R('browser/shell.js'), 'async function startMic() {', '// ---------- bookmarks: the bar'), head = 'var mic = null, micWanted = false, micStarting = null, playingId = null, userTalking = false, audio = null;';
+  const src = cut(R('browser/shell.js'), 'async function startMic() {', '// ---------- bookmarks: the bar'), head = 'var mic = null, micWanted = false, micStarting = null, playingId = null, userTalking = false, audio = null, ptt = { hold: false, held: false };';
   const make = () => { const s = { stopped: 0, opened: 0, ended: 0, pcm: 0, port: {} }; const el = { style: { setProperty() {} } };
     const c = vm.createContext({ navigator: { mediaDevices: { getUserMedia: async () => { s.opened++; await z(20); return { getTracks: () => [{ stop: () => s.stopped++ }] }; } } }, AudioContext: class { constructor() { this.audioWorklet = { addModule: () => z(5) }; } createMediaStreamSource() { return { connect() {} }; } close() {} }, AudioWorkletNode: class { constructor() { this.port = s.port; } },
       document: { documentElement: el }, console: { log() {} }, nova: { pcm: () => s.pcm++, utteranceEnd: () => s.ended++, on() {}, get: async () => ({}) }, novaLine: {}, Math }); vm.runInContext(head + src, c); return { s, c }; };
@@ -65,7 +65,7 @@ await part('B5 and C3 microphone', async () => {
   m = make(); await m.c.startMic(); for (let k = 0; k < 60; k++) feed(m, [0.1, 0.12, 0.09, 0.1, 0.004, 0.1, 0.11, 0.1]); const before = m.s.pcm; feed(m, Array(8).fill(0.002)); feed(m, Array(5).fill(0.1)); check('after a 48 s speech she still hears', m.s.pcm > before + 4, true);
 });
 await part('C1 ears', async () => {
-  const src = cut(R('browser/main.js'), 'const ears = {', '// ---------- the mic gate:').replace('const ears', 'var ears');
+  const src = cut(R('browser/main.js'), 'const ears = {', '// ---------- the mic gate:').replace('const ears', 'var pushTalk = () => {}, ptt = { said: false }; var ears');
   const sent = [];
   const make = () => { const socks = []; class WS { constructor() { this.h = {}; this.readyState = 0; socks.push(this); setTimeout(() => { if (this.readyState) return; this.readyState = 1; this.h.open?.(); }, 5); } on(e, f) { this.h[e] = f; } send(d) { if (this.readyState !== 1) throw new Error('not open'); } close() { this.readyState = 2; setTimeout(() => { this.readyState = 3; this.h.close?.(); }, 15); } }
     const f = async () => ({ json: async () => ({ elevenKey: 'k' }) }); const c = vm.createContext({ WebSocket: WS, EARS_LANG: {}, area: () => ({ get: async () => ({}) }), shell: null, caption() {}, log() {}, gateOpen: () => true, wakeMissing: false, named: x => x, toBrain: b => sent.push(b.text), sent, saying: '', addressedFn: null, areas: { local: {} }, hush() {}, setupLive: () => false, Buffer, setTimeout, clearTimeout, process: { platform: 'linux' }, globalThis: { fetch: f }, systemPreferences: {} }); vm.runInContext(src, c); return { e: c.ears, live: () => socks.filter(s => s.readyState < 2).length, socks }; };

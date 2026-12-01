@@ -79,6 +79,17 @@ addEventListener('keydown', e => {
   const k = { key: e.key, code: e.code, control: e.ctrlKey, alt: e.altKey, shift: e.shiftKey, meta: e.metaKey, repeat: e.repeat };
   setTimeout(() => e.defaultPrevented || ipcRenderer.send('page-key', k), 0); // after the page's own listeners
 }, true);
+// Hold Space to talk (talkMode hold, the default): pressed outside a text box, Space is the push-to-talk key, not the page's.
+// main says whether it took the press (hold mode, mic on, not Nova's own key press); otherwise the page gets it as usual.
+const typesHere = e => { const el = e.composedPath?.()[0] || e.target; return !!el && (el.isContentEditable || el.tagName === 'TEXTAREA' || el.tagName === 'SELECT' || (el.tagName === 'INPUT' && !/^(button|checkbox|radio|range|submit|reset|image|file|color)$/i.test(el.type || ''))); };
+let pttHeld = false;
+addEventListener('keydown', e => {
+  if (e.code !== 'Space' || !e.isTrusted || e.ctrlKey || e.altKey || e.metaKey || e.shiftKey || e.isComposing) return;
+  if (!pttHeld && (e.repeat || typesHere(e) || !ipcRenderer.sendSync('ptt', 'down'))) return;
+  pttHeld = true; e.preventDefault(); e.stopImmediatePropagation();
+}, true);
+addEventListener('keyup', e => { if (e.code !== 'Space' || !pttHeld) return; pttHeld = false; e.preventDefault(); e.stopImmediatePropagation(); ipcRenderer.send('ptt-up'); }, true);
+addEventListener('blur', () => { if (pttHeld) { pttHeld = false; ipcRenderer.send('ptt-up'); } });
 // chibi Nova on the page (guide.js): built the first time content.js sends her somewhere, never on pages she doesn't visit.
 // She comes only with her avatar on, in a tab someone is looking at (not a background errand's hidden tab).
 // ("visible" can't tell: tabs run with backgroundThrottling off, so a background errand's hidden tab also says visible)

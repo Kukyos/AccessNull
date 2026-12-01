@@ -10,13 +10,15 @@
     "start": "electron .",
     "demo": "electron . --demo-reset",
     "fetch-model": "curl -fL --create-dirs -o models/kws.tar.bz2 https://github.com/k2-fsa/sherpa-onnx/releases/download/kws-models/sherpa-onnx-kws-zipformer-gigaspeech-3.3M-2024-01-01.tar.bz2 && tar -xjf models/kws.tar.bz2 -C models && curl -fL --create-dirs -o models/speaker/campplus_en.onnx https://github.com/k2-fsa/sherpa-onnx/releases/download/speaker-recongition-models/3dspeaker_speech_campplus_sv_en_voxceleb_16k.onnx && curl -fL --create-dirs -o models/vad/silero_vad.onnx https://github.com/k2-fsa/sherpa-onnx/releases/download/asr-models/silero_vad.onnx",
-    "pack": "node scripts/pack.cjs"
+    "pack": "node scripts/pack.cjs",
+    "postinstall": "node scripts/fuses.cjs"
   },
   "dependencies": {
     "sherpa-onnx-node": "2.0.3",
     "ws": "^8.23.1"
   },
   "devDependencies": {
+    "@electron/fuses": "^2.1.3",
     "electron": "45.4.1"
   }
 }

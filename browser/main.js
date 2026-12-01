@@ -6,6 +6,7 @@ import * as electron from 'electron';
 import { app, BaseWindow, WebContentsView, ipcMain, session, shell as desktop, Notification, safeStorage, screen, utilityProcess, systemPreferences, Menu, clipboard, dialog, webContents } from 'electron';
 import * as extensions from './extensions.js';
 import * as vault from './vault.js';
+import { importFrom } from './importer.js';
 import * as features from './features.js';
 import * as skillsLib from './skills.js';
 import path from 'node:path';
@@ -744,7 +745,7 @@ globalThis.chrome = {
     groups: (op, name, tabId) => groupOp(op, name, tabId),
     browser: (op, arg, tabId) => browserOp(op, arg, tabs.find(x => x.id === tabId)),
     vault: {
-      has: url => vault.has(url), sites: () => vault.sites(), forget: name => vault.forget(name),
+      has: url => vault.has(url), sites: () => vault.sites(), forget: name => vault.forget(name), unlock: why => vault.unlock(askUser, why), lock: () => (vault.lock(), { ok: true, did: 'locked the saved logins' }),
       fill: async tabId => { const wc = tabs.find(x => x.id === tabId)?.view.webContents; return wc ? vault.fill(wc) : { ok: false, error: 'no such tab' }; },
     },
     async keys(tabId, keys = '', times = 1) {
@@ -1004,6 +1005,7 @@ const ears = {
       caption({ kind: 'error', text: "I can't hear you: macOS is blocking the microphone. Allow it in System Settings, Privacy and Security, Microphone." });
     if (this.on !== on) return; // switched again while macOS was asking
     shell?.webContents.send('mic', on);
+    pushTalk();
     if (!on) return this.close();
     this.lang = EARS_LANG[(await area('local').get('lang')).lang || 'en-IN'] || 'en';
     if (wakeMissing) caption({ kind: 'error', text: 'Her name is being listened for online: the on-device wake word isn\'t installed (run npm run fetch-model in nova).' });
@@ -1026,7 +1028,7 @@ const ears = {
       const m = JSON.parse(d);
       const t = m.message_type;
       if (t !== 'partial_transcript' || m.text) log('ears <-', t, (m.text || '').slice(0, 80));
-      if (t === 'session_started' && this.ws === ws) { this.ready = true; log('ears ready', m.session_id || ''); for (const b of this.backlog.splice(0)) this.send(b); }
+      if (t === 'session_started' && this.ws === ws) { this.ready = true; log('ears ready', m.session_id || ''); for (const b of this.backlog.splice(0)) this.send(b); if (this.commitWhenReady) endUtterance(); }
       else if (t === 'partial_transcript') { m.text = unfill(m.text); if (m.text) { this.partial = m.text; caption({ kind: 'partial', text: this.heardSoFar(m.text) }); bargeIn(m.text); } } // later partials replace earlier ones
       else if (t === 'committed_transcript') this.final(m.text);
       else if (/error/.test(t || '')) log('ears error', JSON.stringify(m).slice(0, 200));
@@ -1049,10 +1051,11 @@ const ears = {
     const text = this.utter.trim();
     this.utter = ''; this.committed = false; this.partial = '';
     clearTimeout(this.flushTimer);
-    if (!text) return;
+    if (!text) return void (ptt.said = false);
     caption({ kind: 'heard', text: named(text) });
     if (setupLive()) return area('session').set({ setupHeard: { text, t: Date.now() } });
-    toBrain({ type: 'heard', text });
+    const name = areas.local.name || 'Nova', held = ptt.said; ptt.said = false;
+    toBrain({ type: 'heard', text: held && addressedFn?.(text, name) == null ? `${name}, ${text}` : text });
   },
   // what the user used to do by hand with the mic button: a new microphone stream and a new session
   recycle(why) {
@@ -1082,6 +1085,25 @@ function bargeIn(heard) {
 // ponytail: if the wake model fails to load she streams as before (logged); fail-closed would leave a blind user with no assistant
 let wake = null;
 const gate = { until: 0, ring: [] };
+// ---------- push-to-talk (talkMode hold, the default): hold Space outside a text box, let go to send ----------
+// The shell streams only while it is held; the brain gets it as said to her. Nova's own Space presses (her key action) never count.
+const talkMode = () => areas.local.talkMode || 'hold';
+const ptt = { held: false, tail: 0, said: false };
+const pushTalk = () => shell?.webContents.send('ptt', { hold: talkMode() === 'hold' && !setupLive(), held: ptt.held });
+ipcMain.on('ptt', e => {
+  const t = tabOf(e.sender);
+  const take = talkMode() === 'hold' && ears.on && !setupLive() && !vid.enrol && !(t && Date.now() - (t.acted || 0) < 1500);
+  e.returnValue = take;
+  if (!take || ptt.held) return;
+  ptt.held = true; ptt.said = true;
+  hush(); // talking over her cuts her off, as in a conversation
+  caption({ kind: 'partial', text: 'Listening…' });
+  if (!ears.ws) ears.open();
+  pushTalk();
+});
+const pttUp = () => { if (!ptt.held) return; ptt.held = false; ptt.tail = Date.now() + 4000; pushTalk(); };
+ipcMain.on('ptt-up', pttUp);
+storageListeners.push(c => { if (c.talkMode) pushTalk(); });
 // ---------- first-run setup: the welcome page holds her ears, no name needed, and gets what was heard (it matches answers to its own buttons) ----------
 const setupVoice = { wc: null, was: false };
 const setupLive = () => setupVoice.wc && !setupVoice.wc.isDestroyed() && /welcome\.html/.test(setupVoice.wc.getURL());
@@ -1091,10 +1113,12 @@ function setupListen(wc, on) {
     setupVoice.wc = wc;
     if (ears.on) ears.open(); else ears.listen(true);
   } else if (setupVoice.wc) { setupVoice.wc = null; if (!setupVoice.was) ears.listen(false); }
+  pushTalk(); // the walkthrough listens hands-free; push-to-talk comes back after it
   return true;
 }
 function gateOpen() {
   if (setupLive()) return true;
+  if (talkMode() === 'hold') return ptt.held || Date.now() < ptt.tail;
   if (!wake || (areas.local.wake || 'on') !== 'on') return true;
   const a = globalThis.__accessnull, s = a?.state();
   if (a?.busy() || s?.running || s?.pending) { if (process.env.NOVA_DEBUG && Date.now() >= gate.until) log('gate held open', JSON.stringify({ busy: a.busy(), running: s.running, pending: s.pending })); gate.until = Math.max(gate.until, Date.now() + 10000); }
@@ -1117,6 +1141,7 @@ function hear(b) {
   if (!gateOpen()) {
     if (gate.wasOpen) { gate.wasOpen = false; log('mic gate closed'); }
     if (ears.ws) ears.close(); // nothing more leaves
+    if (talkMode() === 'hold' || !wake) return;
     gate.ring.push(b); gate.ring.splice(0, gate.ring.length - 20);
     return wake.feed(new Int16Array(b.buffer.slice(b.byteOffset, b.byteOffset + b.length)));
   }
@@ -1126,7 +1151,8 @@ function hear(b) {
 }
 function endUtterance() {
   log('utterance end', gateOpen() ? '' : '(her name was not heard, so nothing was sent)');
-  if (!ears.ws || ears.ws.readyState !== 1) return;
+  if (!ears.ws || ears.ws.readyState !== 1 || !ears.ready) { if (ears.ws || ears.opening) ears.commitWhenReady = true; return; }
+  ears.commitWhenReady = false;
   ears.committed = true;
   ears.ws.send(JSON.stringify({ message_type: 'input_audio_chunk', audio_base_64: '', commit: true, sample_rate: 16000 }));
   clearTimeout(ears.flushTimer);
@@ -1636,7 +1662,7 @@ async function browserOp(op, arg, t) {
     case 'forward': if (!wc?.navigationHistory.canGoForward()) return { ok: false, error: 'there is no page to go forward to' }; wc.navigationHistory.goForward(); return { ok: true, did: 'went forward' };
     case 'reload': wc?.reload(); return { ok: true, did: 'reloaded the page' };
     case 'duplicate': newTab(i.url); return { ok: true, did: 'duplicated the tab' };
-    case 'import': { const r = importBookmarks(/edge/i.test(a) ? 'edge' : 'chrome'); return r.ok ? { ok: true, did: `imported ${r.count} bookmarks` } : r; }
+    case 'import': { if (/vivaldi/i.test(a)) return importSignIns('vivaldi'); const r = importBookmarks(/edge/i.test(a) ? 'edge' : 'chrome'); return r.ok ? { ok: true, did: `imported ${r.count} bookmarks` } : r; }
     case 'open_downloads_folder': desktop.openPath(features.downloadDir()); return { ok: true, did: 'opened the downloads folder' };
     case 'setup': wc?.loadURL(resolve('nova://welcome')); return { ok: true, did: 'opened the setup' };
     case 'panel': { // a sidebar panel, or one of the user's web apps by name
@@ -1702,7 +1728,7 @@ ipcMain.handle('internal', async (e, m) => {
     case 'vault-forget': return vault.forget(m.name);
     case 'ext-list': return session.fromPartition('persist:nova').extensions.getAllExtensions().map(e => ({ id: e.name, name: e.name, version: e.version }));
     case 'ext-remove': return extensions.remove(m.id);
-    case 'import': return importBookmarks(m.from);
+    case 'import': return m.from === 'vivaldi' ? importSignIns('vivaldi') : importBookmarks(m.from);
     case 'setup-voice': return setupListen(e.sender, !!m.on);
     case 'speak': if (m.cut) hush(); return speakAs(String(m.text || '').slice(0, 300));
     case 'setup-done': { const first = !areas.local.setupDone; setupListen(e.sender, false); await area('local').set({ setupDone: true }); if (first) { shell.webContents.send('setup', false); if (!process.env.NOVA_QUIET) commandListeners.forEach(f => f('toggle-listen')); } if (t) t.view.webContents.loadURL(START); return true; }
@@ -1725,9 +1751,42 @@ ipcMain.handle('internal', async (e, m) => {
   }
 });
 // Chrome and Edge keep bookmarks in a plain JSON file; passwords and history are locked or in SQLite, so only bookmarks come over
+// Vivaldi's sign-ins (cookies), saved passwords and bookmarks, in one go. Opening the vault is the user's check (Windows Hello or a spoken yes).
+// Its cookie file is locked while Vivaldi runs: then only passwords and bookmarks come over, and the answer says to close it and import again.
+const SIGNIN_ROOTS = { vivaldi: () => path.join(process.env.LOCALAPPDATA || '', 'Vivaldi', 'User Data') };
+async function importSignIns(from) {
+  if (!(await vault.unlock(askUser, `bring your ${from[0].toUpperCase() + from.slice(1)} sign-ins and passwords into Novella`))) return { ok: false, error: 'the user did not unlock saved logins, so nothing was imported' };
+  const name = from[0].toUpperCase() + from.slice(1);
+  const run = () => importFrom({ root: SIGNIN_ROOTS[from](), ses: session.fromPartition('persist:nova'), saveLogins: list => vault.importLogins(list) });
+  let r;
+  try {
+    r = await run();
+    // the open browser holds its cookie file: with a yes, close it politely (like clicking X, never killed) and read again
+    if (r.ok && r.busy && await askUser(`${name} is open, which locks its sign-ins. Should I close ${name} for a moment to bring them over?`).catch(() => false) && await closeApp(`${from}.exe`)) {
+      const again = await run();
+      r = { ...again, logins: r.logins + again.logins };
+    }
+  } catch (e) { return { ok: false, error: e.message }; }
+  if (!r.ok) return r;
+  const b = importBookmarks(from);
+  log('import', from, JSON.stringify({ cookies: r.cookies, logins: r.logins, skipped: r.skipped, busy: r.busy, bookmarks: b.count || 0 })); // counts only
+  const did = `brought over ${r.cookies} sign-in cookies, ${r.logins} saved passwords and ${b.count || 0} bookmarks from ${name}` + (r.busy ? `. ${name} is open, so its sign-ins are locked: close ${name} and import again to bring those over too` : '. Pages already open need a reload');
+  return { ok: true, did, count: b.count || 0, ...r };
+}
+// ask a Windows app to close (taskkill without /F: the same as its close button, so it saves its session), true once it's gone
+async function closeApp(exe) {
+  const { execFile } = await import('node:child_process');
+  const run = (cmd, args) => new Promise(ok => execFile(cmd, args, { windowsHide: true }, (_e, so) => ok(String(so || ''))));
+  await run('taskkill', ['/IM', exe]);
+  for (let i = 0; i < 30; i++) {
+    await new Promise(r => setTimeout(r, 500));
+    if (!(await run('tasklist', ['/FI', `IMAGENAME eq ${exe}`, '/NH'])).toLowerCase().includes(exe)) return true;
+  }
+  return false; // it asked something ("close 12 tabs?") or refused: the answer says so via busy
+}
 function importBookmarks(from) {
   const file = bookmarkFiles(process.platform, process.env, app.getPath('home'), from, path.join).find(f => fs.existsSync(f));
-  if (!file) return { ok: false, error: `${from === 'edge' ? 'Edge' : 'Chrome'} has no bookmarks on this computer.` };
+  if (!file) return { ok: false, error: `${from[0].toUpperCase() + from.slice(1)} has no bookmarks on this computer.` };
   const out = [], walk = (n, folder) => { if (n.type === 'url') out.push({ url: n.url, title: n.name, folder, t: Date.now() }); for (const c of n.children || []) walk(c, n.type === 'folder' && n.name !== 'Bookmarks bar' && n.name !== 'Favorites bar' ? n.name : folder); };
   const roots = JSON.parse(fs.readFileSync(file, 'utf8')).roots || {};
   walk(roots.bookmark_bar || {}, 'Bookmarks bar'); walk(roots.other || {}, 'Imported'); walk(roots.synced || {}, 'Imported');
@@ -1742,6 +1801,7 @@ app.whenReady().then(async () => {
   Object.assign(areas.local, loadStore());
   // the Notes panel used to share its key with the "read notifications" setting, which overwrote it
   if (typeof areas.local.notes === 'string' && !/^(on|off)$/.test(areas.local.notes)) { areas.local.noteText ??= areas.local.notes; delete areas.local.notes; persist(); }
+  for (const ev of ['lock-screen', 'suspend']) electron.powerMonitor.on(ev, () => vault.lock()); // away from the computer: saved logins lock again
   features.init(areas.local, () => area('local').set({ bookmarks: areas.local.bookmarks || [] })); // a save also tells the shell (bookmarks bar, star)
   // a download that was running when Novella closed didn't finish
   if (areas.local.downloadList) areas.local.downloadList = areas.local.downloadList.map(d => d.state === 'downloading' ? { ...d, state: 'interrupted' } : d);
@@ -1754,7 +1814,7 @@ app.whenReady().then(async () => {
   if (!areas.local.wakeChosen) areas.local.wake = 'on';
   startWake();
   // `npm run demo`: back to the settings the demo expects, keeping logins (they live in the browser profile, not here)
-  if (process.argv.includes('--demo-reset')) Object.assign(areas.local, { lang: 'en-IN', narrate: 'on', tier: 'cheap', rate: '1', wake: 'on', wakeChosen: false, views: {} }), persist();
+  if (process.argv.includes('--demo-reset')) Object.assign(areas.local, { lang: 'en-IN', narrate: 'on', tier: 'smart', rate: '1', wake: 'on', wakeChosen: false, views: {} }), persist();
   watchDownloads(session.fromPartition('persist:nova'));
   spend(); // the session's starting balance
   for (const s of [session.defaultSession, session.fromPartition('persist:nova')]) {
@@ -1853,5 +1913,6 @@ globalThis.__nova = {
   cover: () => ({ name: active()?.cover?.name || null, shown: !!veil?.getVisible() }), key: runKey,
   shotOf: async (id, file) => fs.writeFileSync(file, (await tabs.find(t => t.id === id).view.webContents.capturePage(undefined, { stayHidden: true })).toPNG()),
   userData: () => app.getPath('userData'),
+  importSignIns: (root, profile) => importFrom({ root, profile, ses: session.fromPartition('persist:nova'), saveLogins: l => vault.importLogins(l) }), // tests: another profile's sign-ins, counts back
   sleepNow: () => { for (const t of tabs) if (t.id !== activeId) t.seen = 1; sleepTabs(); },
 };

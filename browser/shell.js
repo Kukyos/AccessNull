@@ -412,6 +412,18 @@ nova.on('hush', () => { audio?.pause(); speechSynthesis.cancel(); body.classList
 
 // ---------- her ears: mic → 16 kHz PCM → main (Speko streaming), only while someone is talking ----------
 let mic = null;
+// push-to-talk (main decides): hold = only audio while Space is held goes out; release ends the sentence
+let ptt = { hold: false, held: false };
+nova.on('ptt', s => { const was = ptt.held; ptt = s; body.classList.toggle('ptt', !!s.held); if (was && !s.held) nova.utteranceEnd(); });
+let pttKey = false;
+const typesHere = e => { const el = e.composedPath?.()[0] || e.target; return !!el && (el.isContentEditable || el.tagName === 'TEXTAREA' || el.tagName === 'SELECT' || (el.tagName === 'INPUT' && !/^(button|checkbox|radio|range|submit|reset|image|file|color)$/i.test(el.type || ''))); };
+addEventListener('keydown', e => {
+  if (e.code !== 'Space' || e.ctrlKey || e.altKey || e.metaKey || e.shiftKey || e.isComposing) return;
+  if (!pttKey && (e.repeat || typesHere(e) || !nova.ptt(true))) return;
+  pttKey = true; e.preventDefault(); e.stopImmediatePropagation();
+}, true);
+addEventListener('keyup', e => { if (e.code === 'Space' && pttKey) { pttKey = false; e.preventDefault(); nova.ptt(false); } }, true);
+addEventListener('blur', () => { if (pttKey) { pttKey = false; nova.ptt(false); } });
 nova.on('mic', on => (on ? startMic() : stopMic()));
 let micWanted = false, micStarting = null;
 async function startMic() {
@@ -436,6 +448,7 @@ async function startMic() {
       nova.frame?.(pcm);
       const thresh = Math.max(0.018, floor * 2.8) * (playingId ? 1.8 : 1); // her own voice leaks a little even with echo cancelling
       document.documentElement.style.setProperty('--level', Math.min(1, rms * 9).toFixed(3));
+      if (ptt.hold) { if (ptt.held) nova.pcm(pcm); return; } // push-to-talk: the key, not the voice detector, says when you talk
       if (rms > thresh) {
         if (!talking) { console.log('speech start', rms.toFixed(3), thresh.toFixed(3)); talking = true; userTalking = true; if (audio) audio.volume = 0.35; for (const p of pre.splice(0)) nova.pcm(p); }
         quiet = 0;

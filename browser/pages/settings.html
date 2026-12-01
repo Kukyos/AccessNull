@@ -159,10 +159,11 @@ section('nova', 'Nova',
   card('Her name', 'Say it before a request. The wake word follows it.', novaName, 'call yourself Aria'),
   card('Language', 'What she listens for and speaks.', lang, 'speak Tamil'),
   card('Listening', 'With the name gate on, nothing you say leaves this computer until it hears her name.', toggle('wake', 'Wait for her name', 'on', 'off', 'local', 'on'), 'only listen when I say your name'),
+  card('Hold Space to talk', 'Hold the space bar (outside a text box) while you talk; let go to send. Nothing is heard otherwise. Off: hands-free listening.', toggle('talkMode', 'Hold Space to talk', 'hold', 'open', 'local', 'hold'), 'hands-free mode'),
   card('Calibrated hearing', 'Three minutes of reading aloud, once. Nova learns your voice, your room and how you pause, and keeps checking it\'s you while you talk. It takes the place of Voice ID. Not a password: a recording of you could fool it.', hearingWidget(), 'calibrate my voice'),
   card('Voice ID', 'Read three sentences once; after that only your voice reaches Nova. Other people, the TV and her own voice are ignored on this computer. It keeps learning your voice. Not a password: a recording of you could fool it.', voiceIdWidget()),
   card('How she works', '', el('div', {}, toggle('confirm', 'Ask me before smaller steps too (money, sending, deleting, accounts and installs always ask)', 'on', 'off', 'session', 'on'), toggle('narrate', 'Tell me what you\'re doing as you go', 'on', 'off', 'local', 'on'), toggle('announce', 'Say when a task is done', 'on', 'off', 'local', 'on'), toggle('notes', 'Read out notifications from sites', 'on', 'off', 'local', 'on')), 'just do what I say'),
-  card('Thinking', 'Quick is cheaper and faster. Careful uses a stronger model.', seg('tier', [['cheap', 'Quick'], ['smart', 'Careful']], 'cheap'), 'use a smarter model'),
+  card('Thinking', 'Quick is cheaper and faster. Careful uses a stronger model.', seg('tier', [['cheap', 'Quick'], ['smart', 'Careful']], 'smart'), 'use a smarter model'),
   card('Voice', 'How fast she talks.', el('div', {}, el('div', { class: 'row' }, 'Speed ', rateOut), rate), 'speak faster'),
   card('Personality', 'How she talks to you.', persona, 'be more cheerful'),
   card('What she remembers about you', 'She uses these when she plans. Nothing here leaves the computer except inside her requests.', el('div', {}, prefs, addPref), 'remember that I like indie music'));
@@ -200,10 +201,10 @@ section('extensions', 'Extensions',
 
 // Import
 const importOut = el('p', { class: 'muted' });
-const imp = from => async () => { const r = await N.call('import', { from }); importOut.textContent = r.ok ? `Brought over ${r.count} bookmark${r.count === 1 ? '' : 's'}.` : r.error; };
+const imp = from => async () => { importOut.textContent = 'Importing…'; const r = await N.call('import', { from }); importOut.textContent = !r.ok ? r.error : r.did ? r.did[0].toUpperCase() + r.did.slice(1) + '.' : `Brought over ${r.count} bookmark${r.count === 1 ? '' : 's'}.`; };
 section('import', 'Import',
-  card('From another browser', 'Bookmarks only: Chrome and Edge lock saved passwords to themselves, so those have to be added again here (Nova offers to save each one the next time you log in).',
-    el('div', {}, el('div', { class: 'row' }, el('button', { class: 'btn', text: 'Import from Chrome', onclick: imp('chrome') }), el('button', { class: 'btn', text: 'Import from Edge', onclick: imp('edge') })), importOut), 'import my bookmarks from Chrome'));
+  card('From another browser', 'Vivaldi: your sign-ins, saved passwords and bookmarks (close Vivaldi first so its sign-ins can be read). Chrome and Edge: bookmarks only, because they lock passwords to themselves. Saved logins stay encrypted and unlock for 30 minutes with Windows Hello or your spoken yes.',
+    el('div', {}, el('div', { class: 'row' }, el('button', { class: 'btn', text: 'Import from Vivaldi', onclick: imp('vivaldi') }), el('button', { class: 'btn', text: 'Import from Chrome', onclick: imp('chrome') }), el('button', { class: 'btn', text: 'Import from Edge', onclick: imp('edge') })), importOut), 'import my logins from Vivaldi'));
 
 // Shortcuts
 const KEYS = [['Alt+Shift+A', 'Talk to Nova'], ['Esc', 'Stop Nova / close find'], ['Ctrl+L / Ctrl+K', 'Address box'], ['Ctrl+O', 'Open a file'], ['Ctrl+Shift+Delete', 'Privacy and clearing data'], ['Ctrl+T', 'New tab'], ['Ctrl+W', 'Close tab'], ['Ctrl+Shift+T', 'Reopen closed tab'], ['Ctrl+Shift+N', 'Private tab'],

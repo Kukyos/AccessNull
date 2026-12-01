@@ -12,11 +12,11 @@ export function linuxPasswordStore(platform, env, already) {
 
 // where Chrome and Edge keep their bookmarks, likeliest first (Chromium is what most Linux systems ship instead of Chrome)
 export function bookmarkFiles(platform, env, home, from, join) {
-  const names = { win32: { chrome: ['Google/Chrome/User Data'], edge: ['Microsoft/Edge/User Data'] },
-    darwin: { chrome: ['Google/Chrome', 'Chromium'], edge: ['Microsoft Edge'] },
-    linux: { chrome: ['google-chrome', 'chromium'], edge: ['microsoft-edge'] } }[platform === 'win32' || platform === 'darwin' ? platform : 'linux'];
+  const names = { win32: { chrome: ['Google/Chrome/User Data'], edge: ['Microsoft/Edge/User Data'], vivaldi: ['Vivaldi/User Data'] },
+    darwin: { chrome: ['Google/Chrome', 'Chromium'], edge: ['Microsoft Edge'], vivaldi: ['Vivaldi'] },
+    linux: { chrome: ['google-chrome', 'chromium'], edge: ['microsoft-edge'], vivaldi: ['vivaldi'] } }[platform === 'win32' || platform === 'darwin' ? platform : 'linux'];
   const base = platform === 'win32' ? env.LOCALAPPDATA || '' : platform === 'darwin' ? join(home, 'Library', 'Application Support') : env.XDG_CONFIG_HOME || join(home, '.config');
-  return names[from === 'edge' ? 'edge' : 'chrome'].map(n => join(base, n, 'Default', 'Bookmarks'));
+  return names[names[from] ? from : 'chrome'].map(n => join(base, n, 'Default', 'Bookmarks'));
 }
 
 // sites are told the system this really is, so download pages offer the right file

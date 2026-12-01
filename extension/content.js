@@ -83,7 +83,23 @@
     };
   }
 
+  // dates drawn inside a shadow root (GitHub's <relative-time>) have no text for innerText: write the exact time next to them,
+  // clipped to nothing on screen, so reading the page gets "3 hours ago (1 Dec 2026, 11:40 pm)"
+  function stampTimes() {
+    for (const t of document.querySelectorAll('relative-time[datetime], time-ago[datetime], local-time[datetime], time[datetime]')) {
+      if (t.nextSibling?.dataset?.novaTime) continue;
+      const d = new Date(t.getAttribute('datetime'));
+      if (isNaN(d)) continue;
+      const s = document.createElement('span');
+      s.dataset.novaTime = '1';
+      s.style.cssText = 'position:absolute!important;width:1px!important;height:1px!important;overflow:hidden!important;clip:rect(0 0 0 0)!important;white-space:nowrap!important';
+      s.textContent = ` (${d.toLocaleString('en-IN', { dateStyle: 'medium', timeStyle: 'short' })})`;
+      t.after(s);
+    }
+  }
+
   function pageText(limit) {
+    try { stampTimes(); } catch {} // a page that fights DOM changes still gets read
     // an open dialog (a seat picker, a sign-in popup) is what's in front: read that, not the page behind it
     const dlg = [...document.querySelectorAll('[role=dialog],[aria-modal=true],dialog[open]')].find(d => visible(d) && clean(d.innerText).length > 200);
     if (dlg) return clean(dlg.innerText).slice(0, limit);

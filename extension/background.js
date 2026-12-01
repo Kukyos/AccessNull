@@ -22,7 +22,7 @@ export async function getSettings() {
   for (const k in saved) if (saved[k] === '') delete saved[k];
   const { confirm } = await chrome.storage.session.get('confirm'); // "just do what I say" lasts until the browser closes
   const s = { ...file, ...saved, confirm: confirm || 'on' };
-  if (s.tier === 'smart') s.model = s.smartModel || s.model;
+  if ((s.tier || 'smart') === 'smart') s.model = s.smartModel || s.model; // the careful model unless the user picked Quick
   s.lang ||= 'en-IN';
   s.langName = LANGS[s.lang];
   s.rate = +s.rate || 1;
@@ -163,6 +163,10 @@ async function setSetting(key, value) {
     const on = !/off|no|false|disable/.test(v);
     await chrome.storage.local.set({ wake: on ? 'on' : 'off', wakeChosen: true });
     msg = on ? 'Okay, start with my name when you want me.' : "I'm staying on. I'll respond to anything you say.";
+  } else if (key === 'talk') {
+    const hold = !/open|free|off|always|everything|no/.test(v);
+    await chrome.storage.local.set({ talkMode: hold ? 'hold' : 'open' });
+    msg = hold ? 'Okay. Hold the space bar while you talk to me.' : "Okay, I'm listening hands-free again.";
   } else if (key === 'notes') {
     const off = /off|no|false|quiet|disable|stop/.test(v);
     await chrome.storage.local.set({ notes: off ? 'off' : 'on' });
@@ -285,6 +289,8 @@ const SETTING_CMDS = [
   [/^(turn on|enable|use) (the )?voice (id|identification|lock|match(ing)?)\b|^only (listen|respond) to (me|my voice)\b|^(learn|set up|record) my voice\b/, 'voiceid', 'on'],
   [/^(re)?calibrate (my |the |your )?(voice|mic(rophone)?|hearing|ears)\b/, 'calibrate', 'on'],
   [/^(change|switch|next|new|different)( my| the)? wallpaper\b|^change the background\b/, 'wallpaper', 'next'],
+  [/^(push to talk|hold (the )?space( ?bar)? to (talk|speak)|use (the )?space( ?bar)?( to talk)?|only listen while i hold)\b/, 'talk', 'hold'],
+  [/^(hands[- ]free( mode)?|open mic|stop (using )?(push|hold) to talk|no more (push|hold) to talk|listen without the space( ?bar)?)\b/, 'talk', 'open'],
   [/^(stay on|stay awake|keep listening|always on|don'?t go to sleep)\b/, 'wake', 'off'],
   [/^(only listen when i call you|go to sleep|stop listening to everything)\b/, 'wake', 'on'],
   [/^(reset|normal|default|go back to your (normal|usual))( your)? personality\b|^be (normal|yourself)( again)?$/, 'personality', ''],

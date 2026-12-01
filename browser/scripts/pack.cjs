@@ -25,3 +25,4 @@ const mb = all.reduce((s, f) => s + fs.statSync(f).size, 0) / 1048576;
 const keys = Object.values((fs.existsSync(R + '/extension/keys.local.json') ? JSON.parse(fs.readFileSync(R + '/extension/keys.local.json', 'utf8')) : {})).filter(v => typeof v === 'string' && v.length > 20);
 const hits = walk(A).filter(f => fs.statSync(f).size < 5e6).filter(f => { const s = fs.readFileSync(f, 'latin1'); return keys.some(k => s.includes(k)); });
 console.log({ files: all.length, mb: Math.round(mb), keysFile: leaked.length, filesContainingAKey: hits.length });
+require('./fuses.cjs')(O + '/Novella.exe').then(() => console.log('cookie encryption on'), e => { console.error('fuses:', e.message); process.exitCode = 1; });
