@@ -3,6 +3,7 @@ import { Compare } from '../components/home/Compare';
 import { Figures } from '../components/home/Figures';
 import { Hero } from '../components/home/Hero';
 import { Languages } from '../components/home/Languages';
+import { Phone } from '../components/home/Phone';
 import { Pricing } from '../components/home/Pricing';
 import { Progress } from '../components/home/Progress';
 import { Request } from '../components/home/Request';
@@ -19,8 +20,9 @@ export default function Home() {
       <Languages />
       <Compare />
       <Ask />
+      <Phone />
       <Pricing />
-      <Progress count={8} />
+      <Progress count={9} />
     </>
   );
 }
