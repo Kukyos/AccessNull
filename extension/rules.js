@@ -20,8 +20,10 @@ const IRREVERSIBLE_INDIC = new RegExp(['भुगतान|पेमेंट|�
 // "BuyNow" is "Buy Now"; ख़रीदें and खरीदें (with and without the dot) are the same word
 const spread = l => l.replace(/([a-z])([A-Z])/g, '$1 $2');
 const indic = l => IRREVERSIBLE_INDIC.test(l.normalize('NFD').replace(/़/g, '').normalize('NFC'));
+// brand names whose camel case spells a risky word once split ("BookMyShow" is not "Book"); the plain words still count
+const BRANDS = /\b(BookMyShow|PayPal|GooglePay|AmazonPay|PayZapp|BuyHatke)\b/g;
 export function irreversible(label) {
-  const l = String(label || '').trim();
+  const l = String(label || '').replace(BRANDS, ' ').trim();
   return IRREVERSIBLE.test(l) || IRREVERSIBLE.test(spread(l)) || indic(l);
 }
 export const PAY_URL = /checkout|payment|\/pay|buy|order|cart/i;
@@ -98,7 +100,7 @@ export function level(a, el, { url = '', focus = null } = {}) {
   switch (a.type) {
     case 'exec': return 'always'; // code in the browser's main process can reach the whole computer
     case 'remember': return 'always'; // kept for good, and followed in every later task
-    case 'set': return a.key === 'confirm' ? 'never' : GUARDED_SET.test(a.key) ? 'always' : 'free';
+    case 'set': return /^(confirm|guardian|phone)$/.test(a.key) ? 'never' : GUARDED_SET.test(a.key) ? 'always' : 'free';
     case 'extension': case 'login': return a.op === 'list' ? risky : 'always';
     case 'browser': return /^(clear_site|clear_history)$/.test(a.op) ? 'always' : worst(risky, /^(print|download_folder)$/.test(a.op) ? 'ask' : 'free');
     case 'navigate': return safeUrl(a.url) ? risky : 'never';
@@ -264,4 +266,36 @@ export function yesNo(text) {
   const words = t.replace(/\b(go ahead|go for it|do it|of course)\b/g, 'yes').split(' ').filter(Boolean);
   if (!words.length || words.length > 8 || /^ha( ha)+$/.test(t)) return null; // laughing is not agreeing
   return words.some(w => YES_CORE.has(w)) && words.every(w => YES_CORE.has(w) || YES_WITH.has(w)) ? true : null;
+}
+
+// ---------- scam shield ----------
+// Pages that pose as a bank, the government or the police and ask for money. Checked before any step that pays, sends or books.
+// Narrow on purpose: a false alarm stops a real payment. ponytail: hand lists, not a reputation service; add one if these miss.
+const GOV = /(^|\.)(gov\.in|nic\.in)$/;
+const OFFICIAL = /(^|\.)(rbi\.org\.in|npci\.org\.in|bhimupi\.org\.in|onlinesbi\.sbi|sbi\.co\.in|sbicard\.com|sbilife\.co\.in|hdfcbank\.com|icicibank\.com|axisbank\.com|kotak\.com|pnbindia\.in|bankofbaroda\.in|canarabank\.com|unionbankofindia\.co\.in|paytm\.com|phonepe\.com|bank\.in)$/;
+// names on a page that mean "this is an authority"
+const AUTHORITY = /\b(reserve bank of india|rbi|central bureau of investigation|cbi|enforcement directorate|income ?tax department|uidai|aadhaar|npci|state bank of india|sbi|hdfc bank|icici bank|axis bank|cyber ?crime (cell|police|branch)|mumbai police|delhi police|narcotics control bureau|customs department|trai|supreme court|high court)\b/i;
+// a host made of a big name plus filler: sbi-kyc-update.com, rbi-verify.in
+const HOST_NAMES = /^(rbi|sbi|hdfc|icici|axis|uidai|aadhaar|aadhar|npci|incometax|cbi|cybercrime|upi|bhim|paytm|phonepe|gpay|kotak|pnb)$/;
+// what scammers say, and genuine sites don't
+const LURE = /\bdigital arrest\b|\bmoney laundering case\b|\barrest warrant\b|\bverification (fee|charges?|amount)\b|\b(refundable|security) deposit\b.{0,40}\b(rbi|police|court|cbi|verification)\b|\bparcel\b.{0,60}\b(drugs|narcotics|contraband)\b|\b(account|aadhaar|pan|sim)\b.{0,30}\b(will be )?(blocked|suspended|frozen|deactivated)\b.{0,40}\b(pay|deposit|fee)\b|\bsafe ?(custody )?account\b.{0,40}\b(rbi|transfer)\b/i;
+// The reason this page looks like a scam, or ''. page: { url, title, text }
+export function scam({ url = '', title = '', text = '' } = {}) {
+  let host; try { host = new URL(url).hostname.toLowerCase().replace(/^www\./, ''); } catch { return ''; }
+  const real = GOV.test(host) || OFFICIAL.test(host), body = String(text).slice(0, 6000);
+  const site = siteOf(host);
+  const lure = body.match(LURE) || String(title).match(LURE);
+  if (lure) return `this page says "${lure[0].replace(/\s+/g, ' ').slice(0, 60)}", which is what scammers say. No real bank, police or court asks for money like that`;
+  if (real) return '';
+  const named = site.split(/[.-]/).find(w => HOST_NAMES.test(w)) || host.split(/[.-]/).find(w => HOST_NAMES.test(w));
+  if (named) return `${site} uses the name "${named.toUpperCase()}", but it is not their real website`;
+  const who = String(title).match(AUTHORITY);
+  if (who) return `this page calls itself "${who[0]}", but ${site} is not their real website`;
+  return '';
+}
+// the amount on a button ("Pay ₹5,000") or else the first one on the page, as the page shows it. Words from the page, so the
+// guardian hears it as "the page shows", never as a fact.
+export function amountOf(label = '', text = '') {
+  const m = String(label).match(/(?:₹|rs\.?|inr)\s?([\d,]+(?:\.\d{1,2})?)/i) || String(text).match(/(?:₹|rs\.?|inr)\s?([\d,]+(?:\.\d{1,2})?)/i);
+  return m ? m[1].replace(/,(?=\d{3}\b)/g, ',') : '';
 }

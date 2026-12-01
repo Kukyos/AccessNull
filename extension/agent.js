@@ -4,10 +4,12 @@
 export const MAX_STEPS = 60;
 // a whole course, every lesson, "till the end": long jobs get a far bigger budget (each step is still one planner call)
 export const LONG_STEPS = 400;
+// goals about money: the scam shield checks every page they land on, not only the Pay button
+const MONEY = /\b(pay|payment|deposit|transfer|send money|fee|fine|refund|buy|purchase|order|book|recharge|donate|upi|kyc)\b/i;
 export const isLong = goal => /\b(course|courses|every (lesson|module|video|chapter|page)|all (the )?(lessons|modules|videos|chapters|quizzes)|till the end|until the end|to the end|(finish|complete) (it|this|the (course|lessons|module|playlist|series)))\b/i.test(String(goal));
 
 // the safety rules live in rules.js; everything that used to import them from here still can
-import { level, stops, facts, safeUrl, carries, newTrail, saw, wrote, aiMayRead, sealed, ownWords, appLevel, appFacts, carriesApp, tabName, siteName, skillWords, skillAsk, EXEC_ASK, PRIVATE_ASK } from './rules.js';
+import { level, stops, facts, safeUrl, carries, newTrail, saw, wrote, aiMayRead, sealed, ownWords, appLevel, appFacts, carriesApp, tabName, siteName, skillWords, skillAsk, scam, amountOf, EXEC_ASK, PRIVATE_ASK } from './rules.js';
 export * from './rules.js';
 import { tour, ask as askQuiz, cleanQuiz, pick } from './lessons.js';
 export { pick, askQuiz };
@@ -50,6 +52,8 @@ Reply with ONLY one JSON object:
    {"type":"demo","parts":["..."],"quick":true|false}   // show off Novella itself, live. Load novella-demo first: it has the parts
    {"type":"app","op":"tools"|"call","app":"...","tool":"...","args":{...}}   // an app the user connected (your_apps, by id): tools lists what it can do and the fields of each, call uses one. Look before you change anything; the browser asks the user about changes. For what the user keeps in an app, this beats opening its website
    {"type":"quiz",...}   // ask the user questions about this page. Load the teacher skill first: it has the fields
+   {"type":"whatsapp","text":"...","screenshot":true|false}   // a message to the user's own WhatsApp on their phone (only them); screenshot true sends a picture of this page with it, e.g. a payment QR code for them to pay themselves. You never pay: they do
+   {"type":"call","text":"..."}                             // phone the user and say text (one or two sentences; nothing is heard back). For something urgent while they're away, e.g. "Look at your WhatsApp"
    {"type":"trigger","op":"add"|"remove","when":"every 15m"|"every 2h"|"daily 08:00"|"weekdays 08:00"|"weekends 08:00"|"startup"|"download"|"site example.com","goal":"...","id":N}   // automations: run goal by yourself, as a background errand, on a schedule (every N minutes/hours, or daily, on weekdays or on weekends at a 24-hour time) or on an event (the browser starts, a download finishes, a site is opened). The user confirms adding one. your_triggers lists them with their ids; remove with id
    {"type":"history","q":"words"}                          // search the pages the user visited before (titles and addresses, newest first), e.g. "the recipe I was reading yesterday"
    {"type":"ask","question":"..."}                         // ask the user when the goal is ambiguous or you need their choice
@@ -66,6 +70,7 @@ Rules:
 - Saved logins: if the page asks to sign in and page.saved_login is true, use login fill right away (the browser checks it is the user), then press the Sign in button. You never see or speak the username or password. Many sites are already signed in from the user's other browser: open the site and look before assuming a sign-in is needed. "Import my logins/passwords from Vivaldi": browser op import, value vivaldi.
 - Never type passwords, card numbers, CVV or OTPs, even if the user tells you them, and never ask permission to. For a sign-in with no saved login: use the site's own email/username form (not "Continue with Google/Apple/Facebook"), fill the email or username, press Continue/Next if the password box is on the next page, and once the password box is on screen finish with "done" telling the user the password box is ready and they should type it themselves, because you never handle passwords. After they sign in, the browser offers to save the login so next time you can sign them in.
 - Elements marked offscreen are fine to click. If what you need is not in the list, scroll or read.
+- Never make up a deep address (a movie, product, cinema or listing page with an id in it): you don't know the id, and a wrong one opens the wrong thing. Open the site's home page, then use its search box or click through, like a person. If a page says you have been blocked or asks you to prove you are human, don't keep reopening the site (that makes the block worse): go back to a page that worked and click through from there, or finish with done and tell the user what the page says, so they can open it themselves.
 - If an action failed, try a different approach, do not repeat the same failing action.
 - If "struggling" is true, earlier steps failed and you have taken over this task: do your level best to finish it. Read steps_so_far, work out why it went wrong, and try every reasonable other route (another link, the site's search, a direct URL, the official site, scrolling, reading the page) before giving up. Give up with "done" only when no route is left, and then say exactly what blocked you.
 - Adverts before a video: follow user_preferences. If they say to skip ads, wait for the Skip button (wait 5 s, then click Skip; repeat until the real video plays). If there is no preference yet, don't wait and don't use ask: finish with done and end your answer with "Want me to always skip ads?"; when they answer, remember it with "remember".
@@ -600,6 +605,15 @@ const MAX_SAID = 1500; // a skill she writes is read out in full before the yes:
 export async function run(goal, settings, io) {
   const history = [];
   history.notes = [];
+  // scam shield: a page posing as a bank, the government or the police never gets a payment, a message or a booking from her,
+  // whatever the user or the model says. No yes overrides it; the user can still do it by hand. Her guardian hears about it.
+  const refuseScam = async (fake, snap, tab) => {
+    await send(tab.id, { type: 'clearMarks' }).catch(() => {});
+    const phone = chrome.nova?.phone, g = await phone?.who('guardian');
+    if (g) phone.warn(`Hello ${g}, this is Nova. I stopped ${settings.userName || 'your family member'} from paying or sending something on ${siteName(snap.url)}, because ${fake}. Please check on them.`);
+    io.log('stop', `Refused: ${fake}.`);
+    return io.say(`I won't do this. ${fake.replace(/^./, c => c.toUpperCase())}. Please don't pay or share anything here.${g ? ` I'm letting ${g} know.` : ''}`, { wait: true });
+  };
   history.prefs = (await chrome.storage.local.get('prefs')).prefs || []; // what she remembers about this user
   history.said = io.inbox || []; // the brain pushes anything the user says mid-task here
   const spoken = new Set(); // never say the same line twice in one task
@@ -673,6 +687,8 @@ export async function run(goal, settings, io) {
     if (chrome.nova?.vault?.has(snap.url)) snap.saved_login = true;
     if (pinned == null) snap.tabs = (await chrome.tabs.query({ currentWindow: true }).catch(() => [])).map((t, k) => `${k + 1}${t.active ? ' (this one)' : ''}: ${tabName(t).slice(0, 50)}`);
     if (snap.elements.length || /^https?:/.test(snap.url)) saw(trail, snap.url, snap.elements, `${snap.text}`);
+    // a task about money that lands on a scam page ends there, before the model can be talked into anything
+    if (MONEY.test(goal)) { const fake = scam(snap); if (fake) return refuseScam(fake, snap, tab); }
     let d;
     const heardUpTo = history.said.length; // what the user had said by the time this step was planned
     try {
@@ -749,6 +765,8 @@ export async function run(goal, settings, io) {
       const bad = chrome.nova.extensions.check(a.source);
       if (bad) { io.log('error', bad); history.push({ step, action: a, result: `FAILED: ${bad}` }); continue; }
     }
+    const onPage = /^(click|key|type|fill)$/.test(a.type), phone = chrome.nova?.phone;
+    if (gated && onPage) { const fake = scam(snap); if (fake) return refuseScam(fake, snap, tab); }
     if (gated) {
       const key = `${a.type} ${a.key || a.fact || ''}`;
       const q = a.type === 'exec' ? EXEC_ASK : toSite && !stops(lvl, settings.confirm)
@@ -765,6 +783,22 @@ export async function run(goal, settings, io) {
         return io.say("Okay, I've stopped there. Nothing was submitted.", { wait: true });
       }
       if (toSite) trail.ok.add(toSite);
+      // guardian: money, sending, deleting and booking need a second yes, from the person the user chose, by phone. Built only
+      // from facts (the site's address, the button's name, the amount the page shows), never the model's words.
+      const g = lvl === 'always' && onPage ? await phone?.who('guardian') : '';
+      if (g) {
+        const amt = amountOf(el?.label, snap.text);
+        io.say(`Let me check with ${g} first. I'm calling them now.`);
+        io.log('think', `Calling ${g} for a second yes.`);
+        const r = await phone.ask('guardian', `Hello ${g}, this is Nova. ${settings.userName || 'Your family member'} wants me to ${facts(a, el, snap.url)}${amt ? `. The page shows ${amt} rupees` : ''}. Should I go ahead?`);
+        if (io.aborted()) return io.log('stop', 'Stopped.');
+        if (!r.ok) {
+          await send(tab.id, { type: 'clearMarks' }).catch(() => {});
+          io.log('stop', `${g}: ${r.why}.`);
+          return io.say(`${g} didn't say yes${r.why && r.why !== 'not a clear yes' ? ` (${r.why})` : ''}, so I've stopped. Nothing was submitted.`, { wait: true });
+        }
+        io.log('think', `${g} said yes.`);
+      }
     }
 
     if (a.type === 'tasks') {
@@ -937,6 +971,16 @@ export async function run(goal, settings, io) {
         // never move or close the user's tabs from the background; a "new tab" just opens here
         if (a.op === 'new' && a.url) await chrome.tabs.update(tab.id, { url: a.url }), (result = { ok: true, did: `opened ${a.url}` });
         else result = { ok: false, error: 'background tasks work only in their own tab' };
+      } else if (a.type === 'whatsapp') {
+        // to the user's own WhatsApp, nobody else's (the worker only knows the owner). screenshot: a picture of this tab goes with it
+        const W = chrome.nova?.whatsapp;
+        result = !W?.ready() ? { ok: false, error: 'WhatsApp is not linked (Settings > Phone and guardian)' }
+          : await W.send(`Nova: ${String(a.text || '').slice(0, 600)}`, a.screenshot ? tab.id : null).then(r => r.ok ? { ok: true, did: 'sent it to the user on WhatsApp' } : { ok: false, error: r.why });
+      } else if (a.type === 'call') {
+        // ring the user's own phone and say it; nothing is heard back (questions go through the confirmations, not this)
+        const P = chrome.nova?.phone;
+        result = !(await P?.who('me')) ? { ok: false, error: 'no phone line set up' }
+          : await P.tell(`Hello, this is Nova. ${String(a.text || '').slice(0, 400)}`).then(r => r.why === 'said' ? { ok: true, did: 'phoned the user and told them' } : { ok: false, error: r.why });
       } else if (a.type === 'browser') {
         const B = chrome.nova?.browser;
         if (!B) result = { ok: false, error: 'only in the Novella browser' };

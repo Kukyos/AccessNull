@@ -3,9 +3,11 @@
 // `chrome` it can talk to (tabs, storage, messaging, screenshots), her ears (ElevenLabs realtime speech-to-text)
 // and her voice (ElevenLabs), and draws the window: Nova's voice line on top, the page below.
 import * as electron from 'electron';
-import { app, BaseWindow, WebContentsView, ipcMain, session, shell as desktop, Notification, safeStorage, screen, utilityProcess, systemPreferences, Menu, clipboard, dialog, webContents } from 'electron';
+import { app, BaseWindow, WebContentsView, ipcMain, session, shell as desktop, Notification, safeStorage, screen, utilityProcess, systemPreferences, Menu, clipboard, dialog, webContents, Tray } from 'electron';
 import * as extensions from './extensions.js';
 import * as vault from './vault.js';
+import * as phoneLib from './phone.js';
+import QRCode from 'qrcode';
 import { importFrom } from './importer.js';
 import * as features from './features.js';
 import * as skillsLib from './skills.js';
@@ -125,6 +127,73 @@ function loadStore() {
   try { const d = JSON.parse(fs.readFileSync(OLD_STORE(), 'utf8')); oldStore = true; persist(); return d; } catch { return {}; } // one-time move from the plaintext file
 }
 const areas = { local: {}, session: {} };
+// phone numbers live in the encrypted store and never reach logs, traces or the model
+// tests point NOVA_SPEKO_BASE at a fake Speko, with a fake key, so a test never places a real call
+const phoneKeys = () => { let k = {}; try { k = keysFile(); } catch {} return process.env.NOVA_SPEKO_BASE ? { ...k, spekoKey: 'sk_test' } : k; };
+const phoneOf = role => (role === 'guardian' ? areas.local.guardian?.phone : areas.local.phone) || '';
+const phoneCall = (role, text, listen, signal) => phoneLib.call({ keys: phoneKeys(), to: phoneOf(role), text, lang: areas.local.lang, listen, signal, log: t => log('phone', role, t) });
+// WhatsApp (whatsapp-worker.js, a process of its own): linked by scanning a QR code, its login sealed in whatsapp.bin, and it
+// talks to one person, the owner (the "Your phone" number). Messages from them go to the brain as a chat; Nova's go back.
+const WA_FILE = () => path.join(app.getPath('userData'), 'whatsapp.bin');
+const wa = { proc: null, status: 'off', qr: '', why: '', self: false, waits: new Map(), n: 0 };
+function waStart(link = false) {
+  if (wa.proc) return true;
+  if (process.env.NOVA_WA_FAKE) { // tests: a pretend WhatsApp that keeps what Nova sends (__waSent) and lets the test write to her (__waReceive)
+    globalThis.__waSent = []; globalThis.__waReceive = text => toBrain({ type: 'chat', text });
+    wa.proc = { kill() {}, postMessage: m => { if (m.type !== 'send') return; globalThis.__waSent.push({ text: m.text, image: m.image.length }); setTimeout(() => { wa.waits.get(m.id)?.({ ok: true }); wa.waits.delete(m.id); }, 10); } };
+    return (wa.status = 'ready'), true;
+  }
+  const owner = String(areas.local.phone || '').replace(/\D/g, ''), r = readSealed(WA_FILE(), b => safeStorage.decryptString(b));
+  if (!owner || (!r.data && !link)) return false;
+  wa.proc = utilityProcess.fork(path.join(HERE, 'whatsapp-worker.js'));
+  Object.assign(wa, { status: 'starting', qr: '', why: '' });
+  wa.proc.on('message', m => {
+    if (m.type === 'save') writeSealed(WA_FILE(), safeStorage.encryptString(m.state));
+    else if (m.type === 'qr') QRCode.toDataURL(m.qr, { margin: 1, width: 260 }).then(qr => wa.status !== 'ready' && Object.assign(wa, { qr, status: 'scan' }));
+    else if (m.type === 'ready') { Object.assign(wa, { qr: '', status: 'ready', self: !!m.self }); log('whatsapp', 'linked'); }
+    else if (m.type === 'closed') { log('whatsapp', m.why); Object.assign(wa, { status: m.loggedOut ? 'off' : 'reconnecting', why: m.why }); if (m.loggedOut) { wa.proc?.kill(); fs.rmSync(WA_FILE(), { force: true }); } }
+    else if (m.type === 'message') toBrain({ type: 'chat', text: m.text });
+    else if (m.type === 'sent') { wa.waits.get(m.id)?.(m); wa.waits.delete(m.id); }
+  });
+  wa.proc.on('exit', () => { wa.proc = null; if (wa.status !== 'off') Object.assign(wa, { status: 'off', why: 'stopped' }); });
+  wa.proc.postMessage({ type: 'start', state: r.data ? JSON.stringify(r.data) : '', owner });
+  return true;
+}
+// a hidden tab (a background errand's) paints nothing, so a capture of it is empty: shown for a moment, under the active tab
+async function snapHidden(t) {
+  const shown = t.view.getVisible?.() ?? t.id === activeId;
+  if (shown) return t.view.webContents.capturePage();
+  const a = active();
+  if (a && a !== t) t.view.setBounds(a.view.getBounds());
+  win.contentView.addChildView(t.view, 0); // at the bottom, under everything: the user sees no flicker
+  t.view.setVisible(true);
+  try { await new Promise(r => setTimeout(r, 150)); return await t.view.webContents.capturePage(); }
+  finally { if (t.id !== activeId) t.view.setVisible(false); }
+}
+// a message to the owner; with tabId, a picture of that tab goes with it (a payment QR, what's on the page)
+async function waSend(text, tabId) {
+  if (wa.status !== 'ready') return { ok: false, why: 'WhatsApp is not linked' };
+  const t = tabId != null ? tabs.find(x => x.id === tabId) : null;
+  const image = t ? (await snapHidden(t)).toPNG().toString('base64') : '';
+  const id = ++wa.n;
+  return new Promise(res => {
+    wa.waits.set(id, res);
+    wa.proc.postMessage({ type: 'send', id, text: String(text || '').slice(0, 1000), image });
+    setTimeout(() => wa.waits.delete(id) && res({ ok: false, why: 'timed out' }), 30000);
+  });
+}
+// Changing or removing a guardian needs the guardian's own yes, by phone: otherwise a scammer on the line just tells the user to remove them
+async function setGuardian(next) {
+  const cur = areas.local.guardian, name = String(next?.name || '').trim().slice(0, 30), phone = String(next?.phone || '').replace(/[\s()-]/g, '');
+  if (next && !/^\+\d{8,15}$/.test(phone)) return { ok: false, why: 'Use the full number with the country code, like +91 98765 43210.' };
+  if (next && !phoneLib.ready(phoneKeys(), phone)) return { ok: false, why: 'The phone line is not set up yet (spekoKey in keys.local.json).' };
+  if (phoneLib.ready(phoneKeys(), cur?.phone)) {
+    const r = await phoneCall('guardian', `Hello ${cur.name || ''}, this is Nova. Someone on ${areas.local.userName || 'your family member'}'s computer wants to ${next ? `make ${name || 'someone else'} their guardian instead of you` : 'remove you as their guardian'}. Should I allow it?`, true);
+    if (!r.ok) return { ok: false, why: `${cur.name || 'The guardian'} didn't say yes (${r.why}), so nothing changed.` };
+  }
+  await area('local').set({ guardian: next ? { name: name || 'your guardian', phone } : null });
+  return { ok: true };
+}
 const storageListeners = [];
 function area(name) {
   const data = areas[name];
@@ -148,7 +217,7 @@ function area(name) {
       if ('transcript' in obj) transcriptToDisk(changes.transcript);
       for (const f of storageListeners) try { f(changes, name); } catch {}
       // pages (saved looks) and the voice line (settings) follow changes too, but not the big transcript
-      const light = Object.fromEntries(Object.entries(changes).filter(([k]) => !['transcript', 'trace', 'history', 'openTabs', 'voicePrint', 'voicePrintCal'].includes(k)));
+      const light = Object.fromEntries(Object.entries(changes).filter(([k]) => !['transcript', 'trace', 'history', 'openTabs', 'voicePrint', 'voicePrintCal', 'phone', 'guardian'].includes(k)));
       if (Object.keys(light).length) for (const wc of [shell?.webContents, veil?.webContents, drop?.webContents, ...tabs.map(t => t.view.webContents)]) wc && !wc.isDestroyed() && wc.send('storage-changed', light, name);
     },
     async remove(keys) { for (const k of [].concat(keys)) delete data[k]; if (name === 'local') persist(); },
@@ -584,8 +653,23 @@ function dropTab(t) {
 let quitting = false, mayQuit = false;
 // a page closing itself: only a tab that a page opened. (Electron's own window.close() would close all of Novella.)
 ipcMain.on('page-close', e => { const t = tabOf(e.sender); if (t && (t.popup || t.opener) && e.sender.navigationHistory.length() <= 1 || t?.popup) closeTab(t.id); });
+// With an automation on a schedule (a monitor every 30 minutes, a daily check), closing the window hides Novella in the tray
+// instead of quitting, so the schedule keeps running. Quit from the tray, or any real quit (shutdown, app.quit), ends it.
+let tray = null, reallyQuit = false;
+app.on('before-quit', () => { reallyQuit = true; });
+const scheduled = () => (areas.local.triggers || []).some(t => t && t.on !== false && /^(every|daily)\b/.test(t.when || ''));
+function toTray() {
+  win.hide();
+  if (tray) return;
+  tray = new Tray(path.join(HERE, process.platform === 'win32' ? 'icon.ico' : 'icon.png'));
+  tray.setToolTip('Novella: Nova is keeping an eye on things');
+  tray.setContextMenu(Menu.buildFromTemplate([{ label: 'Open Novella', click: () => win.show() }, { type: 'separator' }, { label: 'Quit Novella (stops her automations)', click: () => { reallyQuit = true; closeWindow(); } }]));
+  tray.on('click', () => win.show());
+  new Notification({ title: 'Novella is still running', body: 'Nova keeps your automations going. Quit from the tray icon.' }).show();
+}
 async function closeWindow() {
   if (quitting) return;
+  if (!reallyQuit && scheduled()) return toTray();
   const running = downloads.filter(d => d.state === 'downloading').length;
   if (running && (await dialog.showMessageBox(...ownWin(), { type: 'question', buttons: ['Close anyway', 'Keep open'], defaultId: 1, cancelId: 1, title: 'Novella', message: running > 1 ? `${running} downloads are still running.` : 'A download is still running.', detail: 'Closing Novella stops it.' })).response !== 0) return;
   clearTimeout(pushTabs.timer);
@@ -771,6 +855,15 @@ globalThis.chrome = {
   action: { onClicked: event(clickListeners) },
   // what only a browser can do for her: real key presses, true full screen, her own dashboard
   nova: {
+    // Nova on the phone (phone.js): the user's own mobile for questions while they're away, a guardian's for a second yes
+    phone: {
+      who: role => phoneLib.ready(phoneKeys(), phoneOf(role)) ? (role === 'guardian' ? areas.local.guardian?.name || 'your guardian' : 'you') : '',
+      ask: (role, text, signal) => phoneCall(role, text, true, signal),
+      warn: text => phoneCall('guardian', text, false),
+      tell: text => phoneCall('me', text, false),
+      away: () => ['idle', 'locked'].includes(electron.powerMonitor.getSystemIdleState(120)), // no keys or mouse for 2 minutes, or the screen is locked
+    },
+    whatsapp: { ready: () => wa.status === 'ready', send: waSend },
     exec: code => runCode(code),
     extensions: { install: extensions.install, check: extensions.check, list: extensions.list, remove: extensions.remove },
     groups: (op, name, tabId) => groupOp(op, name, tabId),
@@ -1841,7 +1934,13 @@ ipcMain.handle('internal', async (e, m) => {
   if (m.op === 'me') return isMe(e.sender) ? meOp(m) : null;
   switch (m.op) {
     case 'get': return area(m.area === 'session' ? 'session' : 'local').get(m.keys);
-    case 'set': return area(m.area === 'session' ? 'session' : 'local').set(m.obj);
+    case 'set': if (m.obj && 'guardian' in m.obj) throw new Error('not allowed'); return area(m.area === 'session' ? 'session' : 'local').set(m.obj);
+    case 'guardian-set': return setGuardian(m.guardian || null);
+    case 'wa-link': { if (wa.proc && wa.status !== 'ready') wa.proc.kill(), (wa.proc = null); return waStart(true) ? { ok: true } : { ok: false, why: 'First type your own mobile under "Your phone" and press Enter: Nova only talks to that number.' }; }
+    case 'wa-status': return { status: wa.status, qr: wa.qr, why: wa.why, self: wa.self };
+    case 'wa-unlink': { if (wa.proc) wa.proc.postMessage({ type: 'unlink' }); else fs.rmSync(WA_FILE(), { force: true }); wa.status = 'off'; return true; }
+    case 'wa-test': return waSend('Hello from Nova. WhatsApp works.');
+    case 'phone-test': return phoneCall(m.role === 'guardian' ? 'guardian' : 'me', `Hello, this is Nova. This is a test call. If you can hear me, say yes.`, true);
     case 'open': return m.newTab ? newTab(m.url, { activate: !m.background, opener: m.background ? t : null }) && true : (t ? (t.view.webContents.loadURL(resolve(m.url)), true) : false);
     case 'say': return toBrain({ type: 'heard', text: String(m.text || '').slice(0, 500), typed: true });
     case 'tasks': return toBrain({ type: 'getTasks' });
@@ -1944,6 +2043,7 @@ app.whenReady().then(async () => {
   // she waits for her name unless the user said "stay on": people talk near her, and everything she hears could become a task
   if (!areas.local.wakeChosen) areas.local.wake = 'on';
   startWake();
+  setTimeout(() => waStart(), 5000); // a linked WhatsApp comes back by itself
   // `npm run demo`: back to the settings the demo expects, keeping logins (they live in the browser profile, not here)
   if (process.argv.includes('--demo-reset')) Object.assign(areas.local, { lang: 'en-IN', narrate: 'on', tier: 'smart', rate: '1', wake: 'on', wakeChosen: false, views: {} }), persist();
   watchDownloads(session.fromPartition('persist:nova'));

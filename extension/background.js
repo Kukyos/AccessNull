@@ -1039,7 +1039,10 @@ async function startBackground(goal, rec = null, extra = '') {
       const answered = new Promise(resolve => (pending = { kind: 'confirm', resolve, job }));
       await show('confirm', `${label}: ${question}`);
       speak(`About “${label}”: ${question}`);
-      const ok = await Promise.race([answered, sleep(60000).then(() => { if (pending?.job === job) pending = null; return false; })]);
+      const line = new AbortController();
+      const ok = await Promise.race([answered, byPhone(`About ${label}: ${question}`, job, line.signal, rec)]);
+      line.abort(); // answered at the computer first: the phone stops ringing
+      if (pending?.job === job) pending = null;
       Object.assign(rec, { state: 'working', step: ok ? 'On it.' : 'Stopped there.' }); publish();
       if (running) show(before.state, before.text); else show('done', ok ? 'On it.' : 'Okay, not doing that.');
       return ok;
@@ -1052,7 +1055,10 @@ async function startBackground(goal, rec = null, extra = '') {
       const answered = new Promise(resolve => (pending = { kind: 'ask', resolve, job }));
       await show('ask', `${label}: ${question}`);
       speak(`About “${label}”: ${question}`);
-      const reply = await Promise.race([answered, sleep(60000).then(() => { if (pending?.job === job) pending = null; return '(no answer: finish now with done)'; })]);
+      const line = new AbortController();
+      const reply = await Promise.race([answered, (rec.via === 'whatsapp' ? byChat(question, job, line.signal) : sleep(60000).then(() => '')).then(t => t || '(no answer: finish now with done)')]);
+      line.abort();
+      if (pending?.job === job) pending = null;
       Object.assign(rec, { state: 'working', step: 'Thanks.' }); publish();
       if (running) show(before.state, before.text);
       return reply;
@@ -1061,12 +1067,22 @@ async function startBackground(goal, rec = null, extra = '') {
     background: true,
     aborted: () => job.abort,
     words: stripBackground(goal), // without `extra`, which can quote a page
+    // a monitor that has done its job switches itself off; adding automations stays with the user, in a main task
+    triggerOp: a => a.op === 'remove' ? io.triggerOp(a) : Promise.resolve('FAILED: a background task can only remove an automation, not add one'),
+    triggers: io.triggers,
     inbox: job.inbox,
     own: text => sayMine(text, { wait: true }),
     set: setSetting,
   };
   trace('task', { goal: `[background] ${goal}` });
   const alive = setInterval(() => chrome.runtime.getPlatformInfo(), 20000); // the extension's worker stays up for it
+  // a time budget: a check that runs every 30 minutes must never sit on a page for ever. Waiting for the user's yes doesn't count.
+  const budget = (rec.repeat || rec.auto ? 5 : 20) * 60000;
+  let used = 0, tick = Date.now();
+  const watch = setInterval(() => {
+    const now = Date.now(); if (rec.state !== 'asking') used += now - tick; tick = now;
+    if (used > budget && !job.abort) { job.abort = true; rec.step = `Ran out of time (${budget / 60000} minutes), so I stopped.`; trace('log', { level: 'bg', text: `[bg ${rec.id}] out of time` }); }
+  }, 5000);
   try {
     await run(stripBackground(goal) + extra, settings, jio);
   } catch (e) {
@@ -1075,15 +1091,17 @@ async function startBackground(goal, rec = null, extra = '') {
     console.error(e);
   } finally {
     job.ended = true;
-    clearInterval(alive);
+    clearInterval(alive); clearInterval(watch);
     chrome.nova?.busy?.(job.tab, false);
     rec.state = job.abort ? 'stopped' : rec.failed ? 'error' : 'done';
     rec.ended = Date.now();
-    if (job.abort && rec.step !== 'Its tab was closed.') rec.step = 'Stopped.';
+    if (job.abort && !/^(Its tab was closed|Ran out of time)/.test(rec.step)) rec.step = 'Stopped.';
     rec.ended = Date.now();
     publish();
     trace('end', { text: `[bg ${rec.id}]` });
-    if (rec.repeat) { if (!/^nothing new\b/i.test(rec.step)) rec.repeat.last = rec.step; chrome.tabs.remove(job.tab).catch(() => {}); bgJobs.delete(job.tab); } // a repeating check leaves no tabs behind
+    if (rec.via === 'whatsapp') chrome.nova?.whatsapp?.send(`Nova: ${rec.step}`);
+    // a repeating check that found nothing leaves no tabs behind; one that found something keeps its tab (a held booking, a QR)
+    if (rec.repeat) { if (!/^nothing new\b/i.test(rec.step)) rec.repeat.last = rec.step; else chrome.tabs.remove(job.tab).catch(() => {}); bgJobs.delete(job.tab); }
     else if (!job.abort) chrome.nova?.notify?.('Nova', `${label}: ${rec.step}`);
     const next = bgQueue.shift();
     if (next) startBackground(next.goal, next, next.extra); // cancelling one errand doesn't cancel the next ("stop everything" empties the queue)
@@ -1097,6 +1115,80 @@ async function switchTo(tabId) {
   if (!to) return false;
   await chrome.tabs.update(to.id, { active: true });
   return true;
+}
+
+// Nobody answered a background question at the computer: it goes to the user's own phone (browser/phone.js), straight away if
+// they're away from the computer, else after 45 s. Without a phone line, 60 s of silence is a no, as before.
+async function byPhone(question, job, signal, rec) {
+  if (rec.via === 'whatsapp') return byChat(`${question} Reply yes or no.`, job, signal).then(t => yesNo(t) === true);
+  const phone = chrome.nova?.phone;
+  if (!phone || !(await phone.who('me'))) return sleep(60000).then(() => false);
+  if (!(await phone.away())) await sleep(45000);
+  if (signal.aborted || pending?.job !== job) return false; // answered (or stopped) meanwhile
+  Object.assign(rec, { step: 'Calling your phone…' }); publish();
+  trace('log', { level: 'bg', text: `[bg ${rec.id}] calling the user's phone` });
+  const r = await phone.ask('me', `Hello, this is Nova. ${question}`, signal);
+  trace('log', { level: 'bg', text: `[bg ${rec.id}] phone: ${r.why}` });
+  if (r.ok && pending?.job === job) speak('You said yes on the phone. Carrying on.');
+  return r.ok;
+}
+
+// WhatsApp (browser/whatsapp-worker.js): only the owner's messages arrive here, handled like a spoken command:
+// stop, "what are you doing", settings and quick browser commands at once; an answer to a question Nova asked on WhatsApp
+// resolves it; anything else is a new errand, done in the background, with its answer (and screenshots) sent back.
+const chatWaits = new Set();
+const CHAT_NOTE = ' (The user sent this from WhatsApp on their phone: they are away from the computer. Your final answer is sent back to them on WhatsApp automatically, so keep it short and don\'t send it again yourself. When the page itself is the answer or they must see it (a QR code to pay, seats, a result card, a human check), use the whatsapp action with screenshot true.)';
+async function fromChat(text) {
+  trace('heard', { text: `[WhatsApp] ${text}` });
+  const reply = m => chrome.nova?.whatsapp?.send(`Nova: ${m}`);
+  const t = text.toLowerCase().replace(/[.!?,;:]+$/, '').trim();
+  const mine = [...bgJobs.values()].filter(j => !j.ended && j.rec.via === 'whatsapp');
+  // stop comes before the answer to a waiting question: "stop" ends the errand, it isn't the answer
+  if (isStop(t) && !(await voiceSettingMatch(t))) { // "stop narrating" is a setting
+    if (/\b(all|everything|every ?thing)\b/.test(t)) stopAll('everything');
+    const queued = bgQueue.filter(q => q.via === 'whatsapp');
+    for (const q of queued) bgQueue.splice(bgQueue.indexOf(q), 1), Object.assign(q, { state: 'stopped', step: 'Cancelled.' });
+    for (const j of mine) j.abort = true;
+    for (const w of [...chatWaits]) w('stop');
+    publish();
+    if (!mine.length) reply(queued.length ? 'Cancelled.' : 'Nothing to stop.'); // a running one says "Stopped." when it ends
+    return;
+  }
+  const w = [...chatWaits][0];
+  if (w) return w(text);
+  if (/^(what are you doing|what'?s happening|status|where are you|are you done|how'?s it going)\b/.test(t)) {
+    const busy = [...[...bgJobs.values()].filter(j => !j.ended).map(j => j.rec), ...bgQueue];
+    return reply(busy.length ? busy.map(r => `${shortGoal(r.goal)}: ${r.step}`).join('\n') : 'Nothing running right now.');
+  }
+  const chat = smallTalk(t);
+  if (chat) return reply(chat);
+  // "send me a screenshot": the tab on the screen right now; a private page (bank, mail, passwords) never leaves the computer
+  if (/^((send|show) me |take )?(a )?(screenshot|screen ?shot|picture of (the|my) screen)( of (the|my|this) (screen|page|tab))?( please)?$/.test(t)) {
+    const tab = await activeTab();
+    if (!tab || !aiMayRead(tab)) return reply("The page on the screen is private, so I won't send a picture of it.");
+    return chrome.nova?.whatsapp?.send(`Nova: ${tab.title || 'Your screen'}`, tab.id);
+  }
+  // settings and quick browser commands work as if spoken (only the ones that never wait for a yes at the computer)
+  // the safety gate is switched off only at the computer: a stolen phone or a hijacked linked device must not be able to
+  if (SETTING_CMDS[0][0].test(t)) return reply('Turning off my confirmations only works at the computer.');
+  const was = ui;
+  if ((await voiceSetting(t)) || (await quick(t, true))) return reply(ui !== was && ui.text ? ui.text : 'Done.');
+  if (!(await getSettings()).apiKey) return reply("I can't do that yet: add an AI API key in Nova's settings first.");
+  const rec = addTask(text, 'queued', 'From WhatsApp');
+  rec.via = 'whatsapp';
+  reply([...bgJobs.values()].filter(j => !j.ended).length >= BG_MAX ? 'Queued: two errands are running, this starts after one finishes.' : 'On it.');
+  startBackground(text, rec, CHAT_NOTE);
+}
+// a question to the owner on WhatsApp; their next message is the answer. 10 minutes, then it counts as no answer.
+async function byChat(question, job, signal) {
+  const sent = await chrome.nova?.whatsapp?.send(`Nova: ${question}`);
+  if (!sent?.ok) return sleep(60000).then(() => '');
+  return new Promise(res => {
+    const done = t => { chatWaits.delete(done); res(t); };
+    chatWaits.add(done);
+    signal?.addEventListener('abort', () => done(''));
+    setTimeout(() => done(''), 10 * 60000);
+  });
 }
 
 // "every 15 minutes, check my mail for job replies": the same errand again and again, speaking only when something changed
@@ -1382,6 +1474,7 @@ chrome.runtime.onMessage.addListener((msg, sender, reply) => {
   if (msg.target === 'offscreen') return;
   if (msg.type === 'heard') heard(msg.text, msg.typed);
   else if (msg.type === 'confirm') answer(!!msg.ok);
+  else if (msg.type === 'chat') fromChat(msg.text);
   else if (msg.type === 'stop') stopAll(msg.all ? 'all' : '');
   else if (msg.type === 'close') setListening(false);
   else if (msg.type === 'toggle') toggle();

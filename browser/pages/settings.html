@@ -168,6 +168,49 @@ section('nova', 'Nova',
   card('Personality', 'How she talks to you.', persona, 'be more cheerful'),
   card('What she remembers about you', 'She uses these when she plans. Nothing here leaves the computer except inside her requests.', el('div', {}, prefs, addPref), 'remember that I like indie music'));
 
+// Phone and guardian (browser/phone.js). Numbers stay in the encrypted store; a call carries only Nova's question.
+const tidyNum = v => v.replace(/[\s()-]/g, '');
+const myPhone = el('input', { class: 'input', type: 'tel', placeholder: '+91 98765 43210', 'aria-label': 'Your mobile number', style: 'flex:1' });
+const gName = el('input', { class: 'input', placeholder: 'Their name', 'aria-label': 'Guardian name', maxlength: 30, style: 'flex:1' });
+const gPhone = el('input', { class: 'input', type: 'tel', placeholder: '+91 …', 'aria-label': 'Guardian mobile number', style: 'flex:1' });
+const phoneMsg = el('p', { class: 'muted', role: 'status', 'aria-live': 'polite' }), gMsg = el('p', { class: 'muted', role: 'status', 'aria-live': 'polite' });
+const testCall = async (role, out) => { out.textContent = 'Calling… answer and say yes.'; const r = await N.call('phone-test', { role }); out.textContent = r.ok ? 'It works: Nova heard your yes.' : `That didn't work: ${r.why}.`; };
+myPhone.onchange = async () => { const v = tidyNum(myPhone.value); if (v && !/^\+\d{8,15}$/.test(v)) return (phoneMsg.textContent = 'Use the full number with the country code, like +91 98765 43210.'); await set({ phone: v }); phoneMsg.textContent = v ? 'Saved.' : 'Removed.'; };
+async function saveGuardian(remove) {
+  gMsg.textContent = 'One moment…';
+  const r = await N.call('guardian-set', { guardian: remove ? null : { name: gName.value.trim(), phone: tidyNum(gPhone.value) } });
+  gMsg.textContent = r.ok ? (remove ? 'Guardian removed.' : 'Saved. Payments, messages and bookings now need their yes too.') : r.why;
+  drawPhone();
+}
+async function drawPhone() {
+  const { phone, guardian } = await get(['phone', 'guardian']);
+  myPhone.value = phone || '';
+  gName.value = guardian?.name || ''; gPhone.value = guardian?.phone || '';
+}
+// WhatsApp: Nova talks to "Your phone" only. Linked by a pairing code typed into WhatsApp > Linked devices > Link with phone number.
+const waQr = el('img', { alt: 'QR code to link Nova\'s WhatsApp: scan it from the spare phone, WhatsApp > Linked devices > Link a device', width: 220, height: 220, hidden: true, style: 'display:block;margin:10px 0;background:#fff;border-radius:8px' });
+const waMsg = el('p', { class: 'muted', role: 'status', 'aria-live': 'polite' });
+let waPoll;
+async function drawWa() {
+  const s = await N.call('wa-status');
+  waQr.hidden = s.status !== 'scan'; if (s.qr) waQr.src = s.qr;
+  waMsg.textContent = s.status === 'ready' ? (s.self ? 'Linked, but to your own number: she will write in "Message yourself", with no notification. Link a spare number for notifications.' : 'Linked. Message Nova there, and she answers there.') : s.status === 'scan' ? 'On the spare phone: WhatsApp > Linked devices > Link a device, and scan this code. It changes every 20 seconds.'
+    : s.status === 'starting' || s.status === 'reconnecting' ? 'Connecting…' : s.why ? `Not linked (${s.why}).` : 'Not linked.';
+  clearTimeout(waPoll); if (/starting|scan|reconnecting/.test(s.status)) waPoll = setTimeout(drawWa, 2000);
+}
+const waCard = card('WhatsApp', 'Nova needs a WhatsApp account of her own (a spare SIM). Press Link and scan the code from that phone (WhatsApp > Linked devices). Then message Nova from your phone, and get her answers, payment QR codes and questions there. She only reads and writes your chat with her. It uses an unofficial WhatsApp client, so WhatsApp may ban that number: link a spare number if you can. Linked to your own WhatsApp, she uses your "Message yourself" chat.', el('div', {},
+    el('div', { class: 'row' }, el('button', { class: 'btn', text: 'Link', onclick: async () => { const r = await N.call('wa-link'); if (!r.ok) waMsg.textContent = r.why; else drawWa(); } })), waQr,
+    el('div', { class: 'row', style: 'margin-top:8px' }, el('button', { class: 'btn', text: 'Send a test', onclick: async () => { const r = await N.call('wa-test'); waMsg.textContent = r.ok ? 'Sent. Check WhatsApp.' : `Not sent: ${r.why}.`; } }), el('button', { class: 'btn danger', text: 'Unlink', onclick: async () => { await N.call('wa-unlink'); drawWa(); } })), waMsg));
+drawWa();
+section('phone', 'Phone and guardian',
+  card('Your phone', 'Your own mobile. Nova calls it and messages it on WhatsApp. When she is working in the background and needs a yes while you\'re away from the computer, she calls you. Say yes or no on the call.', el('div', {},
+    el('div', { class: 'row' }, myPhone, el('button', { class: 'btn', text: 'Test call', onclick: () => testCall('me', phoneMsg) })), phoneMsg)),
+  waCard,
+  card('Guardian', 'Someone you trust: a son, daughter or friend. Before Nova pays, sends or books anything, she calls them for a second yes. If a page pretends to be a bank or the police, she refuses and tells them. Changing or removing the guardian needs their yes on the phone.', el('div', {},
+    el('div', { class: 'row' }, gName, gPhone),
+    el('div', { class: 'row', style: 'margin-top:8px' }, el('button', { class: 'btn', text: 'Save guardian', onclick: () => saveGuardian(false) }), el('button', { class: 'btn', text: 'Test call', onclick: () => testCall('guardian', gMsg) }), el('button', { class: 'btn danger', text: 'Remove', onclick: () => saveGuardian(true) })), gMsg)));
+drawPhone();
+
 // Privacy
 const perms = list('perms'), sites = list('sites'), views = list('views');
 const keep = el('select', { class: 'input', 'aria-label': 'Keep the conversation log for' }, ...[['0', 'Keep nothing'], ['1', 'One day'], ['7', 'A week'], ['30', 'A month']].map(([v, t]) => el('option', { value: v, text: t })));

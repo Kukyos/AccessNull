@@ -78,7 +78,8 @@ await part('main: which hearing is used', () => {
   m.c.vid.live = { on: true }; check('on: the loudness detector sends nothing', m.go(), []); m.c.vid.live = { on: false }; check('failed or turned off: back at once', m.go(), ['pcm', 'commit']);
   m.c.vid.cal = { active: true }; check('while calibrating nothing is sent', m.go(), []);
   check('frames only from the shell, and only when asked for', /if \(e\.sender !== shell\?\.webContents\) return;\n  if \(!vid\.cal\.active && \(vid\.enrol \|\| !ears\.on \|\| !vid\.live\.on( \|\| ptt\.held)?\)\) return;/.test(M), true);
-  check('pages never get the print by broadcast', /'voicePrint', 'voicePrintCal'\]\.includes/.test(M), true);
+  check('pages never get the print by broadcast', /'voicePrint', 'voicePrintCal'(, '\w+')*\]\.includes/.test(M), true);
+  check('pages never get phone numbers by broadcast', /'phone', 'guardian'\]\.includes/.test(M), true);
 });
 // long-running: a TV on all day must not grow memory or cost
 await part('hours of it', () => { const h = createHearing({ print: [1], config: good.config, detect: () => true, embed: () => [0.1] }); let max = 0; for (let i = 0; i < 36000; i++) max = Math.max(max, h(loud).send.length); check('an hour of someone else', max, 0); });
