@@ -25,6 +25,7 @@ Releases: cut a GitHub release **only from a build Armaan has approved in chat**
 
 ## Map
 - `extension/agent.js`: loop, planner + vision calls (Groq), safety gate (`IRREVERSIBLE`, `needsConfirm`), offline matcher (`matchLabel`), snapshot compaction, tab plumbing
+- `extension/rules.js`: the safety policy in code (levels, labels, data between sites, private tabs). Words: `docs/SAFETY.md`; keep both in step
 - `extension/background.js`: the brain in the service worker: routing what was heard, quick commands, confirm/ask, pill state, `trace` in storage.session. `self.__accessnull` exposes hooks for DevTools / the demo recorder.
 - `extension/content.js`: glass pill (shadow DOM), speech recognition, snapshot, marks, actions (incl. batch `fill`), React-safe `setValue`, `isSecret`. Must stay stateless (asks the brain with `hello` on load).
 - `extension/offscreen.js` + `voice.js`: voice out (ElevenLabs â†’ browser fallback)

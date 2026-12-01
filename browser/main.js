@@ -221,7 +221,7 @@ function info(t) {
   const z = t.asleep; // a sleeping tab still shows what it was
   return { id: t.id, windowId: 1, active: t.id === activeId, url: z?.url || wc.getURL() || t.pending || START, title: z?.title || wc.getTitle(), status: !z && (wc.isLoading() || t.waiting) ? 'loading' : 'complete', lastAccessed: t.seen,
     favicon: z?.favicon || t.favicon, canBack: wc.navigationHistory.canGoBack(), canForward: wc.navigationHistory.canGoForward(),
-    audible: wc.isCurrentlyAudible(), muted: wc.isAudioMuted(), busy: !!t.busy, private: !!t.private, asleep: !!z,
+    audible: wc.isCurrentlyAudible(), muted: wc.isAudioMuted(), busy: !!t.busy, private: !!t.private, aiOk: !!t.aiOk, asleep: !!z,
     pinned: !!t.pinned, group: t.group || null, groupName: groups.get(t.group)?.name || null,
     shown: failedUrl(wc.getURL()), blocked: t.blocked?.length || 0, internal: internalName(z?.url || wc.getURL() || t.pending), start: (z?.url || wc.getURL() || t.pending || START).startsWith(START) };
 }
@@ -798,6 +798,7 @@ globalThis.chrome = {
     mute(tabId, on) { tabs.find(x => x.id === tabId)?.view.webContents.setAudioMuted(on); pushTabs(); },
     notify(title, body) { if (Notification.isSupported() && !process.env.NOVA_QUIET) new Notification({ title, body: body.slice(0, 200), icon: path.join(HERE, 'icon.png'), silent: true }).show(); },
     async reopen() { const c = closed.pop(); if (!c) return null; newTab(c.url); return c.title || c.url; },
+    allowPrivate(tabId) { const t = tabs.find(x => x.id === tabId); if (t) t.aiOk = true; }, // the user said yes: Nova may read this private tab, until it closes
     async privateTab() { newTab(START, { private: true }); },
     // find on the page: highlight it the browser's way, and give back the sentences it's in, to read out
     async find(tabId, q) {
@@ -817,7 +818,7 @@ globalThis.chrome = {
       if (r.count) wc.findInPage(q);
       return r;
     },
-    downloads: () => downloads.slice(-3).map(({ name, state, percent }) => ({ name, state, percent })),
+    downloads: () => downloads.filter(d => !d.priv).slice(-3).map(({ name, state, percent }) => ({ name, state, percent })),
     skills,
     openDownloads: () => desktop.openPath(features.downloadDir()),
     async openDashboard(hash = 'nova') { openPage('settings', hash); },
@@ -837,7 +838,7 @@ ipcMain.handle('storage-set', (_e, name, obj) => areas[name] && area(name).set(o
 // ---------- exec: Nova's free hand. The planner writes JavaScript that runs here, in the browser's main process, with the
 // browser's own parts in scope, so anything the user could do (and more) she can work out and do herself, then check it worked.
 // Secrets stay out of reach: her output goes back into the prompt, so keys, the password vault and the encrypted store must never be readable.
-// ponytail: a deny-list, not a sandbox; the security audit decides what she keeps
+// ponytail: a deny-list, not a sandbox (it is easy to get round): what protects the user is that every run asks them first (rules.js)
 const SECRET = /keys\.local\.json|vault\.bin|nova-storage|airouter|elevenlabs|\.env\b|Login Data|Cookies|Local State|safeStorage/i;
 // her skills folder is read-only here: a new or changed skill goes through her "skill save" step, which the user confirms
 const WRITES = /^(writeFile|appendFile|write|mkdir|rm|rmdir|unlink|rename|copyFile|cp|symlink|link|truncate|createWriteStream|chmod|utimes)(Sync)?$/; // ponytail: fs.open with 'w' still slips through; exec is a deny-list anyway
@@ -908,13 +909,15 @@ function wordTimes(a) {
   if (w) out.push({ w, t });
   return out;
 }
+// in front of a private tab she wasn't let into, what she says may be off that page: the computer's own voice says it, so it isn't sent anywhere
+const privateFront = () => { const t = active(); return !!t?.private && !t.aiOk; };
 function speak(text, settings = {}) {
-  const gen = hushed;
+  const gen = hushed, local = !!settings.localVoice || privateFront();
   voiceQueue = voiceQueue.then(async () => {
     if (gen !== hushed || !text) return;
     let audio = null, words = null, align = null;
     // automated test runs (NOVA_DEBUG / NOVA_QUIET) use the free system voice: ElevenLabs credits are only spent when a person runs Novella
-    if (settings.elevenKey && !process.env.NOVA_DEBUG && !process.env.NOVA_QUIET) {
+    if (settings.elevenKey && !local && !process.env.NOVA_DEBUG && !process.env.NOVA_QUIET) {
       try {
         // with-timestamps: the same voice, plus when each character is spoken, so the ticker shows each word as she says it
         const res = await netFetch(`https://api.elevenlabs.io/v1/text-to-speech/${settings.voiceId || 'cgSgspJ2msm6clMCkdW9'}/with-timestamps?output_format=mp3_44100_128`, {
@@ -1482,7 +1485,7 @@ function watchDownloads(ses, priv = false) {
       const kb = item.getReceivedBytes() / 1024;
       d.size = kb > 1024 ? `${(kb / 1024).toFixed(1)} MB` : `${Math.round(kb)} KB`;
       save();
-      toBrain({ type: 'downloaded', name: d.name, folder: path.basename(dir), ok: state === 'completed', size: kb > 1024 ? `${(kb / 1024).toFixed(1)} MB` : `${Math.round(kb)} KB` });
+      toBrain({ type: 'downloaded', priv, name: priv ? 'a file from a private tab' : d.name, folder: path.basename(dir), ok: state === 'completed', size: kb > 1024 ? `${(kb / 1024).toFixed(1)} MB` : `${Math.round(kb)} KB` });
     });
   });
 }

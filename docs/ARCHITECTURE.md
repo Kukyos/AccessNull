@@ -93,7 +93,9 @@ Numbers are hidden by default; the agent works from the snapshot list without dr
 
 ## Safety
 
-- **Gate in code**: `IRREVERSIBLE` regex on the target element's label (pay, order, buy, checkout, submit, send, delete, book, transfer, subscribe, post…) or `risky: true` from the model → spoken confirmation. Either one triggers it.
+The policy, its four levels and the known limits: [SAFETY.md](SAFETY.md).
+
+- **Gate in code** (`rules.js`): every step has a level (free, ask, always, never) from the element's name, the kind of step and the address. `risky: true` from the model can raise it, never lower it.
 - **Secrets**: `content.isSecret` refuses typing into password / card / CVV / OTP fields, whatever the model asks.
 - **Stop**: saying "stop" (also "ruko", "bas"), Esc, or the Stop button aborts the loop and cuts the voice.
 - **Echo guard** (`isEcho`): the mic hears AccessNull's own voice. While a confirmation is waiting, anything heard during or within 1.2 s after its speech is discarded, so an echoed question can never count as "yes". Otherwise, phrases that mostly repeat its last line are dropped. "Stop" always gets through.

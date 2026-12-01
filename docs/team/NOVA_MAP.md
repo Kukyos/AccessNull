@@ -55,7 +55,7 @@ Swept on 1 Dec 2026 (branch `feature/voices`): every Settings card, toolbar butt
 | Voice ID on/off | "only listen to me", "listen to everyone" | `set voiceid` | |
 | Voice ID enrolment | "learn my voice" opens the page. Reading the sentences is the user's job | | |
 | ★ Voice ID strictness | Planner only | `set voiceidstrict` | |
-| Ask before risky steps | "just do what I say" | Refused for the planner on purpose: only the user can turn it off | |
+| Ask before risky steps | "just do what I say" | Refused for the planner on purpose: only the user can turn it off. Quietens small things only: see `docs/SAFETY.md` | |
 | Narrate | "work quietly", "keep me posted" | `set narrate` | |
 | Read site notifications | "read out notifications" | `set notes` | |
 | Quick / Careful model | "use a smarter model" | `set model` | |
