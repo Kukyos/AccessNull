@@ -6,6 +6,8 @@ Say what you want done: *"find me a steel water bottle under 300 rupees and chec
 
 Built for **wHACKiest 2026 · Track 2: Beyond the Browser** by Team null (A M Armaan, Karunya University).
 
+The browser is called Novella. This repository and the Chrome/Edge extension are still named AccessNull.
+
 ## What Nova does
 
 | | |
@@ -21,14 +23,17 @@ Built for **wHACKiest 2026 · Track 2: Beyond the Browser** by Team null (A M Ar
 | **Yours** | Rename her ("call yourself Aria"), change her personality, language (English, Hindi, Tamil, Kannada, Telugu), speed and how much she talks, by voice or on her dashboard. She remembers your preferences. |
 | **You can see what she's doing** | Live captions of what she heard and said, and floating task pills for everything you asked. |
 | **Transparent** | A dashboard shows your live Speko balance, model use, memory, saved looks and sign-ins; a transcript of everything is kept on your computer. |
+| **Messages and calls** | Nova can send you WhatsApp messages (you link your account by scanning a QR code from your phone) and phone a number to say one thing and hear a yes or no, placed through Speko. |
+| **Your own numbers** | Spending, water, steps, sleep, mood, weight, workouts and study time, said or typed to Nova, or imported from a file you pick (a bank statement, a health export). Kept in an encrypted file on this computer. Totals go to the AI only after you say yes. |
+| **Moves in from other browsers** | Bookmarks from Chrome and Edge. On Windows, sign-ins from Vivaldi, Brave and Opera (cookies and saved passwords). |
 
 ## Skills
 
 Nova ships with built-in skills in `browser/skills/`, each a `SKILL.md` file she reads when a request needs it:
 
-- **Browser:** `novella-demo` (a live tour of Novella), `restyle-browser` (designs a new look for the browser itself), `chibi-animate` (moves her character), `make-a-skill` (learns a routine from you and saves it).
+- **Browser:** `novella-demo` (a live tour of Novella), `restyle-browser` (designs a new look for the browser itself), `chibi-animate` (moves her character), `make-a-skill` (learns a routine from you and saves it), `monitor-changes` (watches one page on a schedule and acts the moment something changes, e.g. tickets opening).
 - **Learning:** `teacher` (teaches from the page on screen, then quizzes you), `job-ready` (compares a job posting with your proven skills, finds jobs, practises interviews).
-- **Self:** `know-yourself` (trends from your own data), `my-spending` (writes down spending and habits), `morning-briefing` (your morning in one minute, runs at 08:00 on startup).
+- **Self:** `know-yourself` (trends from your own data), `my-spending` (writes down spending and habits), `morning-briefing` (your morning in one minute; can run daily at 08:00 and on startup, once you switch those on).
 - **Apps:** `connected-apps` (works inside apps you connect, such as Notion or Todoist, over MCP).
 
 Skills you teach her are saved on your computer and can be read, changed or deleted on `nova://skills`.
@@ -72,11 +77,13 @@ Accounts use Supabase. Set `VITE_SUPABASE_URL` and `VITE_SUPABASE_PUBLISHABLE_KE
             offscreen document: voice out (ElevenLabs, browser voice fallback)
 ```
 
+The diagram shows the extension. In the browser, the same brain runs in Electron's main process (`browser/main.js`), each page gets `extension/content.js` through `browser/page-preload.cjs`, and the voice line is `browser/shell.js`.
+
 Details: [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md) · Safety: [docs/SAFETY.md](docs/SAFETY.md) · Roadmap: [docs/ROADMAP.md](docs/ROADMAP.md)
 
 ## Stack
 
-- **Browser:** Electron 45 with ES modules and the `ws` package. Speech models run through `sherpa-onnx-node`: a keyword-spotting wake word, Silero voice-activity detection, and CAM++ speaker embeddings for Voice ID.
+- **Browser:** Electron 45 with ES modules and the `ws` package. Speech models run through `sherpa-onnx-node`: a keyword-spotting wake word, Silero voice-activity detection, and CAM++ speaker embeddings for Voice ID. WhatsApp runs through `@whiskeysockets/baileys` (an unofficial client, linked by QR code via `qrcode`) in its own process. Connected apps speak MCP (Streamable HTTP).
 - **Voice:** ElevenLabs for speech-to-text (Scribe) and voice output, with the browser's own voice as fallback.
 - **Brain:** plain JavaScript in `extension/`, shared by the browser and the Chrome/Edge MV3 extension. Planner and vision calls go to any OpenAI-compatible API.
 - **Website:** React 19, TypeScript, Vite 8, Tailwind CSS 4, React Router, GSAP and Lenis for motion, the Atkinson Hyperlegible font, and Supabase (auth and Postgres migrations).
@@ -88,7 +95,7 @@ Details: [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md) · Safety: [docs/SAFETY.md
 browser/      Novella: the Electron browser built around Nova
 product-page/ product website: frontend/ (Vite + React site), backend/ (Supabase migrations)
 extension/    Nova's brain (also runs as a Chrome/Edge MV3 extension)
-nova/         on-device wake-word and speaker models
+nova/         on-device wake-word and speaker models in the repository; the app loads them from browser/models/, which `npm run fetch-model` fills
 voice-lab/    measures and tunes Nova's hearing from recordings
 docs/         architecture, safety policy, roadmap, team notes, bug log. Also notes from AccessPoint, an earlier project whose code isn't in this repo
 .githooks/    optional git hook that suggests a commit message from the staged changes with Claude Code (`git config core.hooksPath .githooks` turns it on)
