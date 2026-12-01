@@ -1,0 +1,68 @@
+<!doctype html><html lang="en"><meta charset="utf-8"><meta name="viewport" content="width=device-width"><title>Calibrate your voice</title>
+<style>
+:root{--bg:#f7f6f3;--fg:#1d1c1a;--dim:#66635c;--line:#d8d4ca;--card:#fff;--hot:#b3261e;--ok:#256b3a}
+@media(prefers-color-scheme:dark){:root{--bg:#171614;--fg:#eeece6;--dim:#a19d93;--line:#3a3833;--card:#201f1c;--hot:#ff8a80;--ok:#82cf98}}
+*{box-sizing:border-box}body{margin:0 auto;max-width:720px;min-height:100vh;padding:40px 16px;background:var(--bg);color:var(--fg);font:17px/1.5 system-ui}
+h1{font-size:20px;margin:0}.dim{color:var(--dim);font-size:15px}#say{font-size:32px;line-height:1.3;min-height:130px;margin:28px 0 12px}
+button{font:inherit;color:inherit;background:var(--card);border:1px solid var(--line);border-radius:8px;padding:8px 16px;cursor:pointer}button:disabled{opacity:.5}:focus-visible{outline:3px solid #4c8bf5;outline-offset:2px}
+#go{font-size:22px;padding:16px 40px;background:var(--fg);color:var(--bg)}#go.on{background:var(--hot)}.row{display:flex;gap:12px;align-items:center;flex-wrap:wrap}
+.bar{height:8px;background:var(--line);border-radius:4px;overflow:hidden;margin:16px 0}.bar i{display:block;height:100%;width:0;background:var(--ok)}.bad{color:var(--hot)}#msg{min-height:54px;margin-top:12px}
+table{border-collapse:collapse;width:100%;margin:16px 0}td,th{text-align:left;padding:8px 6px;border-bottom:1px solid var(--line)}#now{font-size:26px;margin:12px 0}
+</style>
+<div class="row" style="justify-content:space-between"><h1>Calibrate your voice</h1><span class="dim" id="count"></span></div><div class="bar"><i id="prog"></i></div>
+<div id="say"></div><div class="bar"><i id="level"></i></div>
+<div class="row"><button id="go">Start</button><button id="back">Redo the last one</button><button id="wipe">Delete everything</button></div><div id="msg" role="status"></div>
+<div id="out" hidden><div id="result"></div><h1>Try it</h1><p class="dim">Talk, then play the video. Nothing you say here is saved.</p>
+<button id="live">Start listening</button> <label class="dim"><input type="checkbox" id="scribe"> show the words (sends what gets through to ElevenLabs, costs credits)</label><div id="now"></div><div id="heard" class="dim"></div></div>
+<p class="dim">Recordings stay on this computer, in voice-lab/data.</p>
+<script type="module">
+import { STEPS } from '/steps.mjs';
+const $ = id => document.getElementById(id), el = (t, x) => Object.assign(document.createElement(t), { textContent: x });
+let i = 0, rec = null, busy = false, result = null, sure = 0, live = null;
+const msg = (t, bad) => { $('msg').textContent = t; $('msg').className = bad ? 'bad' : ''; };
+async function api(method, url, body) { const r = await fetch('/api/' + url, { method, body, headers: { 'x-voice-lab': '1' } }), j = await r.json(); if (!r.ok) throw new Error(j.error); return j; }
+async function mic(onFrame) {
+  const stream = await navigator.mediaDevices.getUserMedia({ audio: { echoCancellation: true, noiseSuppression: true, autoGainControl: true, channelCount: 1 } }), ctx = new AudioContext({ sampleRate: 16000 });
+  await ctx.audioWorklet.addModule('/mic-worklet.js'); const node = new AudioWorkletNode(ctx, 'pcm');
+  node.port.onmessage = ({ data }) => { $('level').style.width = Math.min(100, data.rms * 500) + '%'; onFrame(new Int16Array(data.pcm)); };
+  ctx.createMediaStreamSource(stream).connect(node);
+  return async () => { stream.getTracks().forEach(t => t.stop()); await ctx.close(); $('level').style.width = 0; };
+}
+function draw() {
+  const s = STEPS[i]; $('count').textContent = s ? `${i + 1} of ${STEPS.length}` : ''; $('prog').style.width = i / STEPS.length * 100 + '%'; $('go').classList.toggle('on', !!rec); $('back').disabled = !i || !!rec || busy;
+  $('out').hidden = !result || !!s;
+  $('say').textContent = !s ? (result ? 'Calibrated' : 'All recorded. Press Calibrate.') : s.kind === 'line' ? (s.noisy ? 'Keep the video playing. ' : '') + `Say: “${s.show}”` : s.show;
+  $('go').hidden = !s && !!result; $('go').textContent = rec ? (rec.s.secs ? 'Recording…' : 'Done') : s ? 'Start' : 'Calibrate';
+  if (s && !rec && !$('msg').textContent) msg(s.show.includes('…') ? 'Pause for a second at each …' : s.kind === 'line' ? 'Press Start, say the line, press Done. The space bar works too.' : '');
+}
+async function stop() { const r = rec; rec = null; await r.off(); const pcm = new Int16Array(r.got.length * 1600); r.got.forEach((f, k) => pcm.set(f, k * 1600)); await api('PUT', 'calib/' + r.s.id, pcm.buffer); result = null; i++; msg(''); }
+async function press() {
+  if (busy || (rec && rec.s.secs)) return; busy = true;
+  try {
+    if (rec) await stop();
+    else if (STEPS[i]) { msg(''); const s = STEPS[i], got = [], r = { s, got }; r.off = await mic(f => { got.push(f); if (s.secs && rec === r) { $('count').textContent = `${Math.max(0, Math.ceil(s.secs - got.length / 10))} s`; if (got.length >= s.secs * 10) { r.s = { ...s, secs: 0 }; press(); } } else if (got.length === 580 && rec === r) press(); }); rec = r; if (s.kind === 'line') msg('Recording. Press Done when you finish.'); }
+    else { msg('Working it out. This takes a minute or so…'); $('go').disabled = true; try { result = await api('POST', 'calib'); msg(''); show(); } finally { $('go').disabled = false; } }
+  } catch (e) { msg(e.message, true); } finally { busy = false; draw(); }
+}
+function show() {
+  const r = result, t = document.createElement('table'), row = (tag, ...c) => { const x = document.createElement('tr'); x.append(...c.map(v => el(tag, v))); t.append(x); };
+  const miss = s => s ? `${s.missed} of ${s.lines}` : 'could not enrol', leak = s => s ? `${s.leak.toFixed(1)} of ${s.them.toFixed(1)} s` : '', split = s => s ? `${s.split + s.noEnd} of ${s.lines}` : '';
+  row('th', '', 'Nova today', 'Nova + Voice ID', 'Calibrated'); row('td', 'You missed or cut short', miss(r.off), miss(r.today), miss(r.after)); row('td', 'Sentences split or never ended', split(r.off), split(r.today), split(r.after)); row('td', 'Other voices let in', leak(r.off), leak(r.today), leak(r.after));
+  $('result').replaceChildren(...r.warn.map(w => Object.assign(el('p', w), { className: 'bad' })), t, Object.assign(el('p', `Tested on lines it wasn't tuned on, mixed with your background recording. Spoken over the real video: ${r.real.filter(x => x.heard).length} of ${r.real.length} heard. Pause before it decides you've finished: ${r.config.pause} s.`), { className: 'dim' }));
+}
+$('go').onclick = press; addEventListener('keydown', e => { if (e.code === 'Space' && !/INPUT|BUTTON/.test(e.target.tagName)) { e.preventDefault(); if (!e.repeat && !$('go').hidden && !live) press(); } });
+$('back').onclick = () => { if (rec || busy || !i) return; i--; result = null; msg(''); draw(); };
+$('wipe').onclick = async () => { if (rec || busy || live) return; if (Date.now() - sure > 4000) { sure = Date.now(); return msg('Click again to delete all your recordings and the result.', true); } try { await api('DELETE', 'calib/all'); i = 0; result = null; sure = 0; msg('Deleted.'); } catch (e) { msg(e.message, true); } draw(); };
+$('live').onclick = async () => {
+  if (live) { const l = live; live = null; $('live').textContent = 'Start listening'; return l.off(); }
+  const l = (live = { off: async () => {} }); let q = Promise.resolve(), n = 0, waiting = 0; $('heard').replaceChildren();
+  try { await api('POST', 'live/start'); const off = await mic(f => { if (live !== l || waiting > 30) return; waiting++; q = q.then(async () => {
+    const r = await api('POST', `live/frame?words=${$('scribe').checked ? 1 : 0}`, f.buffer);
+    $('now').textContent = r.state === 'me' ? 'Hearing you' : r.speech ? (r.state === 'other' ? 'Someone else, ignored' : 'Who is that?') : 'Quiet'; $('now').style.color = r.state === 'me' ? 'var(--ok)' : '';
+    if (r.score != null) $('now').textContent += `  (match ${r.score.toFixed(2)}, needs ${result.config.enter})`;
+    if (r.commit) { const d = el('div', `${++n}. ${r.secs.toFixed(1)} s from you`); $('heard').prepend(d); if (r.id) api('GET', 'live/words?id=' + r.id).then(w => { d.textContent += ': ' + (w.text || w.error || '(no words)'); }).catch(e => { d.textContent += ': ' + e.message; }); }
+  }).catch(e => msg(e.message, true)).finally(() => waiting--); }); if (live !== l) return off(); l.off = off; $('live').textContent = 'Stop listening'; } catch (e) { live = null; msg(e.message, true); }
+};
+try { const s = await api('GET', 'calib'); result = s.result; const k = STEPS.findIndex(x => !s.have.includes(x.id)); i = k < 0 ? STEPS.length : k; if (!s.ready) msg('A model is missing. See the terminal.', true); if (result) show(); } catch (e) { msg(e.message, true); }
+draw();
+</script></html>

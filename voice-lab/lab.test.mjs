@@ -8,6 +8,10 @@ import { transcribe, url, NOVA } from './stt.mjs';
 import { baselineReport } from './report.mjs';
 import { createServer } from './server.mjs';
 import { PROMPTS } from './prompts.mjs';
+import { createHearing, runClip, createDetector } from './pipeline.mjs';
+import { openCalib, calibrate, choose, scenes } from './calibrate.mjs';
+import { STEPS } from './steps.mjs';
+import * as voiceid from '../browser/voiceid.js';
 let bad = 0, n = 0;
 const check = (name, got, want) => { n++; if (JSON.stringify(got) !== JSON.stringify(want)) { bad++; console.log(`FAIL ${name}: got ${JSON.stringify(got)}, want ${JSON.stringify(want)}`); } };
 const part = async (name, f) => { try { await f(); } catch (e) { bad++; console.log(`FAIL ${name}: ${e.stack}`); } };
@@ -144,6 +148,41 @@ await part('smoke: real models', async () => {
   check('the same twice', await run() === one, true);
   const real = createBaseline({ wake: false }), r = real.run(a); check('pieces match the commits', pieces(a, r).length, new Set(r.sent.map(s => s.n)).size);
   console.log('  smoke:', rows.map(x => `${x.voiceId}/${x.wake ? 'wake' : 'open'} lost=[${x.lost}] dropped ${x.total.all.dropped}/${x.total.all.n}`).join('; '));
+});
+
+await part('new hearing: rules', () => {
+  const cfg = { window: 1, enter: 0.6, leave: 0.5, ease: 0.1, pause: 0.8, gate: 0 }, go = (p, c = {}) => runClip(p, { print: [1, 0], config: { ...cfg, ...c }, detect: f => Math.max(...f) > 500, embed: (_k, x) => fakeVoice.embed(x) });
+  const alone = go(seq(quiet(1), tone(2, ME), quiet(2)));
+  check('the user is sent, with a lead-in', [span(alone, 1, 3), Math.min(...alone.sent.map(s => s.frame)), alone.commits.length], [1, 6, 1]);
+  check('never the same frame twice, in order', alone.sent.every((s, i) => !i || s.frame > alone.sent[i - 1].frame), true);
+  const me = go(seq(quiet(1), tone(2, ME), tone(4, OTHER), quiet(1))); check('user first: the bystander is cut off', [span(me, 1, 3), span(me, 4.5, 7), me.commits.length], [1, 0, 1]);
+  const other = go(seq(quiet(1), tone(3, OTHER), tone(3, ME), quiet(2))); check('bystander first: the user still gets through', [span(other, 1, 2.5), span(other, 5, 7)], [0, 1]);
+  check('bystander alone', go(seq(quiet(1), tone(3, OTHER), quiet(2))).sent.length, 0);
+  check('a short word', go(seq(quiet(1), tone(0.4, ME), quiet(2))).commits.length, 1); check('a short word from someone else', go(seq(quiet(1), tone(0.4, OTHER), quiet(2))).sent.length, 0);
+  check('the pause is a setting', [0.8, 1.2].map(pause => go(seq(quiet(1), tone(1, ME), quiet(1), tone(1, ME), quiet(2)), { pause }).commits.length), [2, 1]);
+  check('too faint to be the user', go(seq(quiet(1), tone(2, ME, 0.05), quiet(2)), { gate: 0.1 }).sent.length, 0);
+});
+await part('calibration: checks on each take', async () => {
+  const c = openCalib(path.join(tmp, 'takes'));
+  check('muted', /almost no sound/.test(await fails(() => c.save('t1', quiet(3)))), true); check('too short to enrol', /whole line/.test(await fails(() => c.save('e1', seq(quiet(1), tone(0.5, ME), quiet(1))))), true);
+  check('no background voices', /barely heard/.test(await fails(() => c.save('bg', quiet(20)))), true); check('unknown step', await fails(() => c.save('../x', tone(1, ME))), 'unknown step'); check('nothing kept', c.have(), []);
+  check('not finished', /still missing/.test(await fails(() => calibrate(c))), true);
+});
+await part('calibration: two real voices', async () => {
+  const dir = path.join(LAB, '../browser/models/sherpa-onnx-kws-zipformer-gigaspeech-3.3M-2024-01-01/test_wavs'), bg = readWav(path.join(dir, '0.wav')), me = readWav(path.join(dir, '1.wav')), c = openCalib(path.join(tmp, 'calib'));
+  const bit = (a, n) => seq(quiet(0.6), me.slice(a * RATE, (a + n) * RATE), quiet(0.6)), at = { e1: [0, 3.5], e2: [3.5, 3.5], e3: [7, 3], e4: [10, 2.5], t1: [1, 2], t2: [4.2, 0.6], t3: [8, 2], t4: [5, 1.5], h1: [12.5, 2], h2: [14.6, 0.6], h3: [13.5, 2.5], h4: [14.5, 1.8] };
+  for (const [id, a] of Object.entries(at)) c.save(id, bit(...a));
+  let hiss = 1; const room = Int16Array.from({ length: 6 * RATE }, () => ((hiss = (hiss * 16807) % 2147483647) % 41) - 20); c.save('room', room);
+  const loop = new Int16Array(20 * RATE); for (let i = 0; i < loop.length; i++) loop[i] = bg[i % bg.length] * 0.5; c.save('bg', loop);
+  for (const [id, like] of [['n1', 'h1'], ['n2', 'h4']]) { const p = c.pcm(like); c.save(id, Int16Array.from(p, (v, i) => Math.max(-32768, Math.min(32767, v + loop[i])))); }
+  const t = Date.now(), r = calibrate(c), took = (Date.now() - t) / 1000, show = s => s && `missed ${s.missed}/${s.lines} (alone ${s.aloneMissed}), split ${s.split}, no end ${s.noEnd}, leak ${s.leak.toFixed(1)}/${s.them.toFixed(1)} s`;
+  console.log(`  calibrated in ${took.toFixed(0)} s:`, JSON.stringify(r.config), JSON.stringify(r.measured), r.warn); for (const k of ['off', 'today', 'after']) console.log(`  ${k.padEnd(6)}`, show(r[k]), JSON.stringify(r[k]?.byScene)); console.log('  noisy takes', r.real.map(x => x.heard));
+  check('lets in less than today without Voice ID', r.after.leak < r.off.leak * 0.5, true);
+  check('saved', c.result().config, r.config); const again = calibrate(c); check('the same twice', JSON.stringify([again.config, again.after]) === JSON.stringify([r.config, r.after]), true);
+  // changing what it is tested on must not change what it chose
+  c.save('h1', bit(2, 3)); check('held-out lines do not steer it', JSON.stringify(calibrate(c).config) === JSON.stringify(r.config), true);
+  c.save('t1', bit(2, 2)); check('a new take forgets the old result', c.result(), null);
+  c.clear(); check('deleting leaves nothing', [c.have(), c.result(), fs.readdirSync(path.join(tmp, 'calib', 'calibration'))], [[], null, []]);
 });
 fs.rmSync(tmp, { recursive: true, force: true });
 console.log(bad ? `${bad} FAILED of ${n}` : `ALL PASS (${n} checks)`);

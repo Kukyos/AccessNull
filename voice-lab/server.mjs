@@ -2,9 +2,14 @@
 import http from 'node:http';
 import fs from 'node:fs';
 import path from 'node:path';
-import { LAB, openStore, readWav } from './store.mjs';
-const FILES = { '/': ['record.html', 'text/html'], '/mic-worklet.js': ['../browser/mic-worklet.js', 'text/javascript'], '/prompts.mjs': ['prompts.mjs', 'text/javascript'] };
+import { LAB, FRAME, openStore, readWav } from './store.mjs';
+import { calibrate, openCalib } from './calibrate.mjs';
+import { createDetector, createHearing, ready } from './pipeline.mjs';
+import { transcribe } from './stt.mjs';
+const FILES = { '/': ['calibrate.html', 'text/html'], '/many': ['record.html', 'text/html'], '/steps.mjs': ['steps.mjs', 'text/javascript'], '/mic-worklet.js': ['../browser/mic-worklet.js', 'text/javascript'], '/prompts.mjs': ['prompts.mjs', 'text/javascript'] };
 export function createServer(store = openStore(), port = 8799) {
+  const calib = openCalib(store.root); let live = null;
+  const nowhere = { cacheGet: () => null, cachePut() {} }; // live speech is never written down
   return http.createServer(async (q, s) => {
     const hosts = [`localhost:${s.socket.localPort}`, `127.0.0.1:${s.socket.localPort}`];
     const send = (code, body, type = 'application/json') => s.writeHead(code, { 'content-type': type + '; charset=utf-8', 'cache-control': 'no-store', 'x-content-type-options': 'nosniff' }).end(type === 'application/json' ? JSON.stringify(body) : body);
@@ -18,6 +23,21 @@ export function createServer(store = openStore(), port = 8799) {
       for await (const c of q) { n += c.length; if (n > 12e6) { send(413, { error: 'too big' }); return q.destroy(); } body.push(c); }
       const raw = Buffer.concat(body), json = () => JSON.parse(raw.toString() || '{}'), route = `${q.method} ${p.slice(0, 2).join('/')}${p[2] ? '/*' : ''}${p[3] ? '/' + p[3] : ''}`;
       switch (route) {
+        case 'GET api/calib': return send(200, { have: calib.have(), result: calib.result() && (({ print, ...r }) => r)(calib.result()), ready: ready() });
+        case 'POST api/calib': return send(200, (({ print, ...r }) => r)(calibrate(calib)));
+        case 'PUT api/calib/*': calib.save(p[2], new Int16Array(raw.buffer.slice(raw.byteOffset, raw.byteOffset + (raw.length & ~1)))); return send(200, { ok: true });
+        case 'DELETE api/calib/*': if (p[2] !== 'all') return send(404, { error: 'not found' }); calib.clear(); live = null; return send(200, { ok: true });
+        case 'POST api/live/*': {
+          if (p[2] === 'start') { const r = calib.result(); if (!r) return send(400, { error: 'Calibrate first.' }); live = { hear: createHearing({ print: Float32Array.from(r.print), config: r.config, detect: createDetector() }), got: [], words: new Map(), id: 0 }; return send(200, { ok: true }); }
+          if (!live || raw.length !== FRAME * 2) return send(400, { error: 'Start listening again.' });
+          const { send: out, commit, ...r } = live.hear(new Int16Array(raw.buffer.slice(raw.byteOffset, raw.byteOffset + raw.length)));
+          for (const x of out) live.got.push(x.pcm);
+          if (!commit) return send(200, r);
+          const pcm = new Int16Array(live.got.length * FRAME); live.got.forEach((x, i) => pcm.set(x, i * FRAME)); live.got = [];
+          let id = 0; if (u.searchParams.get('words') === '1') { id = ++live.id; live.words.set(String(id), transcribe(nowhere, pcm, { pace: 10 }).catch(e => ({ error: e.message }))); }
+          return send(200, { ...r, commit, id, secs: pcm.length / 16000 });
+        }
+        case 'GET api/live/*': { const k = u.searchParams.get('id'), w = live?.words.get(k); if (!w) return send(404, { error: 'not found' }); live.words.delete(k); return send(200, await w); }
         case 'GET api/state': return send(200, { speakers: store.speakers(), clips: store.clips() });
         case 'POST api/speakers': store.addSpeaker(json()); return send(200, { ok: true });
         case 'DELETE api/speakers/*': store.deleteSpeaker(p[2]); return send(200, { ok: true });
@@ -33,4 +53,5 @@ export function createServer(store = openStore(), port = 8799) {
     } catch (e) { if (!s.headersSent) send(e.status || (e.code === 'ENOENT' ? 404 : 500), { error: e.message }); }
   });
 }
+if (process.argv[1]?.endsWith('server.mjs') && !ready()) console.log('A model is missing. Run: bash fetch.sh   (and npm run fetch-model in browser/)');
 if (process.argv[1]?.endsWith('server.mjs')) createServer().listen(8799, '127.0.0.1', () => console.log('Voice Lab: http://localhost:8799  (Ctrl+C stops it)'));

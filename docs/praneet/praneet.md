@@ -9,13 +9,17 @@ Work on branch `bug-hunt`, started 30 Nov 2026 from `38619c4`. Newest status fir
 
 `voice-lab/` measures and tunes Nova's hearing without opening Novella: record people once, replay the recordings through the pipeline, score it. Nova's code is unchanged.
 
-- **Built (milestone 1 of 4):** recorder page, consent and deletion, today's pipeline as the baseline (the detector, wake gate and Voice ID are cut out of `shell.js` and `main.js`, not retyped, so moving that code breaks the lab on purpose), scorer, mixer, Scribe client with a cache, baseline report.
+- **Built (milestone 1):** recorder page, consent and deletion, today's pipeline as the baseline (the detector, wake gate and Voice ID are cut out of `shell.js` and `main.js`, not retyped, so moving that code breaks the lab on purpose), scorer, mixer, Scribe client with a cache, baseline report.
 - **Confirmed on synthetic sound (tones, stand-in for Voice ID):** if the user speaks first, a bystander who follows gets through; if a bystander speaks first, the user is dropped; a 0.7 s pause splits a sentence. How often this happens with real people isn't known yet.
 - **Checked:** `node lab.test.mjs` (84 checks, includes the real speech models); 12 deliberate breaks, all caught after one missing test was added; the page in headless Chromium with a fake microphone; one Scribe call with a bundled sample wav (6.6 s).
 - **Not checked:** a real microphone or real people. The baseline leaves out Nova's own voice playing, barge-in, and confirmations; it assumes the brain works 3 s per command and the socket opens in 0.4 s.
 - **Recordings** are in `voice-lab/data`, git-ignored. Everyone audible must have agreed, including to ElevenLabs.
-- **Use:** `cd voice-lab && node server.mjs`, then http://localhost:8799. Then `node report.mjs`, or `--scribe` to add word accuracy (costs credits).
-- **Next:** record 4 or more people, read the baseline report, then build the candidate pipeline, tuner and live page. Porting to Nova waits for approval, and Armaan is told first.
+- **Use:** `cd voice-lab && node server.mjs`, then http://localhost:8799: the two-minute calibration. The first time on a new computer, `bash fetch.sh`. The many-speaker recorder is at `/many`, with `node report.mjs` for its scores.
+- **Simple calibration (milestone 2):** one person, 16 short steps: a quiet room, 14 lines, and 20 s of a video on a phone as background. It makes a voiceprint, measures loudness, noise and pauses, then tries settings for a new pipeline (`pipeline.mjs`: Silero VAD, Voice ID repeated while someone talks). The result is tested on lines and background the tuning didn't use, beside Nova today. A live page shows what it accepts. The result stays in `voice-lab/data/calibration`.
+- **Result on two sample voices (not real use):** against Nova with Voice ID, other voice let in 7.4 -> 3.5 s of 49.8, lines missed 9 -> 7 of 16. It missed 1 of 4 lines said alone; today's missed 0. Speech at the same instant as another voice is still mostly missed.
+- **Checked:** 105 checks in `lab.test.mjs`; the full page, live view and deletion in headless Chromium with a fake microphone. **Not checked:** a real microphone or person, word accuracy of the new pipeline, the wake word inside it.
+- **Limits:** it fits one person, room and microphone, so it can't set defaults for every user. The enrolment is in the same sitting as the test, which flatters the numbers.
+- **Next:** Praneet calibrates; check the numbers and the live page. Porting to Nova waits for approval, and Armaan is told first.
 - **Found, not fixed:** `extension/agent.js:687` (from 4a6d422) has two literal backspace characters where `\b` was meant, so "about to give up" never matches and that path to the careful model doesn't run. `browser/platform.test.mjs` fails because of it.
 
 ## Status
