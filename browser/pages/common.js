@@ -124,9 +124,28 @@ function voiceIdWidget() {
       el('button', { class: 'btn go', text: s.enrolled ? 'Record my voice again' : 'Set up my voice', onclick: async () => { const r = await N.call('voiceid-start'); if (r.ok) { enrolling = true; draw({ takes: 0 }); } else status.textContent = r.error; } }),
       s.enrolled ? el('button', { class: 'btn', text: s.on ? 'Turn off' : 'Turn on', onclick: () => set({ voiceIdOn: s.on ? 'off' : 'on' }) }) : '', // '' adds nothing; null would print "null"
       s.enrolled ? el('button', { class: 'btn danger', text: 'Forget my voice', onclick: () => N.call('voiceid-clear') }) : '');
-    if (s.enrolled) acts.append(el('div', { style: 'margin-top:10px;width:100%' }, el('span', { class: 'muted', text: 'How strict: ' }), seg('voiceIdStrict', [['relaxed', 'Relaxed'], ['normal', 'Normal'], ['strict', 'Strict']], 'normal')));
+    if (s.enrolled) {
+      const modes = seg('voiceIdStrict', [['relaxed', 'Relaxed'], ['normal', 'Normal'], ['strict', 'Strict']], 'normal');
+      modes.addEventListener('click', () => set({ voiceIdGate: null })); // a mode replaces the exact gate
+      acts.append(el('div', { style: 'margin-top:10px;width:100%' }, el('span', { class: 'muted', text: 'How strict: ' }), modes), gateSlider(s));
+    }
   }
-  N.onChange((c, area) => { if (area === 'session' && c.voiceEnrol) { const e = c.voiceEnrol.newValue || {}; if (e.done) enrolling = false; draw(e); } else if (c.voicePrint || c.voiceIdOn || c.hearing) draw(); });
+  // advanced: the exact pass mark, and what the last thing she heard scored against it (for tuning)
+  function gateSlider(s) {
+    const val = el('output', { text: s.gate.toFixed(2) }), r = el('input', { type: 'range', min: '0.30', max: '0.95', step: '0.01', value: String(s.gate), 'aria-label': 'Voice ID gate', style: 'flex:1;min-width:160px' });
+    r.oninput = () => { val.textContent = (+r.value).toFixed(2); };
+    r.onchange = () => set({ voiceIdGate: +r.value });
+    return el('details', { class: 'vid-adv', style: 'margin-top:12px;width:100%', open: s.custom },
+      el('summary', { text: `Advanced: exact gate${s.custom ? ' (custom)' : ''}` }),
+      el('p', { class: 'muted', style: 'margin:8px 0', text: `A voice passes when it scores at least this much against yours (0 to 1). Higher is stricter. Under ${s.judgeSecs} s of speech, the gate is ${s.ease} lower. Picking a mode above resets it.` }),
+      el('div', { style: 'display:flex;align-items:center;gap:12px' }, r, val),
+      lastLine);
+  }
+  const lastLine = el('p', { class: 'vid-last', style: 'margin:10px 0 0;font-variant-numeric:tabular-nums' });
+  const showLast = e => { lastLine.textContent = e ? `Last heard: scored ${e.score.toFixed(3)} against a gate of ${e.thr.toFixed(2)} (${e.secs} s of speech): ${e.ok ? 'passed, your voice' : 'blocked, not you'}.` : 'Last heard: nothing yet. Say something to Nova and the score shows here.'; };
+  N.call('get', { area: 'session', keys: ['voiceIdLast'] }).then(x => showLast(x?.voiceIdLast));
+  N.onChange((c, area) => { if (area === 'session' && c.voiceIdLast) showLast(c.voiceIdLast.newValue); });
+  N.onChange((c, area) => { if (area === 'session' && c.voiceEnrol) { const e = c.voiceEnrol.newValue || {}; if (e.done) enrolling = false; draw(e); } else if (c.voicePrint || c.voiceIdOn || c.hearing || c.voiceIdGate || c.voiceIdStrict) draw(); });
   box.append(status, lines, acts);
   draw();
   return box;

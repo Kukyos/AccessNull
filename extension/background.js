@@ -253,7 +253,7 @@ async function setSetting(key, value) {
     msg = days ? `Okay, I'll keep our conversation log for ${{ 1: 'a day', 7: 'a week', 30: 'a month' }[days]}.` : "Okay, I won't keep a log of what we say.";
   } else if (key === 'voiceidstrict') {
     const lvl = /relax|loose|easy|less/.test(v) ? 'relaxed' : /strict|more|tight/.test(v) ? 'strict' : 'normal';
-    await chrome.storage.local.set({ voiceIdStrict: lvl });
+    await chrome.storage.local.set({ voiceIdStrict: lvl, voiceIdGate: null }); // a mode by voice replaces an exact gate set in Settings
     msg = `Okay, voice ID is ${lvl} now.`;
   } else msg = `I can't change ${key}.`;
   trace('set', { text: `${key}=${v}` });

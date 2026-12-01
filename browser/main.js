@@ -1129,15 +1129,18 @@ function endUtterance() {
 const VID_JUDGE_S = 1.5, VID_SHORT_EASE = 0.15, VID_LEARN = 0.12;
 const vid = { frames: [], state: 'listen', enrol: null, log: [], ignored: 0, passed: 0 };
 const vidOn = () => areas.local.voiceIdOn === 'on' && areas.local.voicePrint?.length > 0 && voiceid.available();
+// the pass mark: the exact value from Settings' advanced slider if set (0.3–0.95), else the mode's (relaxed / normal / strict)
+const vidGate = () => { const g = +areas.local.voiceIdGate; return areas.local.voiceIdGate != null && g >= 0.3 && g <= 0.95 ? g : (voiceid.THRESHOLDS[areas.local.voiceIdStrict] || voiceid.THRESHOLDS.normal); };
 const secsOf = frames => frames.reduce((n, b) => n + b.length, 0) / 32000;
 function judge() {
   const pcm = voiceid.join(vid.frames), secs = pcm.length / 16000;
   const print = Float32Array.from(areas.local.voicePrint), mine = voiceid.embed(pcm), score = voiceid.similarity(print, mine);
-  const thr = (voiceid.THRESHOLDS[areas.local.voiceIdStrict] || voiceid.THRESHOLDS.normal) - (secs < VID_JUDGE_S ? VID_SHORT_EASE : 0);
+  const thr = vidGate() - (secs < VID_JUDGE_S ? VID_SHORT_EASE : 0);
   const ok = score >= thr;
   vid.state = ok ? 'me' : 'other';
   ok ? vid.passed++ : vid.ignored++;
   vid.log.push({ t: Date.now(), secs: +secs.toFixed(2), score: +score.toFixed(3), thr: +thr.toFixed(2), ok }); vid.log.splice(0, vid.log.length - 30);
+  area('session').set({ voiceIdLast: vid.log.at(-1) }); // Settings shows it: the score the last utterance reached, against the gate
   log('voice id', ok ? 'you' : 'not you, ignored', score.toFixed(3), '>=', thr.toFixed(2), secs.toFixed(1) + 's');
   // a confident match nudges the voiceprint, so it follows your voice through colds and new microphones
   if (ok && secs >= VID_JUDGE_S && score >= thr + VID_LEARN) areas.local.voicePrint = Array.from(voiceid.average([print, print, print, print, print, print, print, print, print, mine])), persist();
@@ -1709,7 +1712,7 @@ ipcMain.handle('internal', async (e, m) => {
     case 'cal-status': return vid.cal.status();
     case 'cal-forget': return area('local').set({ voicePrintCal: null, hearing: 'off' });
     case 'cal-lab': { const r = labResult(); if (!r) return { ok: false, error: 'No usable Voice Lab calibration was found.' }; await area('local').set({ voicePrintCal: { print: r.print, config: r.config, measured: r.measured, at: r.at }, hearing: 'on' }); return { ok: true }; }
-    case 'voiceid-status': return { calibrated: vid.live.on, available: voiceid.available(), enrolled: !!areas.local.voicePrint?.length, on: vidOn(), ignored: vid.ignored, passed: vid.passed, log: vid.log.slice(-8) };
+    case 'voiceid-status': return { calibrated: vid.live.on, available: voiceid.available(), enrolled: !!areas.local.voicePrint?.length, on: vidOn(), ignored: vid.ignored, passed: vid.passed, log: vid.log.slice(-8), gate: vidGate(), custom: areas.local.voiceIdGate != null, ease: VID_SHORT_EASE, judgeSecs: VID_JUDGE_S };
   }
 });
 // Chrome and Edge keep bookmarks in a plain JSON file; passwords and history are locked or in SQLite, so only bookmarks come over
