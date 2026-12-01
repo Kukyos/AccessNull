@@ -228,6 +228,7 @@ nova.on('chibi', m => {
     rig.play('out');
     setTimeout(() => { const r = $('chibi').getBoundingClientRect(); nova.send('chibi-out', { x: r.left + r.width * 85 / 290 + 12 }); }, 640);
   } else if (m.cmd === 'back' && (rig.mode === 'away' || rig.mode === 'out')) rig.play('intro');
+  else if (m.cmd === 'dance' && Array.isArray(m.seq) && !['away', 'out', 'intro'].includes(rig.mode)) rig.play(m.seq); // a timeline from her chibi-animate skill
 });
 // her voice states go to the page copy of her too
 new MutationObserver(() => nova.send('chibi-state', { cls: ['speaking', 'asking', 'listening', 'working'].filter(c => body.classList.contains(c)) }))
@@ -255,13 +256,19 @@ nova.on('storage-changed', c => { if (c.look) applyLook(c.look.newValue); });
 
 // ---------- the browser's style: theme, accent colour, tab layout, avatar. Same keys the voice commands change ----------
 const SWATCHES = { lime: '#D4FF2A', yellow: '#FFD400', orange: '#FF7A1A', red: '#FF4545', pink: '#FF3B8D', purple: '#A66BFF', blue: '#4D8BFF', cyan: '#2AD4FF', green: '#3DFF8B' };
-const STYLE_KEYS = ['theme', 'accent', 'tabLayout', 'avatar', 'sidebar', 'bmbar', 'vibe'];
+const STYLE_KEYS = ['theme', 'accent', 'tabLayout', 'avatar', 'sidebar', 'bmbar', 'vibe', 'customTheme'];
 let style = {};
 // text on the accent: whichever of near-black or white contrasts more
 function onAccent(hex) {
   const [r, g, b] = [1, 3, 5].map(i => parseInt(hex.slice(i, i + 2), 16) / 255).map(c => c <= 0.03928 ? c / 12.92 : ((c + 0.055) / 1.055) ** 2.4);
   const L = 0.2126 * r + 0.7152 * g + 0.0722 * b;
   return (L + 0.05) / 0.05 >= 1.05 / (L + 0.05) ? '#0B0B0D' : '#FFFFFF';
+}
+// a theme Nova made (restyle-browser skill): CSS tokens over the chosen theme. Only --tokens with plain values; null clears it
+let customSet = [];
+function customTokens(node, tokens) {
+  for (const k of customSet) node.style.removeProperty(k);
+  customSet = Object.entries(tokens && typeof tokens === 'object' ? tokens : {}).filter(([k, v]) => /^--[a-z][a-z0-9-]{0,30}$/.test(k) && /^[^;{}<>]{1,120}$/.test(String(v))).map(([k, v]) => (node.style.setProperty(k, String(v)), k));
 }
 function applyStyle(s) {
   style = { ...style, ...s };
@@ -274,6 +281,7 @@ function applyStyle(s) {
   if (/^#[0-9a-f]{6}$/i.test(style.accent || '')) { body.style.setProperty('--accent', style.accent); body.style.setProperty('--on-accent', onAccent(style.accent)); }
   else if (style.accent === 'ink') { body.style.setProperty('--accent', 'var(--ink)'); body.style.setProperty('--on-accent', 'var(--bar)'); } // Plain: the theme's own text colour, black or white
   else { body.style.removeProperty('--accent'); body.style.removeProperty('--on-accent'); }
+  customTokens(body, style.customTheme); // her restyle-browser skill: tokens laid over the theme
   body.classList.toggle('no-avatar', style.avatar !== 'on'); // off by default until the real (Rive) art exists
   for (const seg of document.querySelectorAll('#sheet-style .seg')) for (const b of seg.children) b.setAttribute('aria-checked', String(b.dataset.v === body.dataset[seg.dataset.key === 'theme' ? 'theme' : 'tabs']));
   for (const b of $('swatches').children) b.setAttribute('aria-checked', String(b.dataset.c.toLowerCase() === (style.accent || '').toLowerCase()));

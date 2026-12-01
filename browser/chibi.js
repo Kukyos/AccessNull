@@ -201,6 +201,24 @@ const POSES = {
   stomp: { T: -10, hL: [56, 150], hR: [144, 150], legs: [0, 0, 30, 50] }                    // one knee up, about to stamp a button
 };
 
+// a dance from her chibi-animate skill: keyframes [{t (seconds), pose, T, X, rot, lean, head, hL, hR, legs, front, face, mood, mouth, look}].
+// Everything is clamped: a model's numbers can be wild, the rig must stay a body. Sorted by time, 60 keys, 20 s at most.
+const RANGE = { T: [-80, 220], X: [-60, 160], rot: [-360, 360], lean: [-30, 30], head: [-30, 30] };
+const num = v => typeof v === 'number' && Number.isFinite(v);
+function timeline(list) {
+  let at = 0;
+  return [].concat(list || []).slice(0, 60).filter(k => k && typeof k === 'object').map(k => {
+    const o = {};
+    for (const c in RANGE) if (num(k[c])) o[c] = clamp(k[c], ...RANGE[c]);
+    for (const h of ['hL', 'hR']) if (Array.isArray(k[h]) && k[h].length === 2 && k[h].every(num)) o[h] = [clamp(k[h][0], 0, 200), clamp(k[h][1], 60, 260)];
+    if (Array.isArray(k.legs) && k.legs.length === 4 && k.legs.every(num)) o.legs = k.legs.map(v => clamp(v, -60, 60));
+    at = clamp(num(k.t) ? k.t : at, at, 20);
+    const pose = Object.hasOwn(POSES, k.pose) ? k.pose : 'sitUp';
+    return { t: at, pose, o, front: k.front != null ? !!k.front : !!POSES[pose].front,
+      face: ['open', 'happy', 'shut', 'wink'].includes(k.face) ? k.face : 'open', mood: ['effort', 'listen', 'ask'].includes(k.mood) ? k.mood : null,
+      mouth: Object.hasOwn(V, k.mouth) ? k.mouth : null, look: Array.isArray(k.look) && k.look.length === 2 && k.look.every(num) ? k.look.map(v => clamp(v, -1, 1)) : null };
+  });
+}
 
 function mount(el, opts = {}) {
   const page = opts.mode === 'page', bar = !page && opts.mode !== 'preview', id = 'cb' + (++nextId);
@@ -286,7 +304,7 @@ function mount(el, opts = {}) {
   // mode: intro (climb up + wave) → idle ⇄ sleep (→ wake → idle). Voice states override idle.
   const SLEEP_MS = opts.sleepMs || 90000;
   let mode = bar && !reduce.matches ? 'intro' : 'idle', modeT = performance.now(), idleBase = 'table', nextBase = 0, tilt = 0, nextTilt = 0, tap = 0, gesture = 0;
-  let face = 'open', mood = null, front = false, prevLeft = null, slide = 0;
+  let face = 'open', mood = null, front = false, prevLeft = null, slide = 0, seq = [], key = null;
   const go = m => { mode = m; modeT = performance.now(); };
   const busy = () => cls.contains('listening') || cls.contains('working') || cls.contains('speaking') || cls.contains('asking');
 
@@ -338,6 +356,13 @@ function mount(el, opts = {}) {
       else go('away');
     }
     if (mode === 'away') aim(POSES.hidden, { T: 210, rot: 0 });   // deep enough that not even the halo shows over the edge   // she is on the page; the strip waits for her
+    if (mode === 'seq') {   // a dance she made (chibi-animate): each keyframe holds until the next; springs blend between them
+      key = seq.findLast(k => k.t <= e) || seq[0];
+      aim(POSES[key.pose], key.o); face = key.face; mood = key.mood; if (key.mouth) mTarget = V[key.mouth];
+      if (key.look) { [tx, ty] = key.look; lastMove = t; }
+      lastActive = t;
+      if (e > seq.at(-1).t + 1) { key = null; go('idle'); }
+    }
     if (mode === 'yawn') {   // stretches, yawns, then flops over onto the bar
       if (e < 1.6) { aim(POSES.stretch); face = 'shut'; mTarget = V.yawn; }
       else if (e < 2.2) { aim(POSES.table); face = 'shut'; }
@@ -421,7 +446,7 @@ function mount(el, opts = {}) {
     const mT = behave(t, dt);
     // which pose asked for her hands in front of her face
     const fr = page ? ['write', 'cheer', 'land', 'crouch'].includes(act.name) || (act.name === 'stand' && cls.contains('asking')) : mode === 'sleep' || (mode === 'intro' && (t - modeT) > 2900) || (mode === 'idle' && (cls.contains('asking') || (!busy() && POSES[idleBase].front)))
-      || (mode === 'wake' && (t - modeT) > 700 && (t - modeT) < 1600);
+      || (mode === 'wake' && (t - modeT) > 700 && (t - modeT) < 1600) || (mode === 'seq' && !!key?.front);
     if (fr !== front) { front = fr; const s = front ? slot.front : slot.back; s.append(b.farmL, b.farmR); }
 
     // gaze
@@ -495,9 +520,9 @@ function mount(el, opts = {}) {
     act: name => { if (act.name !== name) act = { name, t0: performance.now() }; },
     get acting() { return act.name; },
     pt: name => { const m = svg.getScreenCTM(), q = world[name] || world.feet; return m ? new DOMPoint(q.x, q.y).matrixTransform(m) : { x: 0, y: 0 }; },
-    play: m => { if (['table', 'cheeks', 'sitUp'].includes(m)) { idleBase = m; nextBase = performance.now() + 30000; } else if (m === 'sleep') { lastActive = -1e9; go('yawn'); } else if (m === 'wake') lastActive = performance.now(); else go(m); }   // for tests and demos
+    play: m => { if (Array.isArray(m)) { seq = timeline(m); if (seq.length) go('seq'); } else if (['table', 'cheeks', 'sitUp'].includes(m)) { idleBase = m; nextBase = performance.now() + 30000; } else if (m === 'sleep') { lastActive = -1e9; go('yawn'); } else if (m === 'wake') lastActive = performance.now(); else go(m); }   // for tests and demos
   };
 }
 
-window.Chibi = { mount, clean, PRESETS, OPTS, NAMES, COLORS };
+window.Chibi = { mount, clean, timeline, PRESETS, OPTS, NAMES, COLORS };
 })();

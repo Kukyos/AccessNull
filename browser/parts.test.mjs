@@ -89,6 +89,23 @@ await part('C4 the transcript drawer', async () => {
   const shut = (age, you) => { const c = vm.createContext({ open: true, asking: false, hovering: false, voice: null, you, last: Date.now() - age, HOLD: 5000, Date, body: { classList: { remove() {} } }, nova: { send() {} }, setTimeout() {} }); vm.runInContext(src, c); return !c.open; };
   check('words never finished, 30 s', shut(30000, {}), true); check('still talking', shut(3000, {}), false); check('finished, 6 s', shut(6000, null), true);
 });
+await part('skills: built-ins read, her own save and remove, the clamps on a dance', async () => {
+  const S = await import(pathToFileURL(path.join(ROOT, 'browser/skills.js')).href);
+  const own = path.join(tmp, 'skills'), lib = S.make([path.join(ROOT, 'browser/skills'), own]);
+  check('built-ins', lib.list().map(s => s.name).sort(), ['chibi-animate', 'make-a-skill', 'restyle-browser']);
+  check('examples', lib.get('chibi-animate').examples.length > 1, true);
+  check('bad name', lib.save({ name: 'Bad Name', description: 'x', body: 'y' }).ok, false);
+  check('no overwriting a built-in', lib.save({ name: 'chibi-animate', description: 'x', body: 'y' }).ok, false);
+  check('save', lib.save({ name: 'morning-news', description: 'Read me the news.\nUse it in the morning.', body: '1. Open BBC.', examples: ['do my news'], triggers: ['daily 08:00', 'whenever'] }).ok, true);
+  const m = lib.get('morning-news');
+  check('read back', [m.origin, m.description, m.triggers, m.body], ['made', 'Read me the news. Use it in the morning.', ['daily 08:00'], '1. Open BBC.']);
+  check('remove', [lib.remove('morning-news').ok, lib.get('morning-news'), lib.remove('chibi-animate').ok], [true, null, false]);
+  check('when', ['every 15m', 'daily 8:00', 'daily 23:59', 'site amazon.in', 'site x', 'startup'].map(w => S.WHEN.test(w)), [true, false, true, true, false, true]);
+  const ctx = vm.createContext({ window: {}, document: {}, DOMMatrix: class {}, matchMedia: () => ({}), addEventListener() {}, performance, requestAnimationFrame() {} });
+  vm.runInContext(R('browser/chibi.js'), ctx);
+  const [a, b] = ctx.window.Chibi.timeline([{ t: 2, pose: 'nope', T: -999, hR: [500, 0], face: 'evil', mouth: 'wow' }, { t: 1, rot: 9e9, legs: [1, 2] }]);
+  check('dance clamps', [a.pose, a.o.T, a.o.hR, a.face, a.mouth, b.t, b.o.rot, b.o.legs], ['sitUp', -80, [200, 60], 'open', 'wow', 2, 360, undefined]);
+});
 fs.rmSync(tmp, { recursive: true, force: true });
 console.log(bad ? `${bad} failed` : 'parts ok');
 process.exit(bad ? 1 : 0);

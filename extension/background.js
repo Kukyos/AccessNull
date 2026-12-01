@@ -173,13 +173,14 @@ async function setSetting(key, value) {
     msg = rate > cur ? "Okay, I'll speak faster." : rate < cur ? "Okay, I'll speak slower." : 'Okay.';
   } else if (key === 'theme') {
     const theme = /mono|black and white|plain|default/.test(v) ? 'mono' : /light|day|bright|white/.test(v) ? 'day' : /classic|original|old|soft/.test(v) ? 'classic' : /street|neon|loud/.test(v) ? 'street' : 'mono';
-    await chrome.storage.local.set({ theme });
+    await chrome.storage.local.set({ theme, customTheme: null }); // picking a theme also drops one she made (restyle-browser)
     msg = { mono: 'Okay, plain black and white.', day: 'Okay, the light theme.', classic: 'Okay, back to the classic look.', street: 'Okay, neon it is.' }[theme];
   } else if (key === 'accent') {
     const name = Object.keys(ACCENTS).find(k => v.includes(k));
     const hex = /^#[0-9a-f]{6}$/.test(v) ? v : ACCENTS[name];
     if (!hex) msg = `I can make the browser ${Object.keys(ACCENTS).slice(0, 9).join(', ')}.`;
-    else await chrome.storage.local.set({ accent: hex }), (msg = `Okay, the browser is ${name || 'that colour'} now.`);
+    else { const { customTheme: ct } = await chrome.storage.local.get('customTheme'); if (ct?.['--accent']) { const { '--accent': _a, '--on-accent': _o, ...rest } = ct; await chrome.storage.local.set({ customTheme: rest }); } }
+    if (hex) await chrome.storage.local.set({ accent: hex }), (msg = `Okay, the browser is ${name || 'that colour'} now.`);
   } else if (key === 'tabs') {
     const sideways = /side|left|vertical/.test(v);
     await chrome.storage.local.set({ tabLayout: sideways ? 'side' : 'top' });
@@ -885,7 +886,7 @@ function stopAll(t = '') {
   const bgToo = /\b(all|everything|every ?thing|background|both|errands?|checking)\b/.test(t);
   if (bgToo) for (const j of bgJobs.values()) if (!j.ended) j.abort = true;
   if (bgToo) tasks = tasks.filter(x => ['working', 'asking', 'scheduled'].includes(x.state)); // timers still go off, so they stay listed: "cancel the timer" ends them
-  if (bgToo) { for (const q of bgQueue.splice(0)) (q.state = 'stopped'), (q.step = 'Cancelled.'); for (const r of repeats.splice(0)) clearInterval(r.timer); }
+  if (bgToo) { for (const q of bgQueue.splice(0)) (q.state = 'stopped'), (q.step = 'Cancelled.'); dropTriggers(repeats.map(r => r.trigger).filter(Boolean)); for (const r of repeats.splice(0)) clearInterval(r.timer); }
   abort = true;
   for (const q of queue.splice(0)) (q.state = 'stopped'), (q.step = 'Cancelled.');
   publish();
@@ -928,7 +929,7 @@ async function startBackground(goal, rec = null, extra = '') {
   chrome.nova?.busy?.(tab.id, true);
   Object.assign(rec, { state: 'working', step: 'Working in the background…', tab: tab.id });
   publish();
-  if (!running && !rec.repeat) speak('On it, in the background.');
+  if (!running && !rec.repeat && !rec.auto) speak('On it, in the background.');
   const label = shortGoal(goal);
   const quietTurn = async () => { while ((pending || speaking > 0) && !job.abort) await sleep(400); }; // then the slot is taken with no await in between
   const jio = {
@@ -1027,8 +1028,72 @@ function repeatEvery(n, unit, goal) {
   r.timer = setInterval(fire, Math.max(1, mins) * 60000);
   repeats.push(r);
   fire();
-  return mins;
+  return r;
 }
+
+// ---------- triggers: what she does by herself, on a schedule or when something happens. Kept in settings (triggers), so
+// they outlive a restart; "every 15 minutes, check my mail" is one too. Each firing is a background errand: her risky steps
+// still wait for the user's yes. nova://skills shows them and turns them on and off.
+const WHEN = /^(every \d{1,4}[mh]|daily ([01]\d|2[0-3]):[0-5]\d|startup|download|site [a-z0-9.-]+\.[a-z]{2,})$/;
+export const whenText = w => { const [k, a] = String(w).split(' ');
+  return k === 'every' ? `every ${parseInt(a)} ${a.endsWith('h') ? (parseInt(a) === 1 ? 'hour' : 'hours') : (parseInt(a) === 1 ? 'minute' : 'minutes')}` : k === 'daily' ? `every day at ${a}`
+    : k === 'startup' ? 'each time the browser starts' : k === 'download' ? 'whenever a download finishes' : `whenever you open ${a}`; };
+let triggers = [], armed = [], booted = false;
+const siteFired = new Map(); // trigger id -> last time a site trigger fired: once per 30 minutes, not on every page of the site
+const getTriggers = async () => (await chrome.storage.local.get('triggers')).triggers || [];
+const putTriggers = list => chrome.storage.local.set({ triggers: list });
+function fireTrigger(tr, extra = '') {
+  const rec = addTask(tr.goal, 'queued', `By itself: ${whenText(tr.when)}`);
+  rec.auto = true;
+  startBackground(tr.goal, rec, ` (Started by itself: an automation the user set up, "${whenText(tr.when)}". Nobody asked just now${extra}.)`);
+}
+function arm(list) {
+  triggers = list.filter(t => t && WHEN.test(t.when) && t.goal);
+  for (const a of armed) clearTimeout(a);
+  armed = [];
+  const live = triggers.filter(t => t.on !== false);
+  for (const r of [...repeats]) if (r.trigger && !live.some(t => t.id === r.trigger && t.when === r.when)) { clearInterval(r.timer); repeats.splice(repeats.indexOf(r), 1); }
+  for (const tr of live) {
+    const [kind, arg] = tr.when.split(' ');
+    if (kind === 'every' && !repeats.some(r => r.trigger === tr.id)) Object.assign(repeatEvery(parseInt(arg), arg.endsWith('h') ? 'hours' : 'minutes', tr.goal), { trigger: tr.id, when: tr.when });
+    else if (kind === 'daily') {
+      const [h, m] = arg.split(':').map(Number), at = new Date();
+      at.setHours(h, m, 0, 0);
+      if (at <= Date.now()) at.setDate(at.getDate() + 1);
+      armed.push(setTimeout(() => { fireTrigger(tr); getTriggers().then(arm); }, at - Date.now()));
+    } else if (kind === 'startup' && !booted) fireTrigger(tr);
+  }
+  booted = true;
+}
+setTimeout(() => getTriggers().then(arm), 6000); // ponytail: after the window and first tab are up; a ready signal if 6 s ever proves short
+chrome.storage.onChanged.addListener((c, area) => { if (area === 'local' && c.triggers) arm(c.triggers.newValue || []); });
+// the repeating checks the user stopped by voice are gone for good, not back after a restart
+const dropTriggers = ids => ids.length && getTriggers().then(l => putTriggers(l.filter(t => !ids.includes(t.id))));
+function siteOpened(tab) {
+  if (tab?.id == null || bgJobs.has(tab.id)) return; // her own errands open sites too: never a loop
+  let host = '';
+  try { host = new URL(tab.url).hostname.replace(/^www\./, ''); } catch { return; }
+  for (const tr of triggers.filter(t => t.on !== false && t.when.startsWith('site '))) {
+    const site = tr.when.slice(5);
+    if ((host === site || host.endsWith('.' + site)) && Date.now() - (siteFired.get(tr.id) || 0) > 30 * 60000) { siteFired.set(tr.id, Date.now()); fireTrigger(tr, `: the user just opened ${host}`); }
+  }
+}
+io.triggers = () => triggers.map(({ id, when, goal, on }) => ({ id, when: whenText(when), goal, on: on !== false }));
+io.triggerOp = async a => {
+  const list = await getTriggers();
+  if (a.op === 'remove') {
+    const tr = list.find(t => t.id === +a.id);
+    if (!tr) return 'FAILED: there is no trigger with that id (your_triggers lists them)';
+    await putTriggers(list.filter(t => t !== tr));
+    return `removed: ${tr.goal}, ${whenText(tr.when)}`;
+  }
+  const when = String(a.when || '').trim().toLowerCase().replace(/^every (\d+) ?(?:minutes?|mins?)$/, 'every $1m').replace(/^every (\d+) ?(?:hours?|hrs?)$/, 'every $1h');
+  if (a.op !== 'add' || !WHEN.test(when) || !String(a.goal || '').trim()) return 'FAILED: add needs a goal and a when: "every 15m", "every 2h", "daily 08:00", "startup", "download" or "site example.com"';
+  if (!(await io.confirm(`Should I ${String(a.goal).replace(/^./, c => c.toLowerCase()).replace(/\.$/, '')}, ${whenText(when)}, by myself?`))) return 'the user said no';
+  const id = Math.max(0, ...list.map(t => t.id || 0)) + 1;
+  await putTriggers([...list, { id, when, goal: String(a.goal).slice(0, 300), on: true }]);
+  return `added trigger ${id}: ${whenText(when)}`;
+};
 
 // ---------- what the planner sees of her task list, and what she can do to it ----------
 // on now (running, waiting, asking, timers, repeating checks) and a short history: what finished in the last 15 minutes
@@ -1056,7 +1121,7 @@ function cancelTask(id) {
   if (!rec) return 'There is no task with that id.';
   if (rec === current) return 'That is the task running now; it ends when you finish with done.';
   clearTimeout(rec.timer);
-  if (rec.repeat) { clearInterval(rec.repeat.timer); const i = repeats.indexOf(rec.repeat); if (i >= 0) repeats.splice(i, 1); }
+  if (rec.repeat) { clearInterval(rec.repeat.timer); const i = repeats.indexOf(rec.repeat); if (i >= 0) repeats.splice(i, 1); if (rec.repeat.trigger) dropTriggers([rec.repeat.trigger]); }
   const job = [...bgJobs.values()].find(j => j.rec === rec && !j.ended);
   if (job) job.abort = true;
   for (const list of [bgQueue, queue]) { const i = list.indexOf(rec); if (i >= 0) list.splice(i, 1); }
@@ -1135,7 +1200,9 @@ async function browserQuick(t, tab, reply) {
   const ev = t.match(/^(?:every|each) (\d+|a|an|one|two|three|five|ten|fifteen|twenty|thirty|half an?) (minutes?|mins?|hours?),? (.+)$/) || t.match(/^(.+?),? (?:every|each) (\d+|a|an|one|two|three|five|ten|fifteen|twenty|thirty) (minutes?|mins?|hours?)$/);
   if (ev) {
     const [n, unit, goal] = /^(every|each) /.test(t) ? [ev[1].replace(/ an?$/, ''), ev[2], ev[3]] : [ev[2], ev[3], ev[1]];
-    const mins = repeatEvery(n, unit, goal);
+    const mins = Math.max(1, Math.round((+n || NUMWORD[n] || 1) * (/hour/.test(unit) ? 60 : 1)));
+    const list = await getTriggers();
+    await putTriggers([...list, { id: Math.max(0, ...list.map(t => t.id || 0)) + 1, when: mins % 60 ? `every ${mins}m` : `every ${mins / 60}h`, goal, on: true }]);
     return reply(`Okay. I'll check every ${mins === 1 ? 'minute' : mins + ' minutes'}, in the background, and only tell you when something changes. Say "stop checking" to end it.`);
   }
   // "cancel that timer", "stop the reminders": a timer isn't a task to stop, it's one to call off
@@ -1149,6 +1216,7 @@ async function browserQuick(t, tab, reply) {
   }
   if (/^(stop|cancel|end) (checking|repeating|the (repeat|repeating|checks?|schedule))\b/.test(t)) {
     const n = repeats.length;
+    dropTriggers(repeats.map(r => r.trigger).filter(Boolean));
     for (const r of repeats.splice(0)) clearInterval(r.timer);
     return reply(n ? 'Okay, I stopped checking.' : "I wasn't checking anything.");
   }
@@ -1219,12 +1287,14 @@ chrome.runtime.onMessage.addListener((msg, sender, reply) => {
   else if (msg.type === 'close') setListening(false);
   else if (msg.type === 'toggle') toggle();
   else if (msg.type === 'getTasks') { reply(shown()); return true; }
-  else if (msg.type === 'downloaded') { addTask(`Download: ${msg.name}`, msg.ok ? 'done' : 'error', msg.ok ? `Saved to ${msg.folder || 'Downloads'} (${msg.size})` : 'The download failed.'); if (!running) speak(msg.ok ? `Downloaded ${msg.name}. It's in your ${msg.folder || 'Downloads'} folder.` : `The download of ${msg.name} failed.`); } // during a task, its answer says it
+  else if (msg.type === 'downloaded') { addTask(`Download: ${msg.name}`, msg.ok ? 'done' : 'error', msg.ok ? `Saved to ${msg.folder || 'Downloads'} (${msg.size})` : 'The download failed.'); if (!running) speak(msg.ok ? `Downloaded ${msg.name}. It's in your ${msg.folder || 'Downloads'} folder.` : `The download of ${msg.name} failed.`);
+    if (msg.ok) for (const tr of triggers.filter(t => t.on !== false && t.when === 'download')) fireTrigger(tr, `: the file ${msg.name} just finished downloading into ${msg.folder || 'Downloads'}`); } // during a task, its answer says it
   else if (msg.type === 'siteNote') siteNote(msg);
   else if (msg.type === 'switchTo') switchTo(msg.tab);
   else if (msg.type === 'clearTasks') clearFinished();
   else if (msg.type === 'reapplyView' && sender.tab?.id != null) getSettings().then(st => remodel(sender.tab.id, st, { keep: msg.keep }).catch(() => {}));
   else if (msg.type === 'hello') {
+    siteOpened(sender.tab);
     // a page just loaded: should it show the pill, and in what state?
     chrome.storage.session.get('listening').then(({ listening }) =>
       reply({ listening: !!listening, ui: running || pending || ui.state === 'done' ? ui : { state: 'idle', text: '' } }));

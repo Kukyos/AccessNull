@@ -7,6 +7,7 @@ import { app, BaseWindow, WebContentsView, ipcMain, session, shell as desktop, N
 import * as extensions from './extensions.js';
 import * as vault from './vault.js';
 import * as features from './features.js';
+import * as skillsLib from './skills.js';
 import path from 'node:path';
 import fs from 'node:fs';
 import { fileURLToPath, pathToFileURL } from 'node:url';
@@ -35,7 +36,7 @@ function resolve(url = START) {
   const name = m[1].toLowerCase();
   if (name === 'dashboard') return page('settings') + '#nova';
   if (name === 'newtab' || name === 'start') return START;
-  return ['settings', 'history', 'downloads', 'bookmarks', 'welcome', 'calibrate'].includes(name) ? page(name) + (m[2] || '') : START;
+  return ['settings', 'history', 'downloads', 'bookmarks', 'welcome', 'calibrate', 'skills'].includes(name) ? page(name) + (m[2] || '') : START;
 }
 const isOurs = u => String(u || '').startsWith(PAGES);
 const failedUrl = u => String(u || '').startsWith(page('error')) ? new URL(u).searchParams.get('u') : null; // the address an error page stands for
@@ -71,6 +72,8 @@ let win, shell, side, ticker, veil, drop, dropAt = null, // drop: the list under
    shellH = 150, shellSide = 0, sheetOpen = false, fullTab = null, sideH = 0, sideW = 0, tickerH = 0; // shellSide: width of the tab sidebar (0 = tabs on top); tickerH: the transcript drawer, 0 when hidden
 const SIDE_W = 340; // the floating task pills, top right over the page // fullTab: a page showing a video full screen
 // the NovellaBuilding launcher also writes its log to <profile>/debug.log, so a failed try at home can be read afterwards
+// her skills: the ones Novella ships, then the ones she or the user made (in this profile)
+const skills = skillsLib.make([path.join(HERE, 'skills'), path.join(app.getPath('userData'), 'skills')]);
 const LOG_FILE = process.argv.includes('--building') && !process.env.NOVA_PROFILE ? path.join(app.getPath('userData'), 'debug.log') : null;
 const log = (...a) => {
   if (process.env.NOVA_DEBUG) console.log('[nova]', ...a);
@@ -815,6 +818,7 @@ globalThis.chrome = {
       return r;
     },
     downloads: () => downloads.slice(-3).map(({ name, state, percent }) => ({ name, state, percent })),
+    skills,
     openDownloads: () => desktop.openPath(features.downloadDir()),
     async openDashboard(hash = 'nova') { openPage('settings', hash); },
   },
@@ -835,10 +839,17 @@ ipcMain.handle('storage-set', (_e, name, obj) => areas[name] && area(name).set(o
 // Secrets stay out of reach: her output goes back into the prompt, so keys, the password vault and the encrypted store must never be readable.
 // ponytail: a deny-list, not a sandbox; the security audit decides what she keeps
 const SECRET = /keys\.local\.json|vault\.bin|nova-storage|airouter|elevenlabs|\.env\b|Login Data|Cookies|Local State|safeStorage/i;
+// her skills folder is read-only here: a new or changed skill goes through her "skill save" step, which the user confirms
+const WRITES = /^(writeFile|appendFile|write|mkdir|rm|rmdir|unlink|rename|copyFile|cp|symlink|link|truncate|createWriteStream|chmod|utimes)(Sync)?$/; // ponytail: fs.open with 'w' still slips through; exec is a deny-list anyway
+const inSkills = x => path.resolve(String(x?.href ? fileURLToPath(x) : x)).toLowerCase().startsWith(path.resolve(skills.dir).toLowerCase());
 const guard = (obj, name) => new Proxy(obj, { get(t, k) {
   const v = t[k];
   if (typeof v !== 'function') return v;
-  return (...a) => { if (a.some(x => SECRET.test(String(x?.href || x)))) throw new Error(`${name}.${String(k)}: that file holds secrets and is off limits`); return v.apply(t, a); };
+  return (...a) => {
+    if (a.some(x => SECRET.test(String(x?.href || x)))) throw new Error(`${name}.${String(k)}: that file holds secrets and is off limits`);
+    if (WRITES.test(String(k)) && a.slice(0, 2).some(x => (typeof x === 'string' || x?.href) && inSkills(x))) throw new Error(`${name}.${String(k)}: the skills folder only changes through a "skill" save step, which the user confirms`);
+    return v.apply(t, a);
+  };
 } });
 const { safeStorage: _s, ...electronSafe } = electron; // the one part that decrypts the user's secrets
 async function runCode(code = '') {
@@ -853,6 +864,19 @@ async function runCode(code = '') {
     extensions, features, fetch: (u, o) => /^(https?|data):/i.test(String(u?.url || u)) ? netFetch(u, o) : Promise.reject(new Error('fetch: only http(s) addresses')), // nova-ext: and file: hold the keys
     fs: guard(fs, 'fs'), fsp: guard(fs.promises, 'fs.promises'), path, userData: app.getPath('userData'), downloads: app.getPath('downloads'),
     sleep: ms => new Promise(r => setTimeout(r, ms)), log,
+    // her character on the tab strip plays a timeline of poses (see the chibi-animate skill)
+    chibi: timeline => {
+      if (!Array.isArray(timeline) || !timeline.length) return 'chibi(timeline): give a non-empty array of keyframes';
+      if (areas.local.avatar !== 'on') return 'her character is hidden: turn it on first (set avatar on)';
+      shell.webContents.send('chibi', { cmd: 'dance', seq: JSON.parse(JSON.stringify(timeline)).slice(0, 60) });
+      return `playing ${timeline.length} keyframes`;
+    },
+    // a theme of her own making: CSS tokens over the current theme (see the restyle-browser skill); null puts it back
+    restyle: tokens => {
+      if (tokens == null) return area('local').set({ customTheme: null }).then(() => 'back to the normal theme');
+      const ok = Object.fromEntries(Object.entries(tokens || {}).filter(([k, v]) => /^--[a-z][a-z0-9-]{0,30}$/.test(k) && /^[^;{}<>]{1,120}$/.test(String(v))));
+      return area('local').set({ customTheme: { ...(areas.local.customTheme || {}), ...ok } }).then(() => `set ${Object.keys(ok).length} tokens`);
+    },
   };
   if (SECRET.test(code)) return { ok: false, error: 'that code touches secrets (keys, the password vault, cookies), which are off limits' };
   log('exec', code.slice(0, 300).replace(/\s+/g, ' '));
@@ -1662,6 +1686,7 @@ ipcMain.handle('internal', async (e, m) => {
     case 'dl-pick': { const r = await dialog.showOpenDialog(win, { properties: ['openDirectory'] }); if (!r.canceled) return features.run('download_folder', r.filePaths[0]); return null; }
     case 'dl-dir': return features.downloadDir();
     case 'vault-sites': return vault.sites();
+    case 'skills': return skills.list();
     case 'vault-forget': return vault.forget(m.name);
     case 'ext-list': return session.fromPartition('persist:nova').extensions.getAllExtensions().map(e => ({ id: e.name, name: e.name, version: e.version }));
     case 'ext-remove': return extensions.remove(m.id);

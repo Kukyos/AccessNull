@@ -12,6 +12,12 @@ function onAccent(hex) {
   return (L + 0.05) / 0.05 >= 1.05 / (L + 0.05) ? '#0B0B0D' : '#FFFFFF';
 }
 const style = {};
+// a theme Nova made (restyle-browser skill): CSS tokens over the chosen theme. Only --tokens with plain values; null clears it
+let customSet = [];
+function customTokens(node, tokens) {
+  for (const k of customSet) node.style.removeProperty(k);
+  customSet = Object.entries(tokens && typeof tokens === 'object' ? tokens : {}).filter(([k, v]) => /^--[a-z][a-z0-9-]{0,30}$/.test(k) && /^[^;{}<>]{1,120}$/.test(String(v))).map(([k, v]) => (node.style.setProperty(k, String(v)), k));
+}
 function applyTheme(s) {
   Object.assign(style, s);
   const h = document.documentElement;
@@ -19,10 +25,11 @@ function applyTheme(s) {
   if (/^#[0-9a-f]{6}$/i.test(style.accent || '')) { h.style.setProperty('--accent', style.accent); h.style.setProperty('--on-accent', onAccent(style.accent)); }
   else if (style.accent === 'ink') { h.style.setProperty('--accent', 'var(--ink)'); h.style.setProperty('--on-accent', 'var(--bar)'); } // Plain: the theme's own text colour, black or white
   else { h.style.removeProperty('--accent'); h.style.removeProperty('--on-accent'); }
+  customTokens(h, style.customTheme); // her restyle-browser skill: tokens laid over the theme
   h.classList.toggle('calm', style.vibe === 'calm');
   document.dispatchEvent(new CustomEvent('theme'));
 }
-const THEME_KEYS = ['theme', 'accent', 'vibe'];
+const THEME_KEYS = ['theme', 'accent', 'vibe', 'customTheme'];
 N.call('get', { keys: THEME_KEYS }).then(applyTheme);
 N.onChange(c => { const s = {}; for (const k of THEME_KEYS) if (k in c) s[k] = c[k].newValue; if (Object.keys(s).length) applyTheme(s); });
 

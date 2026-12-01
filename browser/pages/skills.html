@@ -1,0 +1,81 @@
+<!doctype html>
+<html lang="en" data-theme="mono">
+<head>
+<meta charset="utf-8">
+<title>Skills</title>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Anton&family=Atkinson+Hyperlegible:wght@400;700&display=swap" media="print" onload="this.media='all'">
+<link rel="stylesheet" href="../theme.css">
+<link rel="stylesheet" href="common.css">
+<style>
+/* Skills: what Nova can do beyond browsing, how to ask for it, and the automations that run by themselves. */
+h2.display { font-size: 40px; margin: 6px 0 6px; }
+.lead { margin: 0 0 22px; max-width: none; }
+.card h3 { font-size: 22px; display: flex; align-items: center; gap: 10px; flex-wrap: wrap; }
+.tag { font-size: 12px; font-weight: 700; padding: 2px 8px; border-radius: 999px; background: var(--wash); color: var(--muted); border: 1px solid var(--line); }
+.tag.made { background: var(--accent); color: var(--on-accent); border-color: var(--outline); }
+.card .desc { color: var(--ink); font-size: 15px; }
+.say { display: grid; gap: 6px; margin: 0 0 12px; }
+.say button { text-align: left; border: 1px dashed var(--line); background: none; border-radius: var(--radius); padding: 7px 12px; cursor: pointer; }
+.say button:hover { border-color: var(--accent); }
+.say button::before { content: "“"; } .say button::after { content: "”"; }
+.label { font-size: 13px; font-weight: 700; color: var(--muted); margin: 0 0 6px; text-transform: uppercase; letter-spacing: .04em; }
+.r.auto { grid-template-columns: auto minmax(0, 1fr) minmax(0, 260px) auto; }
+.r.auto .when { color: var(--muted); }
+#autos { margin-bottom: 40px; }
+</style>
+</head>
+<body>
+<div class="frame">
+  <nav aria-label="Sections">
+    <h1 class="display">Skills</h1>
+    <a href="#skills" class="on">What I can do</a>
+    <a href="#automations">Automations</a>
+    <a href="#" id="settings">Settings</a>
+  </nav>
+  <main>
+    <h2 class="display" id="skills">What Nova can do</h2>
+    <p class="lead muted">Beyond browsing for you, Nova has skills. She picks the right one by herself; you just ask. Press any example to say it, or teach her a new one: “Nova, learn how to do my morning news.”</p>
+    <div id="list" class="wide-grid"></div>
+    <h2 class="display" id="automations" style="margin-top:40px">Automations</h2>
+    <p class="lead muted">Things Nova does by herself: on a schedule, when the browser starts, when you open a site, or when a download finishes. She still asks before paying, sending or deleting anything. Add one by saying it: “Every morning at 8, read me the news.”</p>
+    <div id="autos" class="rows"></div>
+  </main>
+</div>
+<script src="common.js"></script>
+<script>
+const whenText = w => { const [k, a] = String(w).split(' ');
+  return k === 'every' ? `Every ${parseInt(a)} ${a.endsWith('h') ? (parseInt(a) === 1 ? 'hour' : 'hours') : (parseInt(a) === 1 ? 'minute' : 'minutes')}` : k === 'daily' ? `Every day at ${a}`
+    : k === 'startup' ? 'When the browser starts' : k === 'download' ? 'When a download finishes' : `When you open ${a}`; };
+const pretty = n => n.replace(/-/g, ' ').replace(/^./, c => c.toUpperCase());
+let skills = [], triggers = [];
+const save = list => set({ triggers: list });
+const nextId = () => Math.max(0, ...triggers.map(t => t.id || 0)) + 1;
+function toggle(label, on, change, name = label) {
+  const i = el('input', { type: 'checkbox', role: 'switch', checked: on, 'aria-label': name });
+  i.onchange = () => change(i.checked);
+  return el('label', { class: 'switch' }, i, el('span', { text: label }));
+}
+function draw() {
+  $('#list').replaceChildren(...(skills.length ? skills.map(s => el('section', { class: 'card', 'aria-label': pretty(s.name) },
+    el('h3', {}, pretty(s.name), el('span', { class: 'tag' + (s.origin === 'made' ? ' made' : ''), text: s.origin === 'made' ? 'Nova made this' : 'Built in' })),
+    el('p', { class: 'desc', text: s.description }),
+    s.examples.length ? [el('p', { class: 'label', text: 'Try saying' }), el('div', { class: 'say' }, ...s.examples.map(x => el('button', { text: x, title: 'Say this to Nova', onclick: () => N.call('say', { text: x }) })))] : null,
+    s.triggers.length ? [el('p', { class: 'label', text: 'Run it by itself' }), ...s.triggers.map(w => {
+      const mine = triggers.find(t => t.skill === s.name && t.when === w);
+      return toggle(whenText(w), !!mine && mine.on !== false, on => save(on
+        ? (mine ? triggers.map(t => t === mine ? { ...t, on: true } : t) : [...triggers, { id: nextId(), when: w, goal: `Use your ${s.name} skill`, skill: s.name, on: true }])
+        : triggers.filter(t => t !== mine)));
+    })] : null))
+  : [el('p', { class: 'empty', text: 'No skills yet.' })]));
+  $('#autos').replaceChildren(...(triggers.length ? triggers.map(t => el('div', { class: 'r auto' },
+    toggle('', t.on !== false, on => save(triggers.map(x => x === t ? { ...x, on } : x)), `${t.goal}, ${whenText(t.when).toLowerCase()}`),
+    el('span', { class: 't', text: t.goal, title: t.goal }), el('span', { class: 'when t', text: whenText(t.when) }),
+    el('button', { class: 'btn small danger', text: 'Remove', 'aria-label': `Remove: ${t.goal}`, onclick: () => save(triggers.filter(x => x !== t)) })))
+    : [el('p', { class: 'empty', text: 'No automations yet. Switch one on above, or tell Nova when to do something.' })]));
+}
+Promise.all([N.call('skills'), get(['triggers'])]).then(([s, st]) => { skills = s || []; triggers = st.triggers || []; draw(); });
+N.onChange(c => { if (c.triggers) { triggers = c.triggers.newValue || []; draw(); } });
+$('#settings').onclick = e => { e.preventDefault(); N.call('open', { url: 'nova://settings' }); };
+</script>
+</body>
+</html>
