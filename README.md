@@ -51,11 +51,11 @@ Details: [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md) · Roadmap: [docs/ROADMAP.
 ## Repo layout
 
 ```
-browser/     Novella: the Electron browser built around Nova
-site/        product website (static)
-extension/   Nova's brain (also runs as a Chrome/Edge MV3 extension)
-docs/        architecture, roadmap, team notes, bug log
-build.cmd    builds dist\Novella\Novella.exe
+browser/      Novella: the Electron browser built around Nova
+product-page/ product website: frontend/ (site), backend/ (Supabase)
+extension/    Nova's brain (also runs as a Chrome/Edge MV3 extension)
+docs/         architecture, roadmap, team notes, bug log
+build.cmd     builds dist\Novella\Novella.exe
 ```
 
 Stable test builds are on [Releases](https://github.com/Kukyos/AccessNull/releases).
