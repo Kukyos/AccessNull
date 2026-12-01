@@ -1139,7 +1139,7 @@ ipcMain.handle('internal', async (e, m) => {
     case 'ext-remove': return extensions.remove(m.id);
     case 'import': return importBookmarks(m.from);
     case 'setup-voice': return setupListen(e.sender, !!m.on);
-    case 'speak': return speakAs(String(m.text || '').slice(0, 300));
+    case 'speak': if (m.cut) hush(); return speakAs(String(m.text || '').slice(0, 300));
     case 'setup-done': { const first = !areas.local.setupDone; setupListen(e.sender, false); await area('local').set({ setupDone: true }); if (first) { shell.webContents.send('setup', false); if (!process.env.NOVA_QUIET) commandListeners.forEach(f => f('toggle-listen')); } if (t) t.view.webContents.loadURL(START); return true; }
     case 'dash': return dashOp(m.data || {});
     case 'version': return app.getVersion();

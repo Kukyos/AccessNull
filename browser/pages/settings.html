@@ -85,12 +85,25 @@ walls.append(el('button', { role: 'radio', 'data-w': 'custom', style: 'backgroun
 // Nova's look
 const lookPrev = el('div', { class: 'look-prev' }), lookRows = el('div');
 const rig = Chibi.mount(lookPrev, { mode: 'preview' });
-let look = Chibi.clean();
+let look = Chibi.clean(), voiceId = '';
+// ElevenLabs premade voices (same ids for every account); picking one says its line so you hear it straight away
+const VOICES = [
+  ['cgSgspJ2msm6clMCkdW9', 'Jessica', 'Playful', "Hey, like my voice? I think it's pretty cute."],
+  ['FGY2WhTYpPnrIDTdsKH5', 'Laura', 'Quirky', "Ooh, hi! Pick me, pick me. I promise I'm fun."],
+  ['EXAVITQu4vr4xnSDxMaL', 'Sarah', 'Soft', "Hi there. I'll keep things calm and easy for you."],
+  ['Xb7hH8MSUJpSbSDYk0k2', 'Alice', 'Crisp', "Good day. Clear, quick and to the point. Shall we?"],
+  ['pFZP5JQG7iQjIQuC4Bku', 'Lily', 'Velvety', "Hello, darling. Shall I read you something lovely?"],
+  ['SAz9YHcvj6GT2YYXdXww', 'River', 'Relaxed', "Hey. No rush. Just tell me what you need."],
+  ['N2lVS1w4EtoT3dr4eOWO', 'Callum', 'Mischief', "Heh. Like my voice? Bet you can't stop listening."],
+  ['JBFqnCBsd6RMkjVDRZzb', 'George', 'Warm', "Hello, friend. Pull up a chair, I'll walk you through it."],
+];
+const pickVoice = async ([id, , , line]) => { await set({ voiceId: id }); N.call('speak', { text: line, cut: true }); };
 function drawLook() {
   lookRows.replaceChildren(
     el('div', { class: 'field' }, el('span', { text: 'Presets' }), el('div', { class: 'chips' }, ...Object.keys(Chibi.PRESETS).map(n => el('button', { text: n, onclick: () => set({ look: Chibi.PRESETS[n] }) })))),
     ...['hair', 'jacket', 'acc', 'halo'].map(k => el('div', { class: 'field' }, el('span', { text: { hair: 'Hair', jacket: 'Outfit', acc: 'Accessory', halo: 'Halo' }[k] }),
       el('div', { class: 'chips', role: 'radiogroup' }, ...Chibi.OPTS[k].map(v => el('button', { role: 'radio', 'aria-checked': String(look[k] === v), text: Chibi.NAMES[v], onclick: () => set({ look: { ...look, [k]: v } }) }))))),
+    el('div', { class: 'field' }, el('span', { text: 'Voice' }), el('div', { class: 'chips', role: 'radiogroup' }, ...VOICES.map(v => el('button', { role: 'radio', 'aria-checked': String((voiceId || VOICES[0][0]) === v[0]), title: `${v[2]}: plays a sample`, text: `${v[1]} · ${v[2]}`, onclick: () => pickVoice(v) })))),
     el('div', { class: 'field' }, el('span', { text: 'Colours' }), el('div', { class: 'colors' }, ...['hair', 'streak', 'eyes', 'skin', 'jacket', 'inner'].map(k => {
       const i = el('input', { type: 'color', value: look.c[k] }); i.onchange = () => set({ look: { ...look, c: { ...look.c, [k]: i.value } } });
       return el('label', {}, Chibi.COLORS[k], i);
@@ -214,11 +227,11 @@ $('#search').oninput = () => {
 const pretty = m => (m || '').split('/').pop().replace(/-(\d+)-(\d+)$/, ' $1.$2').split('-').map(w => w && w[0].toUpperCase() + w.slice(1)).join(' ');
 const usd = n => n == null ? '…' : n < 0.01 ? `$${n.toFixed(4)}` : n < 1 ? `$${n.toFixed(3)}` : `$${n.toFixed(2)}`;
 async function draw() {
-  const s = await get(['accent', 'wallpaper', 'look', 'webApps', 'startupUrl', 'userName', 'name', 'personality', 'lang', 'rate', 'prefs', 'sitePerms', 'views', 'keepDays']);
+  const s = await get(['accent', 'wallpaper', 'look', 'voiceId', 'webApps', 'startupUrl', 'userName', 'name', 'personality', 'lang', 'rate', 'prefs', 'sitePerms', 'views', 'keepDays']);
   for (const b of swatches.querySelectorAll('.sw')) b.setAttribute('aria-checked', String(b.dataset.c.toLowerCase() === (s.accent || '').toLowerCase()));
   pick.value = /^#[0-9a-f]{6}$/i.test(s.accent || '') ? s.accent : '#ffffff';
   for (const b of walls.querySelectorAll('[data-w]')) b.setAttribute('aria-checked', String(b.dataset.w === (s.wallpaper || defaultWall())));
-  look = Chibi.clean(s.look); rig.setLook(look); drawLook();
+  look = Chibi.clean(s.look); voiceId = s.voiceId || ''; rig.setLook(look); drawLook();
   const apps = s.webApps || [{ url: 'https://web.whatsapp.com/', title: 'WhatsApp' }, { url: 'https://music.youtube.com/', title: 'YouTube Music' }];
   appsList.replaceChildren(...(apps.length ? apps.map(a => li(a.title, host(a.url), 'Remove', () => set({ webApps: apps.filter(x => x.url !== a.url) }), a.url)) : [emptyLi('None.')]));
   if (document.activeElement !== startUrl) startUrl.value = s.startupUrl || '';
