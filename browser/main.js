@@ -73,7 +73,7 @@ let win, shell, side, ticker, veil, drop, dropAt = null, // drop: the list under
 const SIDE_W = 340; // the floating task pills, top right over the page // fullTab: a page showing a video full screen
 // the NovellaBuilding launcher also writes its log to <profile>/debug.log, so a failed try at home can be read afterwards
 // her skills: the ones Novella ships, then the ones she or the user made (in this profile)
-const skills = skillsLib.make([path.join(HERE, 'skills'), path.join(app.getPath('userData'), 'skills')]);
+const skills = skillsLib.make([path.join(HERE, 'skills'), path.join(app.getPath('userData'), 'skills')], () => areas.local.skillsOff);
 const LOG_FILE = process.argv.includes('--building') && !process.env.NOVA_PROFILE ? path.join(app.getPath('userData'), 'debug.log') : null;
 const log = (...a) => {
   if (process.env.NOVA_DEBUG) console.log('[nova]', ...a);
@@ -1698,7 +1698,7 @@ ipcMain.handle('internal', async (e, m) => {
     case 'dl-pick': { const r = await dialog.showOpenDialog(win, { properties: ['openDirectory'] }); if (!r.canceled) return features.run('download_folder', r.filePaths[0]); return null; }
     case 'dl-dir': return features.downloadDir();
     case 'vault-sites': return vault.sites();
-    case 'skills': return skills.list();
+    case 'skills': return { skills: skills.all(), ready: { avatar: areas.local.avatar === 'on', app: false } };
     case 'vault-forget': return vault.forget(m.name);
     case 'ext-list': return session.fromPartition('persist:nova').extensions.getAllExtensions().map(e => ({ id: e.name, name: e.name, version: e.version }));
     case 'ext-remove': return extensions.remove(m.id);

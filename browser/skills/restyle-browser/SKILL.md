@@ -1,6 +1,8 @@
 ---
 name: restyle-browser
 description: Design a new look for the Novella browser itself (its colours, shapes, fonts, the tab strip, toolbar and Novella's own pages) beyond the preset themes and accent colours, and undo it. Use when the user describes a look ("make it feel like a sunset", "pink and rounder", "like a hacker terminal") or wants their own theme.
+category: browser
+sees: The browser's own look, not your pages.
 examples:
   - Make the browser look like a sunset
   - Give me a cosy coffee-shop theme

@@ -286,6 +286,12 @@ Praneet's decisions: `exec` stays but always asks; "just do what I say" quietens
 - **Checked** in throwaway clones: a real update after merging `safety` into main, a trivial fix (no change), nothing new, uncommitted README, bad commit, Claude failing or answering rubbish, a dropped section, key masking, running from a subfolder.
 - **Not checked:** Windows (Git Bash), macOS. Its wording isn't fact-checked: one large run dropped `spekoKey`, which the code still uses.
 
+### Marketplace skills (branch `skills`, 2 Dec 2026)
+Tracks 1, 3 and 4 as features of Novella. Built and committed one step at a time.
+
+**Step 0, the marketplace.** `nova://skills` has shelves, a search box, what each skill can see, and Add / Take away. A taken-away skill is out of Nova's prompt and can't be loaded, and its automations stop. `SKILL.md` headers gained `category:`, `sees:` and `needs:`.
+- **Found and fixed:** `pack.cjs` didn't copy `browser/skills`, so a packaged build has no built-in skills. Not checked: no build was made.
+
 ### Local only (not in git)
 - `extension/keys.local.json`: `smartModel` set to Haiku 5.5. Sonnet was used by Careful mode and by page cleanup. The backup and vision models are still GPT-4.1 mini.
 - The Voice ID model was downloaded into `browser/models/speaker/`.
