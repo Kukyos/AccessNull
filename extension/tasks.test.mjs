@@ -9,6 +9,9 @@ if (!process.argv[2]) {
     b10: ['10 listed after stop everything: scheduled', '10 "cancel the timer" says: Cancelled: Timer: 2 seconds.', '10 went off: false'],
     b11a: ['11 foreground tasks at once: 1 | alpha working | bravo working'],
     b11b: ['11 stop during start-up: planner asked 0 | alpha stopped'],
+    private1: ['private describe: asks confirm | AI calls 0', 'private describe no: AI calls 0 | said Okay, I won\'t read this private tab.', 'private saved look on load: AI calls 0', 'private task: asks confirm | AI calls 0', 'private task no: AI calls 0', 'private tab opening a site: automations 0'],
+    execbg: ['exec in an errand: asks confirm | ran 0', 'exec in an errand, no: ran 0'],
+    execfg: ['exec with confirmations off: asks confirm | ran 0', 'exec with confirmations off, yes: ran 1'],
     nokey: ["11 no key: alpha error | running false | said Add an AI API key in Nova's settings first.", '11 next task after no key: bravo done'],
   };
   let bad = 0;
@@ -32,6 +35,15 @@ const B=await import(base+'/background.js'); const A=self.__accessnull; const st
 const H=(t,typed=true)=>A.heard(t,typed); const T={
  async b8(){ for(const g of ['find alpha in the background','find bravo in the background','find charlie in the background']){H(g);await sleep(400)} const a=last.find(t=>t.goal.includes('alpha')); 
   console.log('8 setup: charlie',st('charlie')); await CANCEL(a.id); await sleep(200); rel('alpha'); await sleep(900); console.log('8 alpha',st('alpha'),'| charlie',st('charlie'),'| planner asked about charlie',asked('charlie')); },
+ async private1(){ Object.assign(tabs.get(1),{private:true}); let sent=0; const f=globalThis.fetch; globalThis.fetch=async(u,o)=>{ if(String(u).startsWith('ext:'))return f(u,o); sent++; return {ok:true,headers:{get:()=>null},json:async()=>({choices:[{message:{content:'{"action":{"type":"done","answer":"ok"}}'}}]})} };
+  H('describe this page');await sleep(300); console.log('private describe: asks',A.state().pending,'| AI calls',sent); H('no');await sleep(1600); if(A.state().pending){H('no');await sleep(400)} console.log('private describe no: AI calls',sent,'| said',said.at(-1));
+  for(const l of L)l({type:'reapplyView',keep:'the article'},{tab:tabs.get(1)},()=>{}); await sleep(200); console.log('private saved look on load: AI calls',sent);
+  H('summarise what this says please');await sleep(500); console.log('private task: asks',A.state().pending,'| AI calls',sent); await sleep(1500); H('no');await sleep(600); console.log('private task no: AI calls',sent);
+  const before=last.length; for(const l of L)l({type:'hello'},{tab:tabs.get(1)},()=>{}); await sleep(200); console.log('private tab opening a site: automations',last.length-before); },
+ async execbg(){ let ran=0; chrome.nova={exec:async()=>(ran++,{ok:true,did:'ran'})}; const f=globalThis.fetch; globalThis.fetch=async(u,o)=>String(u).startsWith('ext:')?f(u,o):{ok:true,headers:{get:()=>null},json:async()=>({choices:[{message:{content:'{"action":{"type":"exec","code":"1"}}'}}]})};
+  H('find alpha in the background'); for(let k=0;k<60&&!A.state().pending;k++)await sleep(100); console.log('exec in an errand: asks',A.state().pending,'| ran',ran); await sleep(1500); H('no');await sleep(800); console.log('exec in an errand, no: ran',ran); },
+ async execfg(){ let ran=0,n=0; chrome.nova={exec:async()=>(ran++,{ok:true,did:'ran'})}; const f=globalThis.fetch; globalThis.fetch=async(u,o)=>String(u).startsWith('ext:')?f(u,o):{ok:true,headers:{get:()=>null},json:async()=>({choices:[{message:{content:n++?'{"action":{"type":"done","answer":"ok"}}':'{"action":{"type":"exec","code":"1"}}'}}]})};
+  chrome.storage.session.get=async()=>({confirm:'off'}); H('find alpha on amazon'); for(let k=0;k<60&&!A.state().pending;k++)await sleep(100); console.log('exec with confirmations off: asks',A.state().pending,'| ran',ran); await sleep(1500); H('yes');await sleep(800); console.log('exec with confirmations off, yes: ran',ran); },
  async b9(){ H('find alpha on amazon');await sleep(500); H('stop');await sleep(100); H('summarise this page with bravo please');await sleep(300); rel('alpha');await sleep(1200); console.log('9 alpha',st('alpha'),'| bravo',st('bravo'),'| planner asked about bravo',asked('bravo')); },
  async b10(){ H('set a timer for 2 seconds');await sleep(300); H('stop everything');await sleep(300); const n=said.length; console.log('10 listed after stop everything:',st('Timer')); H('cancel the timer');await sleep(300); console.log('10 "cancel the timer" says:',said.slice(n).join(' / ')); await sleep(2500); console.log('10 went off:',said.some(x=>/timer is done/i.test(x))); },
  async b11a(){ slow=60; H('find alpha on amazon'); H('find bravo on flipkart'); await sleep(2500); console.log('11 foreground tasks at once:',last.filter(t=>t.state==='working'&&!t.bg).length,'| alpha',st('alpha'),'| bravo',st('bravo')); },

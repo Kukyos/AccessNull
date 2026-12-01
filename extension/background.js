@@ -1,6 +1,6 @@
 // AccessNull — the brain (Nova, the assistant). Lives in the service worker so a task survives page loads with no UI open.
 // Pages show a small glass pill (content.js); voice plays from an offscreen document (offscreen.js).
-import { run, activeTab, send, settle, matchLabel, needsConfirm, isEcho, look, goalLang, remodel, viewCommand, addressed, remember, unspell, STOP, isStop, politeCore, isDashboard, wantsBackground, besideMedia, stripBackground, looksLikeRequest, yesNo, smallTalk } from './agent.js';
+import { run, activeTab, send, settle, matchLabel, needsConfirm, isEcho, look, goalLang, remodel, viewCommand, addressed, remember, unspell, STOP, isStop, politeCore, isDashboard, wantsBackground, besideMedia, stripBackground, looksLikeRequest, yesNo, smallTalk, mayRead, aiMayRead, tabName } from './agent.js';
 
 const LANGS = { 'en-IN': 'English', 'hi-IN': 'Hindi', 'ta-IN': 'Tamil', 'kn-IN': 'Kannada', 'te-IN': 'Telugu' };
 // JS \b only knows ASCII letters, so Indian-script words sit outside it
@@ -72,14 +72,14 @@ async function ensureOffscreen() {
   if (await chrome.offscreen.hasDocument()) return;
   await chrome.offscreen.createDocument({ url: 'offscreen.html', reasons: ['AUDIO_PLAYBACK'], justification: 'Speak to the user' }).catch(() => {});
 }
-async function speak(text, { wait } = {}) {
+async function speak(text, { wait, local } = {}) { // local: words off a private page, said by the computer's own voice
   if (!text) return;
   trace('say', { text });
   await ensureOffscreen();
   const settings = await getSettings();
   speaking++;
   lastSaid = text.toLowerCase();
-  const done = chrome.runtime.sendMessage({ target: 'offscreen', type: 'speak', text, settings })
+  const done = chrome.runtime.sendMessage({ target: 'offscreen', type: 'speak', text, settings: local ? { ...settings, localVoice: true } : settings })
     .catch(() => {}).finally(() => (speaking--, (lastSpokeAt = Date.now())));
   if (wait) await done;
 }
@@ -132,7 +132,7 @@ async function setSetting(key, value) {
   } else if (key === 'confirm') {
     const off = /off|no|false|disable/.test(v);
     await chrome.storage.session.set({ confirm: off ? 'off' : 'on' });
-    msg = off ? "Okay, I won't ask before acting. I still never type passwords." : "Okay, I'll ask before anything that can't be undone.";
+    msg = off ? "Okay, I won't ask about small things. I still ask before money, sending, deleting, accounts and installs, and I never type passwords." : "Okay, I'll ask before anything that can't be undone.";
   } else if (key === 'narrate') {
     const off = /off|no|false|quiet|disable/.test(v);
     await chrome.storage.local.set({ narrate: off ? 'off' : 'on' });
@@ -500,7 +500,7 @@ async function heard(text, typed = false) {
 const READ_CHUNK = 6; // paragraphs before pausing for "keep reading"
 let reading = null; // { tab, list, next, token }
 async function readAloud(resume = false) {
-  const tab = (await activeTab())?.id;
+  const from = await activeTab(), tab = from?.id, local = !aiMayRead(from);
   if (!resume || !reading || reading.tab !== tab) {
     const list = await send(tab, { type: 'readable' }).catch(() => []);
     if (!list?.length) return io.say("I couldn't find anything to read here.");
@@ -514,7 +514,7 @@ async function readAloud(resume = false) {
     const b = reading.list[reading.next];
     await send(tab, { type: 'highlight', i: b.i }).catch(() => {});
     show('reading', b.text.length > 90 ? b.text.slice(0, 88) + '…' : b.text);
-    await speak(b.text, { wait: true });
+    await speak(b.text, { wait: true, local });
   }
   if (reading.token !== token) return;
   await send(tab, { type: 'highlight', i: -1 }).catch(() => {});
@@ -646,7 +646,7 @@ async function mediaCommand(t, here) {
   if (!r?.ok) return target.id === here.id ? null : 'That tab has no video or music I can control.';
   // no voice for the tab in front (the video speaks for itself); for another tab, a short word saying which one
   if (target.id === here.id) show('done', r.did);
-  else { const name = (target.title || 'the other tab').replace(/ - YouTube$/, ''); show('done', `${name}: ${r.did}`); speak({ pause: 'Paused', play: 'Playing', mute: 'Muted', unmute: 'Unmuted' }[cmd.op] ? `${{ pause: 'Paused', play: 'Playing', mute: 'Muted', unmute: 'Unmuted' }[cmd.op]} ${name.slice(0, 40)}.` : 'Done.'); }
+  else { const name = (tabName(target) || 'the other tab').replace(/ - YouTube$/, ''); show('done', `${name}: ${r.did}`); speak({ pause: 'Paused', play: 'Playing', mute: 'Muted', unmute: 'Unmuted' }[cmd.op] ? `${{ pause: 'Paused', play: 'Playing', mute: 'Muted', unmute: 'Unmuted' }[cmd.op]} ${name.slice(0, 40)}.` : 'Done.'); }
   return true;
 }
 
@@ -662,7 +662,7 @@ async function quick(t, onlyBrowser = false) {
     const n = +num[1] || ['one', 'two', 'three', 'four', 'five', 'six', 'seven', 'eight', 'nine', 'ten'].indexOf(num[1]) + 1;
     const r = await send(tab.id, { type: 'label', i: n });
     if (!r?.label) return reply(`There's no number ${n}.`);
-    if (needsConfirm({ type: 'click' }, { label: r.label }) && !(await io.confirm(`"${r.label}" may not be undoable. Should I go ahead?`))) return reply('Okay, not doing that.');
+    if (needsConfirm({ type: 'click' }, { label: r.label }, tab.url) && !(await io.confirm(`"${r.label}" may not be undoable. Should I go ahead?`))) return reply('Okay, not doing that.');
     await send(tab.id, { type: 'act', action: { type: 'click', i: n, expect: r.label } });
     reply(`Clicked ${r.label}.`);
     await settle(tab.id);
@@ -728,7 +728,7 @@ async function quick(t, onlyBrowser = false) {
   }
   if (/^what('s| is)( this| that)?( song| video| music)?( (is )?playing)?( now)?$|^what am i (listening to|watching)$/.test(t)) {
     const loud = (await chrome.tabs.query({})).filter(x => x.audible);
-    return reply(loud.length ? loud.map(x => x.title.replace(/ - YouTube$/, '')).join(', and ') : 'Nothing is playing.');
+    return reply(loud.length ? loud.map(x => tabName(x).replace(/ - YouTube$/, '')).join(', and ') : 'Nothing is playing.');
   }
   const media = await mediaCommand(t, tab);
   if (media) return media === true || reply(media);
@@ -794,6 +794,7 @@ async function quick(t, onlyBrowser = false) {
   const vc = viewCommand(t);
   if (vc) {
     show('working', vc.keep ? 'Reshaping the page…' : 'Restyling…');
+    if (vc.keep && !(await mayRead(tab, io))) return reply("Okay, I won't read this private tab.");
     const r = await remodel(tab.id, await getSettings(), vc).catch(() => ({ say: "Sorry, I couldn't change this page." }));
     return reply(r.say);
   }
@@ -803,8 +804,8 @@ async function quick(t, onlyBrowser = false) {
     const snap = await send(tab.id, { type: 'snapshot', marks: numbersOn });
     const el = matchLabel(named[1], snap.elements);
     if (!el) return (await getSettings()).apiKey ? false : reply(`I couldn't find ${named[1]} here.`);
-    if (needsConfirm({ type: 'click' }, el) && !(await io.confirm(`"${el.label}" may not be undoable. Should I go ahead?`))) return reply('Okay, not doing that.');
-    await send(tab.id, { type: 'act', action: { type: 'click', i: el.i } });
+    if (needsConfirm({ type: 'click' }, el, tab.url) && !(await io.confirm(`"${el.label}" may not be undoable. Should I go ahead?`))) return reply('Okay, not doing that.');
+    await send(tab.id, { type: 'act', action: { type: 'click', i: el.i, expect: el.label } });
     return reply(`Clicked ${el.label}.`);
   }
   return false;
@@ -813,6 +814,7 @@ async function quick(t, onlyBrowser = false) {
 const DESCRIBE = /^(describe|read the screen|what('?s| is) (in |on )?(the |this |my )?(screen|page|picture|image|photo)|what do you see|what am i looking at|स्क्रीन पर क्या|यह क्या है)/;
 async function describe() {
   const tab = await activeTab();
+  if (!(await mayRead(tab, io))) return io.say("Okay, I won't read this private tab.");
   if (!running) show('working', 'Looking…');
   const settings = await getSettings();
   try {
@@ -976,6 +978,7 @@ async function startBackground(goal, rec = null, extra = '') {
     },
     gone() { job.abort = true; rec.step = 'Its tab was closed.'; },
     aborted: () => job.abort,
+    words: stripBackground(goal), // without `extra`, which can quote a page
     inbox: job.inbox,
     set: setSetting,
   };
@@ -1070,7 +1073,7 @@ chrome.storage.onChanged.addListener((c, area) => { if (area === 'local' && c.tr
 // the repeating checks the user stopped by voice are gone for good, not back after a restart
 const dropTriggers = ids => ids.length && getTriggers().then(l => putTriggers(l.filter(t => !ids.includes(t.id))));
 function siteOpened(tab) {
-  if (tab?.id == null || bgJobs.has(tab.id)) return; // her own errands open sites too: never a loop
+  if (tab?.id == null || tab.private || bgJobs.has(tab.id)) return; // a private tab's address starts nothing; // her own errands open sites too: never a loop
   let host = '';
   try { host = new URL(tab.url).hostname.replace(/^www\./, ''); } catch { return; }
   for (const tr of triggers.filter(t => t.on !== false && t.when.startsWith('site '))) {
@@ -1236,12 +1239,12 @@ async function browserQuick(t, tab, reply) {
   }
   if (/^(open |new |start )?(a )?(private|incognito|secret)( tab| window| browsing)?$/.test(t)) {
     await chrome.nova.privateTab();
-    return reply("Private tab. Nothing you do here is saved, and it's forgotten when you close it.");
+    return reply("Private tab. Nothing you do here is saved, and it's forgotten when you close it. I won't read its pages unless you say I can.");
   }
   // sound
   if (/^(which|what) tabs? (is|are) (playing|making (sound|noise))|^what'?s playing$/.test(t)) {
     const loud = (await chrome.tabs.query({})).filter(x => x.audible);
-    return reply(loud.length ? loud.map(x => x.title).join(', ') : 'No tab is playing sound.');
+    return reply(loud.length ? loud.map(tabName).join(', ') : 'No tab is playing sound.');
   }
   const mute = t.match(/^(mute|silence|unmute)( all)?( the)? (other tabs|this tab|all tabs|every tab|the other tab|background tabs?)$/);
   if (mute) {
@@ -1288,7 +1291,7 @@ chrome.runtime.onMessage.addListener((msg, sender, reply) => {
   else if (msg.type === 'toggle') toggle();
   else if (msg.type === 'getTasks') { reply(shown()); return true; }
   else if (msg.type === 'downloaded') { addTask(`Download: ${msg.name}`, msg.ok ? 'done' : 'error', msg.ok ? `Saved to ${msg.folder || 'Downloads'} (${msg.size})` : 'The download failed.'); if (!running) speak(msg.ok ? `Downloaded ${msg.name}. It's in your ${msg.folder || 'Downloads'} folder.` : `The download of ${msg.name} failed.`);
-    if (msg.ok) for (const tr of triggers.filter(t => t.on !== false && t.when === 'download')) fireTrigger(tr, `: the file ${msg.name} just finished downloading into ${msg.folder || 'Downloads'}`); } // during a task, its answer says it
+    if (msg.ok && !msg.priv) for (const tr of triggers.filter(t => t.on !== false && t.when === 'download')) fireTrigger(tr, `: the file ${msg.name} just finished downloading into ${msg.folder || 'Downloads'}`); } // during a task, its answer says it
   else if (msg.type === 'siteNote') siteNote(msg);
   else if (msg.type === 'switchTo') switchTo(msg.tab);
   else if (msg.type === 'clearTasks') clearFinished();

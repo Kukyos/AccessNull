@@ -33,10 +33,4 @@ export function asPcKey(platform, input) {
   return { ...input, key: cmd && k === 'y' ? 'h' : cmd && k === 'h' ? '' : input.key, control: cmd || tab, alt: input.alt && k !== 'arrowleft' };
 }
 
-// the site a cookie belongs to: amazon.co.in, not co.in. A short list of country endings instead of the full public suffix list.
-export function siteOf(domain) {
-  const d = String(domain).replace(/^\./, '').toLowerCase(), p = d.split('.');
-  if (/^[\d.]+$|:/.test(d)) return d;
-  const two = p.length > 2 && p.at(-1).length === 2 && /^(co|com|org|net|gov|ac|edu|gen|firm|ind|nic|res|mil|or|ne|go)$/.test(p.at(-2));
-  return p.slice(two ? -3 : -2).join('.');
-}
+export { siteOf } from '../extension/rules.js'; // the site a cookie belongs to

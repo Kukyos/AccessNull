@@ -269,6 +269,22 @@ Suspected but not reproduced: a quick panel switch showing the wrong panel. A sm
 - **Not checked:** real Google sign-in, Meet, the screen picker, printing, YouTube, drag and drop, uploads, rich paste, PDF search and save, mouse side buttons, the DRM notice, the stop-the-page box, opening other apps, the voice question on closing, Hindi input, a screen reader, the one-hour run, Windows, macOS. Memory with 30 tabs: about 5.9 GB as Electron counts it (shared memory counted many times).
 - **Known limits:** a refused screen share reaches the page as AbortError; tabs opened in the background and never looked at don't go to sleep; the engine can crash at a forced exit with a pop-up open.
 
+### Safety and privacy policy (branch `safety`, 1 Dec 2026)
+Praneet's decisions: `exec` stays but always asks; "just do what I say" quietens small things only; private tabs are off until asked. Policy, limits and the list for later: `docs/SAFETY.md`.
+- **`extension/rules.js` (new):** the gate moved out of `agent.js`, with four levels. `agent.js` re-exports it; `siteOf` moved there too.
+- **Found and fixed:** `exec` ran without asking, and its blocklist lets `child_process` through (run in Node, not in the app); `remember` and voice ID/wake/log settings could be changed by a steered model; private data could leave in an address or a form; "just do what I say" silenced payments, installs and logins; Reply, Share, Allow, Change password and others didn't ask; private tabs were read by the AI, by a saved look even on load, and their titles went out with any task.
+- **Found while testing, fixed:** an address typed into a search box came back as "a link on the page" and was then free.
+- **For Armaan:** restyling and chibi dances now ask each time, because they use `exec`. Reading a private tab uses the computer's voice until it is allowed.
+- **Checked:** gate, tasks and parts tests extended; protections broken on purpose one at a time (51), in copies.
+- **Already failing before this work:** `tasks.test.mjs` `plain` and `b9`, the same on every run. Not looked into; the output is unchanged.
+- **Not checked:** live AI and voice, Windows, macOS, a screen reader, whether a Linux computer has a system voice, how often the new questions come up in real use.
+
+### README by hand (branch `safety`, 1 Dec 2026)
+- **`readme.sh` (new):** on main after pulling, `./readme.sh` gives Haiku the README and everything committed since it was last changed, and edits only `README.md`, for you to review. No secret: it uses your own Claude login. `./readme.sh <commit>` goes further back. It refuses made-up links and warns about removed headings, commands and links.
+- The README action is untouched. It still skips, because its secret isn't set.
+- **Checked** in throwaway clones: a real update after merging `safety` into main, a trivial fix (no change), nothing new, uncommitted README, bad commit, Claude failing or answering rubbish, a dropped section, key masking, running from a subfolder.
+- **Not checked:** Windows (Git Bash), macOS. Its wording isn't fact-checked: one large run dropped `spekoKey`, which the code still uses.
+
 ### Local only (not in git)
 - `extension/keys.local.json`: `smartModel` set to Haiku 5.5. Sonnet was used by Careful mode and by page cleanup. The backup and vision models are still GPT-4.1 mini.
 - The Voice ID model was downloaded into `browser/models/speaker/`.

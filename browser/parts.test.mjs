@@ -77,6 +77,16 @@ await part('C1 ears', async () => {
   // 1 Dec: our commit can beat ElevenLabs to the last words; the empty final must not lose what the preview showed
   m = make(); m.e.partial = 'No.'; m.e.committed = true; m.e.final(''); check('empty final keeps the previewed words', sent.at(-1), 'No.');
 });
+// a private tab she wasn't let into: nothing she says there goes to ElevenLabs (the computer's own voice says it)
+await part('private tabs: her voice', async () => {
+  const src = cut(R('browser/main.js'), 'const privateFront', '// a video or song playing').replace('const privateFront', 'var privateFront');
+  const make = tab => { const sent = [], played = []; const c = vm.createContext({ active: () => c.tab, tab, process: { env: {} }, netFetch: async (u, o) => (sent.push(o.body), { ok: true, json: async () => ({ audio_base64: '', alignment: null }) }), log() {}, duck() {}, wordTimes: () => null, Buffer, setTimeout: f => setTimeout(f, 5), saying: '', hushed: 0, playId: 0, voiceQueue: Promise.resolve(), played: new Map(), ticker: null, shell: { webContents: { send: (_k, m) => played.push(m.audio) } }, JSON, Math, Promise });
+    vm.runInContext(src, c); return { c, sent, played }; };
+  const say = async (tab, st = {}, then) => { const m = make(tab); const p = m.c.speak('a line off the page', { elevenKey: 'k', ...st }); if (then) m.c.tab = then; await p; return [m.sent.length, m.played.length]; };
+  check('private, not allowed', await say({ private: true }), [0, 1]); check('private, allowed', await say({ private: true, aiOk: true }), [1, 1]); check('an ordinary tab', await say({}), [1, 1]);
+  check('switched away while the line waited', await say({ private: true }, {}, {}), [0, 1]); check('read aloud from a private tab that is behind now', await say({}, { localVoice: true }), [0, 1]);
+  check('private downloads stay out of what the AI sees', /downloads: \(\) => downloads\.filter\(d => !d\.priv\)/.test(R('browser/main.js')), true);
+});
 await part('C2 the extension voice', async () => {
   const said = []; globalThis.speechSynthesis = { speak(u) { this.u = u; said.push(u); this.t = setTimeout(() => u.onend?.(), 30); }, cancel() { clearTimeout(this.t); this.u?.onend?.(); } }; globalThis.SpeechSynthesisUtterance = class { constructor(t) { this.text = t; } };
   const p = path.join(tmp, 'voice.mjs'); fs.writeFileSync(p, R('extension/voice.js')); const V = await import(pathToFileURL(p).href);
