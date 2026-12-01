@@ -22,6 +22,17 @@ Built for **wHACKiest 2026 · Track 2: Beyond the Browser** by Team null (A M Ar
 | **You can see what she's doing** | Live captions of what she heard and said, and floating task pills for everything you asked. |
 | **Transparent** | A dashboard shows your live Speko balance, model use, memory, saved looks and sign-ins; a transcript of everything is kept on your computer. |
 
+## Skills
+
+Nova ships with built-in skills in `browser/skills/`, each a `SKILL.md` file she reads when a request needs it:
+
+- **Browser:** `novella-demo` (a live tour of Novella), `restyle-browser` (designs a new look for the browser itself), `chibi-animate` (moves her character), `make-a-skill` (learns a routine from you and saves it).
+- **Learning:** `teacher` (teaches from the page on screen, then quizzes you), `job-ready` (compares a job posting with your proven skills, finds jobs, practises interviews).
+- **Self:** `know-yourself` (trends from your own data), `my-spending` (writes down spending and habits), `morning-briefing` (your morning in one minute, runs at 08:00 on startup).
+- **Apps:** `connected-apps` (works inside apps you connect, such as Notion or Todoist, over MCP).
+
+Skills you teach her are saved on your computer and can be read, changed or deleted on `nova://skills`.
+
 ## Run the browser
 
 ```bash
