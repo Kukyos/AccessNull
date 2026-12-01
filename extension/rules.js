@@ -45,6 +45,8 @@ const isButton = el => el?.tag === 'button' || el?.role === 'button' || (el?.tag
 // what pressing this thing means, going by its name
 export function labelLevel(el, url = '') {
   const l = String(el?.label || '').trim(), pay = PAY_URL.test(url);
+  // "Book tickets" on a movie or event page only opens the showtimes and seat map; the Pay step after it is still asked
+  if (!pay && /^book (a |my )?tickets?$/i.test(plain(l))) return 'free';
   if (irreversible(l)) return pay || indic(l) || ALWAYS_NAME.test(l) || ALWAYS_NAME.test(spread(l)) ? 'always' : 'ask';
   if (isText(el)) return 'free'; // clicking into a box named "Reply" only puts the cursor there
   if (ACCOUNT.test(l)) return 'always';

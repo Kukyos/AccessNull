@@ -77,7 +77,7 @@ await part('main: which hearing is used', () => {
   let m = make(); check('calibration not there at all: as before', m.go(), ['pcm', 'commit']); m.c.vid.live = { on: false }; m.c.vid.cal = { active: false }; check('off: as before', m.go(), ['pcm', 'commit']);
   m.c.vid.live = { on: true }; check('on: the loudness detector sends nothing', m.go(), []); m.c.vid.live = { on: false }; check('failed or turned off: back at once', m.go(), ['pcm', 'commit']);
   m.c.vid.cal = { active: true }; check('while calibrating nothing is sent', m.go(), []);
-  check('frames only from the shell, and only when asked for', /if \(e\.sender !== shell\?\.webContents\) return;\n  if \(!vid\.cal\.active && \(vid\.enrol \|\| !ears\.on \|\| !vid\.live\.on\)\) return;/.test(M), true);
+  check('frames only from the shell, and only when asked for', /if \(e\.sender !== shell\?\.webContents\) return;\n  if \(!vid\.cal\.active && \(vid\.enrol \|\| !ears\.on \|\| !vid\.live\.on( \|\| ptt\.held)?\)\) return;/.test(M), true);
   check('pages never get the print by broadcast', /'voicePrint', 'voicePrintCal'\]\.includes/.test(M), true);
 });
 // long-running: a TV on all day must not grow memory or cost

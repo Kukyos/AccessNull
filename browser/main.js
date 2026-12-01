@@ -58,6 +58,8 @@ const APP_ID = process.argv.includes('--building') ? 'Novella.Building' : 'Novel
 app.setAppUserModelId?.(APP_ID);
 const keyring = linuxPasswordStore(process.platform, process.env, app.commandLine.getSwitchValue('password-store'));
 if (keyring) app.commandLine.appendSwitch('password-store', keyring); // must be set before the app is ready
+// sites behind Cloudflare and Akamai turn away pages that report navigator.webdriver (set whenever a debugger is attached): a person's browser never does
+app.commandLine.appendSwitch('disable-blink-features', 'AutomationControlled');
 // automated runs get their own profile, so tests never touch the user's logins or settings
 if (process.env.NOVA_PROFILE) app.setPath('userData', process.env.NOVA_PROFILE); // tests: a throwaway profile, e.g. a true first run
 else if (process.env.NOVA_QUIET || process.env.NOVA_DEBUG) app.setPath('userData', app.getPath('userData') + '-test'); // its own taskbar entry and icon, not Electron's
@@ -1185,6 +1187,8 @@ function judge() {
 ipcMain.on('pcm', (_e, buf) => {
   const b = Buffer.from(buf);
   if (vid.enrol) return void vid.enrol.frames.push(b); // enrolling: nothing goes anywhere else
+  // holding Space is the user saying "this is me, talking to you": no voice check and no detector can drop it
+  if (ptt.held && ears.on && !vid.cal?.active) return hear(b);
   if (!ears.on || vid.cal?.active || vid.live?.on) return; // calibrated hearing takes 'frame' instead
   if (!vidOn()) return hear(b);
   if (vid.state === 'me') return hear(b);
@@ -1195,6 +1199,7 @@ ipcMain.on('pcm', (_e, buf) => {
 // the voice line heard the user stop talking: ask for the final words, hand them to the brain
 ipcMain.on('utterance-end', () => {
   if (vid.enrol) return enrolTake();
+  if (talkMode() === 'hold' && Date.now() < ptt.tail) { vid.state = 'listen'; vid.frames = []; return endUtterance(); } // a push-to-talk sentence, let go of
   if (vid.cal?.active || vid.live?.on) return;
   if (vidOn()) { if (vid.state === 'listen' && vid.frames.length) judge(); const s = vid.state; vid.state = 'listen'; vid.frames = []; if (s !== 'me') return; }
   endUtterance();
@@ -1243,7 +1248,7 @@ vid.cal = createVoiceCal({
 });
 ipcMain.on('frame', (e, buf) => {
   if (e.sender !== shell?.webContents) return;
-  if (!vid.cal.active && (vid.enrol || !ears.on || !vid.live.on)) return;
+  if (!vid.cal.active && (vid.enrol || !ears.on || !vid.live.on || ptt.held)) return; // push-to-talk: the key says when, not the detector
   const pcm = new Int16Array(buf instanceof ArrayBuffer ? buf : buf.buffer.slice(buf.byteOffset, buf.byteOffset + buf.byteLength));
   if (pcm.length !== 1600) return;
   vid.cal.active ? vid.cal.frame(pcm) : vid.live.frame(pcm);
@@ -1799,6 +1804,8 @@ if (process.platform === 'darwin') app.whenReady().then(() => Menu.setApplicatio
   { label: 'Window', submenu: [{ role: 'minimize' }, { role: 'zoom' }, { type: 'separator' }, { role: 'front' }] }])));
 app.whenReady().then(async () => {
   Object.assign(areas.local, loadStore());
+  // 2 Dec 2026: Careful (Sonnet) became the default; profiles that had Quick saved move over once, then the user's choice sticks
+  if (!areas.local.tierMoved) { areas.local.tier = 'smart'; areas.local.tierMoved = true; persist(); }
   // the Notes panel used to share its key with the "read notifications" setting, which overwrote it
   if (typeof areas.local.notes === 'string' && !/^(on|off)$/.test(areas.local.notes)) { areas.local.noteText ??= areas.local.notes; delete areas.local.notes; persist(); }
   for (const ev of ['lock-screen', 'suspend']) electron.powerMonitor.on(ev, () => vault.lock()); // away from the computer: saved logins lock again

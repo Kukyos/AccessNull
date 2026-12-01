@@ -62,6 +62,7 @@ Change `extension/rules.js`, add a case to `extension/gate.test.mjs`, break the 
 - **Without Voice ID, anyone nearby can say yes**, and a recording can fool Voice ID.
 - Names decide. A page can call its Pay button "Close". The new names (Reply, Share, Allow…) are English only.
 - "Continue" and "Next" outside a payment page are free unless the AI says otherwise.
+- "Book tickets" outside a payment page is free: on movie and event sites it only opens the showtimes and seats. The Pay step after it is always asked.
 - Repeated user words, links on a page and the choice of link can still carry a little information. Text the user selects and asks about counts as their words.
 - Page content in shadow DOM and frames isn't seen.
 - A private task's request stays in her task list, which other tasks' prompts include for 15 minutes.
