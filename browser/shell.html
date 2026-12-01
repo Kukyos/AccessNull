@@ -14,6 +14,8 @@
 <!-- Novella's frame: tabs, toolbar, bookmarks bar, sidebar. The page itself is a separate view main puts over #hole. -->
 <div class="brand" aria-hidden="true">Novella</div>
 <nav id="tabs" class="tabs" role="tablist" aria-label="Tabs"></nav>
+<!-- the user's own numbers on the strip ("show my spending on the tab bar"). Beside the tab list, not in it: that one is rebuilt on every change -->
+<div id="mine" class="mine" role="group" aria-label="Your numbers" hidden></div>
 <div class="bar">
   <button id="back" class="icon" aria-label="Back" title="Back (Alt+Left)"><svg viewBox="0 0 20 20"><path d="M12.5 4 6.5 10l6 6"/></svg></button>
   <button id="fwd" class="icon" aria-label="Forward" title="Forward"><svg viewBox="0 0 20 20"><path d="M7.5 4l6 6-6 6"/></svg></button>

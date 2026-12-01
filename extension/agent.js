@@ -4,7 +4,7 @@
 export const MAX_STEPS = 25;
 
 // the safety rules live in rules.js; everything that used to import them from here still can
-import { level, stops, facts, safeUrl, carries, newTrail, saw, wrote, aiMayRead, tabName, siteName, EXEC_ASK, PRIVATE_ASK } from './rules.js';
+import { level, stops, facts, safeUrl, carries, newTrail, saw, wrote, aiMayRead, sealed, ownWords, tabName, siteName, EXEC_ASK, PRIVATE_ASK } from './rules.js';
 export * from './rules.js';
 
 const SYSTEM = `You are {NAME}, the voice assistant inside the Novella browser: a web agent for blind, low-vision and motor-impaired people. The user cannot see or use a mouse. You act on the real web page on their behalf and keep them informed by voice.
@@ -40,6 +40,7 @@ Reply with ONLY one JSON object:
    {"type":"login","op":"fill"|"list"|"forget","site":"..."}   // the user's saved logins (kept encrypted; you never see them): fill = put the saved username and password into this page's sign-in form (only when page.saved_login is true), then click its Sign in button yourself; list = which sites have one; forget = delete the one for site
    {"type":"browser","op":"zoom"|"print"|"pdf"|"pip"|"bookmark"|"bookmarks"|"open_bookmark"|"unbookmark"|"download_folder"|"open_downloads_folder"|"clear_site"|"clear_history"|"forward"|"reload"|"duplicate"|"panel"|"add_app"|"remove_app"|"note"|"import"|"setup","value":"..."}   // the browser itself: zoom value in|out|reset|percent; print (risky); pdf = save this page as a PDF; pip = pop the video out into a small window (again to close); bookmark this page; bookmarks = list; open_bookmark value = words to match; unbookmark value = words (empty = this page); download_folder value = Downloads|Desktop|Documents|Music|Pictures|Videos or a full path; clear_site = cookies and data for this site (risky); clear_history value = today|hour|all (risky); forward / reload / duplicate this tab; panel value = tasks|bookmarks|history|downloads|notes or a sidebar web app's name (opens it in the sidebar); add_app = put this site in the sidebar as a web app; remove_app value = its name; note value = a line to add to the user's sidebar notes (empty = read the notes); import value = chrome|edge (their bookmarks); open_downloads_folder = show the folder on the computer; setup = run the first-run walkthrough again
    {"type":"skill","name":"..."}                           // load one of your_skills: its instructions arrive in skills_loaded for the rest of the task. op "save" (with name, description, body, examples [phrases the user might say], triggers [when it should run by itself]) writes or updates a skill of your own; op "remove" with name deletes one. The user is asked to confirm saves and removals
+   {"type":"book","op":"add"|"goal"|"strip"|"speak"|"page",...}   // the user's own spending and health, kept on this computer where you can't see it. Load the my-spending skill first: it has the fields
    {"type":"trigger","op":"add"|"remove","when":"every 15m"|"every 2h"|"daily 08:00"|"startup"|"download"|"site example.com","goal":"...","id":N}   // automations: run goal by yourself, as a background errand, on a schedule (every N minutes/hours, daily at a 24-hour time) or on an event (the browser starts, a download finishes, a site is opened). The user confirms adding one. your_triggers lists them with their ids; remove with id
    {"type":"history","q":"words"}                          // search the pages the user visited before (titles and addresses, newest first), e.g. "the recipe I was reading yesterday"
    {"type":"ask","question":"..."}                         // ask the user when the goal is ambiguous or you need their choice
@@ -207,7 +208,7 @@ export function parseDecision(raw) {
 
 // Vision: screenshot of the tab (with the numbered marks drawn on it) → plain description.
 export async function look({ goal, settings, windowId, prompt }) {
-  if (!aiMayRead(await activeTab())) throw new Error('this is a private tab the user has not let you read');
+  if (!aiMayRead(await activeTab())) throw new Error('this page is private and you may not see it');
   const shot = await chrome.tabs.captureVisibleTab(windowId, { format: 'jpeg', quality: 60 });
   // Speko's router is text-only, so vision has its own provider
   const res = await fetch(`${settings.visionBase || settings.apiBase || 'https://api.groq.com/openai/v1'}/chat/completions`, {
@@ -347,7 +348,7 @@ export async function remodel(tabId, settings, { style = [], keep = '', save = f
   if (style.includes('bigger')) next.presets = next.presets.filter(k => k !== 'huge');
   if (style.includes('contrast')) next.presets = next.presets.filter(k => k !== 'dark');
   if (style.includes('dark')) next.presets = next.presets.filter(k => k !== 'contrast');
-  if (keep && !aiMayRead(tab)) return { ok: false, say: "This is a private tab, so I didn't send it to the AI." };
+  if (keep && !aiMayRead(tab)) return { ok: false, say: sealed(tab.url) ? 'This page is yours alone, so I can\'t send it to the AI.' : "This is a private tab, so I didn't send it to the AI." };
   if (keep) {
     const blocks = await send(tabId, { type: 'sections' });
     // one call, and what's left on screen is the whole point: worth the careful model
@@ -496,6 +497,7 @@ export const stripBackground = goal => String(goal).replace(/,?\s*\b(in the back
 // "just open my dashboard", "the dashboard to see my costs", "how much have I spent", "show my Speko balance"
 export function isDashboard(t) {
   t = String(t).toLowerCase().replace(/[?.!,]+/g, ' ').trim();
+  if (/\b(spent|spend|spendings?|expenses|budget)\b/.test(t) && /\b(today|yesterday|tonight|week|month|food|lunch|dinner|rupees?|budget|tabs?|strip|on (?!(you|nova|novella|ai|speko|credits?|this|the browser)\b)[a-z]+)\b/.test(t)) return false; // the user's own spending (mine.js), not hers
   if (t.split(/\s+/).length > 12 || /\b(aws|azure|google cloud|gcp|bank|vercel|github|stripe|shopify|admin|analytics)\b/.test(t)) return false;
   if (/\b(on|in|of|at) (?!(here|nova|novella|the browser|this browser)\b)/.test(t) && !/\bhow much\b/.test(t)) return false; // another site's account or settings
   const core = t.replace(/^(nova|novella)\b/, '').replace(/\b(can i|could i|let me|i want to|i'?d like to|i wanna)\b/g, ' ').replace(/\b(just|please|now|then|and|the|my|your|nova'?s|own|up|me|can you|could you|for me)\b/g, ' ').replace(/\s+/g, ' ').trim();
@@ -545,9 +547,34 @@ export async function send(tabId, msg) {
 // a private tab's page goes to the AI only after a yes for that tab, which lasts until the tab closes. "Just do what I say" doesn't cover it
 export async function mayRead(tab, io) {
   if (aiMayRead(tab)) return true;
+  if (sealed(tab.url)) return false;
   if (!(await io.confirm(PRIVATE_ASK))) return false;
   chrome.nova?.allowPrivate?.(tab.id);
   return true;
+}
+
+// The user's own spending and health (browser/book.js). What it answers is spoken by the code and never comes back here:
+// the planner only learns that it was done. Words or numbers that aren't the user's own are asked about first.
+async function bookStep(a, io, mine) {
+  const B = globalThis.chrome?.nova?.book;
+  if (!B || !io.own) return 'FAILED: this only exists in the Novella browser';
+  const tell = async r => { await io.own(r.text); return r.ok ? `done, and the user was told. ${a.op === 'speak' ? 'You can\'t see the numbers. ' : ''}Finish with done, quiet:true` : 'FAILED: it was not saved; the user was told why'; };
+  const kinds = 'spend water steps sleep mood weight workout study'.split(' ');
+  if (a.op === 'add') {
+    const list = [].concat(a.entries || []).filter(e => e && kinds.includes(e.kind)).slice(0, 20).map(e => ({ kind: e.kind, n: +e.n, what: String(e.what || '').slice(0, 60), cat: String(e.cat || '').slice(0, 20), day: Math.min(0, Math.round(+e.day || 0)) }));
+    if (!list.length) return `FAILED: add needs entries: [{"kind": one of ${kinds.join(', ')}, "n": number, "what": "...", "cat": "food"}]`;
+    if (!list.every(e => ownWords(`${e.n} ${e.what}`, mine)) && !(await io.confirm(`Should I write down ${list.slice(0, 4).map(e => e.kind === 'spend' ? `${e.n} rupees${e.what ? ` on ${e.what}` : ''}` : `${e.n} for ${e.kind}${e.what ? `, ${e.what}` : ''}`).join(', ')}${list.length > 4 ? `, and ${list.length - 4} more` : ''}?`))) return 'the user said no. Do not try it again';
+    return tell(await B('add', list));
+  }
+  if (a.op === 'goal') {
+    if (!kinds.includes(a.kind) || !(+a.n >= 0)) return 'FAILED: goal needs kind and n (0 removes it), and per "day" or "month" for spend';
+    if (!ownWords(String(+a.n), mine) && !(await io.confirm(`Should I set your ${a.kind === 'spend' ? 'budget' : a.kind + ' goal'} to ${+a.n}?`))) return 'the user said no. Do not try it again';
+    return tell(await B('goal', a.kind, +a.n, a.per === 'month' ? 'month' : 'day'));
+  }
+  if (a.op === 'strip') return kinds.includes(a.kind) ? tell(await B('strip', a.kind, a.on !== false)) : 'FAILED: strip needs a kind';
+  if (a.op === 'speak') return kinds.includes(a.kind) ? tell(await B('ask', a.kind, ['today', 'yesterday', 'week', 'month'].includes(a.period) ? a.period : 'today', a.cat ? String(a.cat).toLowerCase().slice(0, 20) : null)) : 'FAILED: speak needs a kind';
+  if (a.op === 'page') return tell(await B('page'));
+  return 'FAILED: book has the ops add, goal, strip, speak and page';
 }
 
 // ---------- the loop ----------
@@ -591,7 +618,9 @@ export async function run(goal, settings, io) {
     // Nova's home page and browser pages can't be scripted: the planner just navigates away from them
     // Novella's own pages (nova://settings, history…) are files with content.js in them: she reads them like any site. Only the start page is empty
     const own = /^file:.*\/pages\/([a-z]+)\.html/i.exec(tab.url || ''), ownName = own && own[1].toLowerCase() !== 'start' ? own[1].toLowerCase() : null;
-    if (!/^https?:/.test(tab.url || '') && !ownName) snap = { url: 'new tab', title: 'Novella start page', scroll: { y: 0, max: 0 }, media: 'nothing is playing', text: 'The Novella start page. Nothing to click here: use navigate to open the right site.', elements: [] };
+    const shut = sealed(tab.url); // the user's own data: the AI gets a stub, whatever it asks for
+    if (shut) snap = { url: 'nova://me', title: "The user's own page", scroll: { y: 0, max: 0 }, media: 'nothing is playing', text: "One of the user's private pages (spending, health, connected apps). You can't see it, read it or act on it. Use navigate or a new tab to work elsewhere.", elements: [] };
+    else if (!/^https?:/.test(tab.url || '') && !ownName) snap = { url: 'new tab', title: 'Novella start page', scroll: { y: 0, max: 0 }, media: 'nothing is playing', text: 'The Novella start page. Nothing to click here: use navigate to open the right site.', elements: [] };
     else try {
       // a page that is still loading may not answer yet: give it a few tries
       for (let tries = 0; ; tries++) {
@@ -656,6 +685,7 @@ export async function run(goal, settings, io) {
       if (!to) { const r = 'FAILED: only website addresses (https://...) can be opened'; io.log('error', r); history.push({ step, action: a, result: r }); continue; }
       a.url = to;
     }
+    if (shut && /^(read|look|view|point|key|scroll|fill|readaloud|media|exec)$/.test(a.type)) { const r = "FAILED: this is the user's private page. Nothing on it can be read or changed by you"; io.log('error', r); history.push({ step, action: { type: a.type }, result: r }); continue; }
     if (d.note) history.notes = [...history.notes, d.note].slice(-12);
     const sayKey = (d.say || '').toLowerCase().replace(/[^\p{L}\p{N} ]/gu, '').trim();
     // how far this step may go without a yes: rules.js. confirm=off is the user's own spoken choice ("just do what I say") and
@@ -668,7 +698,7 @@ export async function run(goal, settings, io) {
       && siteName(prev.url) === siteName(snap.url)) lvl = 'free';
     // words from one site on their way to another: once per site
     const toSite = carries(a, { url: snap.url, trail, mine: `${mine} ${history.said.join(' ')}` });
-    const ownAsk = /^(skill|trigger|tasks|done|ask|readaloud)$/.test(a.type); // skills and triggers ask in their own words, always; the rest change nothing
+    const ownAsk = /^(skill|trigger|tasks|done|ask|readaloud|book)$/.test(a.type); // skills and triggers ask in their own words, always; the rest change nothing
     const gated = !ownAsk && (stops(lvl, settings.confirm) || (!!toSite && stops('ask', settings.confirm)));
     // a gated step speaks its line once, inside the question
     // narration only on steps that move things forward; reading, scrolling and looking happen quietly
@@ -723,6 +753,14 @@ export async function run(goal, settings, io) {
       history.push({ step, action: { type: 'skill', op: a.op || 'use', name: a.name }, result: r });
       continue;
     }
+    if (a.type === 'book') {
+      const r = await bookStep(a, io, `${mine} ${history.said.join(' ')}`);
+      if (io.aborted()) return io.log('stop', 'Stopped.');
+      io.log('plan', `book ${a.op}`);
+      history.push({ step, action: { type: 'book', op: a.op }, result: r });
+      if (!/^FAILED|said no/.test(r)) history.spoke = true; // the code has told the user: "done" need not say it again
+      continue;
+    }
     if (a.type === 'trigger') {
       const r = io.triggerOp ? await io.triggerOp(a) : 'Triggers can only be changed from the main task, not a background one.';
       history.triggers = io.triggers?.();
@@ -748,7 +786,7 @@ export async function run(goal, settings, io) {
       }
       io.log('done', a.answer || d.say || 'Done.');
       await send(tab.id, { type: 'clearMarks' }).catch(() => {});
-      return io.say(a.answer || d.say || 'Done.', { wait: pinned != null, quiet: a.quiet === true && settings.announce === 'off' }); // "don't announce when done": the task pill says it, she doesn't // the floor is free while she says it: the user can talk over her
+      return io.say(a.answer || d.say || 'Done.', { wait: pinned != null, quiet: a.quiet === true && (settings.announce === 'off' || !!history.spoke) }); // "don't announce when done": the task pill says it, she doesn't // the floor is free while she says it: the user can talk over her
     }
 
     if (a.type === 'readaloud' && pinned != null) {

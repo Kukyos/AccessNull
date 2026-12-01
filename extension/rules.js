@@ -139,8 +139,10 @@ export function facts(a, el, url = '') {
 export const EXEC_ASK = 'I want to run my own code in the browser. It can reach your files and accounts. Only say yes if you asked for something that needs it. Should I run it?';
 export const PRIVATE_ASK = "This is a private tab. Can I read it? What's on it goes to the AI service.";
 // the AI sees a private tab only once the user has said yes for that tab
-export const aiMayRead = tab => !tab?.private || tab.aiOk === true;
-export const tabName = t => (aiMayRead(t) ? t?.title || t?.url || '' : 'private tab');
+// Novella's own pages about the user (spending, health, connected apps) are never shown to the AI: no yes opens them
+export const sealed = url => /^file:.*\/pages\/(me|apps)\.html/i.test(url || '') || /^nova:\/\/(me|apps)\b/i.test(url || '');
+export const aiMayRead = tab => !sealed(tab?.url) && (!tab?.private || tab.aiOk === true);
+export const tabName = t => (sealed(t?.url) ? "the user's own page" : aiMayRead(t) ? t?.title || t?.url || '' : 'private tab');
 
 // ---------- data going from one site to another ----------
 // the site a cookie belongs to: amazon.co.in, not co.in. A short list of country endings instead of the full public suffix list.
@@ -175,6 +177,11 @@ function foreign(text, mine) {
     if (/^\d{1,2}$/.test(w)) return ++numbers > 1; // one small number (a page, a quantity) is nothing; several could spell a code
     return !(w.length >= 4 && [...mine].some(m => m.length >= 4 && Math.abs(m.length - w.length) <= 2 && (m.startsWith(w) || w.startsWith(m)))); // shoe, shoes
   });
+}
+// did the user say all of this themselves? Every word, and every number exactly
+export function ownWords(text, mine) {
+  const own = new Set(words(mine)), nums = new Set((String(mine).match(/\d[\d,]*(\.\d+)?/g) || []).map(n => +n.replace(/,/g, '')));
+  return (String(text).match(/\d[\d,]*(\.\d+)?/g) || []).every(n => nums.has(+n.replace(/,/g, ''))) && words(text).every(w => /^\d+$/.test(w) || own.has(w));
 }
 const bare = u => { try { const x = new URL(u); return x.origin + x.pathname.replace(/\/$/, '') + x.search + x.hash; } catch { return ''; } };
 // One task's memory of where she has been. mine: what the user said.

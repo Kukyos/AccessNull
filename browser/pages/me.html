@@ -1,0 +1,97 @@
+<!doctype html>
+<html lang="en" data-theme="mono">
+<head>
+<meta charset="utf-8">
+<title>Your page</title>
+<link rel="stylesheet" href="../theme.css">
+<link rel="stylesheet" href="common.css">
+<style>
+/* Your page: spending and health, kept in an encrypted file on this computer. Nova's AI can't see this page (rules.js: sealed). */
+h2.display { font-size: 34px; margin: 34px 0 4px; } h2.display:first-child { margin-top: 6px; }
+.lead { margin: 0 0 16px; max-width: 70ch; }
+.tiles { display: grid; grid-template-columns: repeat(auto-fill, minmax(210px, 1fr)); gap: 14px; }
+.tile .big { font: var(--display-weight) 38px/1 var(--display); font-variant-numeric: tabular-nums; }
+.tile .lbl { font-weight: 700; margin-bottom: 8px; } .tile .of { color: var(--muted); font-size: 14px; min-height: 21px; margin: 4px 0 8px; }
+.meter { height: 6px; border-radius: 3px; background: var(--wash); overflow: hidden; margin-bottom: 10px; } .meter i { display: block; height: 100%; background: var(--accent); } .meter.over i { background: var(--hot); }
+.two { display: grid; grid-template-columns: minmax(0, 1.4fr) minmax(0, 1fr); gap: 18px; align-items: start; } @media (max-width: 1000px) { .two { grid-template-columns: minmax(0, 1fr); } }
+form.add { display: flex; flex-wrap: wrap; gap: 8px; } form.add .input[name=what] { flex: 1 1 160px; } form.add .input[name=n] { width: 110px; }
+select.input { padding-right: 8px; }
+.r.e { grid-template-columns: 110px minmax(0, 1fr) auto auto; }
+.r.cat { grid-template-columns: 110px minmax(0, 1fr) auto; } .r.cat i { display: block; height: 10px; border-radius: 5px; background: var(--accent); }
+.num { font-variant-numeric: tabular-nums; font-weight: 700; }
+.scroll { max-height: 420px; overflow: auto; }
+.acts { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; }
+#msg { position: sticky; top: 0; z-index: 4; background: var(--bar); padding: 8px 0; font-weight: 700; min-height: 40px; }
+dialog.card { color: inherit; max-width: 460px; } dialog::backdrop { background: rgba(0,0,0,.5); }
+</style>
+</head>
+<body>
+<div class="frame">
+  <nav aria-label="Sections"><h1 class="display">You</h1><a href="#today" class="on">Today</a><a href="#entries">Entries</a><a href="#yours">Your data</a><a href="#" id="toskills">Skills</a></nav>
+  <main>
+    <div id="msg" role="status" aria-live="polite"></div>
+    <h2 class="display" id="today">Today</h2>
+    <p class="lead muted">Say it, and it's here: “I spent 250 on lunch”, “I drank a glass of water”, “show my spending on the tab bar”.</p>
+    <div class="tiles" id="tiles"></div>
+    <h2 class="display" id="entries">Entries</h2>
+    <div class="two">
+      <section class="card" aria-label="Entries"><form class="add" id="add"><select class="input" name="kind" aria-label="What"></select><input class="input" name="n" inputmode="decimal" aria-label="How much" placeholder="How much" required><input class="input" name="what" aria-label="What for" placeholder="What for" maxlength="60"><button class="btn go">Add</button></form>
+        <div class="rows scroll" id="list" style="margin-top:12px"></div></section>
+      <section class="card" aria-label="This month by kind"><h3>This month</h3><p id="month"></p><div class="rows" id="cats"></div></section>
+    </div>
+    <h2 class="display" id="yours">Your data</h2>
+    <p class="lead muted">It's in one encrypted file on this computer. Websites can't read it, and Nova's AI can't see this page. If you speak an amount, the speech service hears it; typing it to Nova keeps it here.</p>
+    <div class="wide-grid">
+      <section class="card"><h3>Bring it in</h3><p>A bank statement or any table with dates, as CSV. It's read on this computer only.</p><div class="acts"><button class="btn" id="import">Choose a file</button></div></section>
+      <section class="card"><h3>Who says your numbers</h3><p id="voicenote">This computer's own voice keeps them here. Nova's voice sends the sentence to ElevenLabs.</p><div id="voice"></div></section>
+      <section class="card"><h3>It's yours</h3><p>Take all of it out, or erase all of it.</p><div class="acts"><button class="btn" id="export">Take it out</button><button class="btn danger" id="erase">Erase everything</button></div></section>
+    </div>
+    <div style="height:40px"></div>
+  </main>
+</div>
+<script src="common.js"></script>
+<script>
+const me = (what, o = {}) => N.call('me', { do: what, ...o });
+const say = r => { if (r?.text) $('#msg').textContent = r.text; return load(); };
+const NAMES = { spend: 'Spending', water: 'Water', steps: 'Steps', sleep: 'Sleep', mood: 'Mood', weight: 'Weight', workout: 'Exercise', study: 'Study' };
+const UNITS = { spend: 'rupees', water: 'glasses', steps: 'steps', sleep: 'hours', mood: 'out of 5', weight: 'kg', workout: 'minutes', study: 'minutes' };
+const num = n => (Math.round(n * 100) / 100).toLocaleString('en-IN'), show = e => e.kind === 'spend' ? `₹${num(e.n)}` : `${num(e.n)} ${UNITS[e.kind]}`;
+$('#add').kind.append(...Object.keys(NAMES).map(k => el('option', { value: k, text: NAMES[k] })));
+let v = null;
+async function load() {
+  const held = document.activeElement?.dataset?.key;
+  v = await me('view'); if (!v) return;
+  $('#tiles').replaceChildren(...v.now.map(x => { const goal = x.goal || 0, pct = goal && x.value ? Math.min(100, x.value / goal * 100) : 0, over = x.kind === 'spend' && goal && x.value > goal, on = v.strip.includes(x.kind);
+    return el('section', { class: 'card tile', 'aria-label': NAMES[x.kind] }, el('div', { class: 'lbl', text: NAMES[x.kind] }), el('div', { class: 'big', text: x.text }), el('div', { class: 'of', text: goal ? `of ${num(goal)} ${UNITS[x.kind]}` : x.kind === 'spend' && v.goals.spendMonth ? `${num(v.month)} of ${num(v.goals.spendMonth)} this month` : '' }),
+      goal ? el('div', { class: 'meter' + (over ? ' over' : '') }, el('i', { style: `width:${pct}%` })) : null,
+      el('div', { class: 'acts' }, el('button', { class: 'btn small', 'data-key': 'strip' + x.kind, 'aria-pressed': String(on), text: on ? 'On the tab bar' : 'Put on the tab bar', onclick: () => me('strip', { kind: x.kind, on: !on }).then(say) }),
+        /^(mood|weight)$/.test(x.kind) ? null : el('button', { class: 'btn small', 'data-key': 'goal' + x.kind, text: x.kind === 'spend' ? 'Budget' : 'Goal', 'aria-label': `${NAMES[x.kind]}: set a daily ${x.kind === 'spend' ? 'budget' : 'goal'}`, onclick: () => setGoal(x) }))); }));
+  $('#list').replaceChildren(...(v.entries.length ? v.entries.map(e => el('div', { class: 'r e' }, el('span', { class: 'muted', text: e.day === v.today ? 'Today' : e.day }), el('span', { class: 't', text: [NAMES[e.kind], e.what, e.src !== 'me' && `from ${e.src}`].filter(Boolean).join(' · ') }), el('span', { class: 'num', text: show(e) }),
+    el('button', { class: 'btn small danger', text: 'Remove', 'aria-label': `Remove ${show(e)} ${e.what || ''}`, onclick: () => me('remove', { id: e.id }).then(say) }))) : [el('p', { class: 'empty', text: 'Nothing here yet.' })]));
+  const top = Math.max(1, ...v.cats.map(c => c[1]));
+  $('#month').textContent = v.month ? `₹${num(v.month)} spent${v.goals.spendMonth ? ` of ₹${num(v.goals.spendMonth)}` : ''}.` : 'Nothing spent yet this month.';
+  $('#cats').replaceChildren(...v.cats.map(([c, n]) => el('div', { class: 'r cat' }, el('span', { text: c.replace(/^./, x => x.toUpperCase()) }), el('span', {}, el('i', { style: `width:${Math.max(2, n / top * 100)}%` })), el('span', { class: 'num', text: `₹${num(n)}` }))));
+  if (v.unreadable) $('#msg').textContent = "Your page's file could not be opened on this computer. It is kept beside the new one.";
+  if (v.sysVoices === 0) $('#voicenote').textContent = "This computer has no voice of its own, so your numbers are only shown. Nova's voice sends the sentence to ElevenLabs.";
+  if (held) document.querySelector(`[data-key="${held}"]`)?.focus({ preventScroll: true });
+}
+async function setGoal(x) {
+  const t = await askText(`${x.kind === 'spend' ? 'Daily budget in rupees' : `Daily ${NAMES[x.kind].toLowerCase()} goal in ${UNITS[x.kind]}`} (0 for none)`);
+  if (t === '') return;
+  me('goal', { kind: x.kind, n: parseFloat(t.replace(/,/g, '')) }).then(say);
+}
+$('#add').onsubmit = async e => { e.preventDefault(); const f = e.target, r = await me('add', { list: [{ kind: f.kind.value, n: parseFloat(f.n.value.replace(/,/g, '')), what: f.what.value }] }); if (r?.ok) { f.n.value = f.what.value = ''; f.n.focus(); } say(r); };
+$('#import').onclick = () => me('import').then(say);
+$('#export').onclick = () => me('export').then(say);
+$('#erase').onclick = () => {
+  const no = el('button', { class: 'btn', text: 'Keep it', value: '' }), d = el('dialog', { class: 'card', 'aria-label': 'Erase everything?' }, el('form', { method: 'dialog' }, el('h3', { text: 'Erase everything?' }), el('p', { text: 'All your entries, budgets and goals go. This can\'t be undone. Copies you took out are not touched.' }), el('div', { class: 'acts' }, no, el('button', { class: 'btn danger', text: 'Erase everything', value: 'yes' }))));
+  d.onclose = () => { d.remove(); if (d.returnValue === 'yes') me('erase').then(say); else $('#erase').focus(); };
+  document.body.append(d); d.showModal(); no.focus();
+};
+$('#voice').append(seg('meVoice', [['computer', "This computer's"], ['nova', "Nova's"]], 'computer'));
+$('#toskills').onclick = e => { e.preventDefault(); N.call('open', { url: 'nova://skills' }); };
+N.onChange((c, area) => { if (c.me && area === 'me') load(); });
+load();
+</script>
+</body>
+</html>

@@ -1,6 +1,7 @@
 // AccessNull — the brain (Nova, the assistant). Lives in the service worker so a task survives page loads with no UI open.
 // Pages show a small glass pill (content.js); voice plays from an offscreen document (offscreen.js).
-import { run, activeTab, send, settle, matchLabel, needsConfirm, isEcho, look, goalLang, remodel, viewCommand, addressed, remember, unspell, STOP, isStop, politeCore, isDashboard, wantsBackground, besideMedia, stripBackground, looksLikeRequest, yesNo, smallTalk, mayRead, aiMayRead, tabName, splitConcurrent } from './agent.js';
+import { run, activeTab, send, settle, matchLabel, needsConfirm, isEcho, look, goalLang, remodel, viewCommand, addressed, remember, unspell, STOP, isStop, politeCore, isDashboard, wantsBackground, besideMedia, stripBackground, looksLikeRequest, yesNo, smallTalk, mayRead, aiMayRead, tabName, splitConcurrent, sealed } from './agent.js';
+import { parseMine } from './mine.js';
 
 const LANGS = { 'en-IN': 'English', 'hi-IN': 'Hindi', 'ta-IN': 'Tamil', 'kn-IN': 'Kannada', 'te-IN': 'Telugu' };
 // JS \b only knows ASCII letters, so Indian-script words sit outside it
@@ -73,9 +74,9 @@ async function ensureOffscreen() {
   if (await chrome.offscreen.hasDocument()) return;
   await chrome.offscreen.createDocument({ url: 'offscreen.html', reasons: ['AUDIO_PLAYBACK'], justification: 'Speak to the user' }).catch(() => {});
 }
-async function speak(text, { wait, local } = {}) { // local: words off a private page, said by the computer's own voice
+async function speak(text, { wait, local, secret } = {}) { // local: words off a private page, said by the computer's own voice. secret: not written down either
   if (!text) return;
-  trace('say', { text });
+  trace('say', { text: secret ? '(about your own page)' : text });
   await ensureOffscreen();
   const settings = await getSettings();
   speaking++;
@@ -120,6 +121,7 @@ const io = {
   aborted: () => abort,
   inbox: [], // what the user says while a task runs; the planner sees it next step
   set: setSetting,
+  own: text => sayMine(text, { wait: true }), // about the user's own page: said here, never shown to the planner
 };
 
 // ---------- settings by voice: "speak Tamil", "just do what I say", "use a smarter model" ----------
@@ -405,6 +407,26 @@ function answer(value) {
 // ---------- what the user said ----------
 // what a follow-up request sounds like; chatter to someone else in the room ("so as you can see…") doesn't start this way
 const FOLLOW_UP = /^((and|also|now|then|okay|ok|alright|all right|actually|like|so|no|wait|oh|hey)\s+)*(can you|could you|would you|will you|please|play|open|search|find|show|go|read|tell|what|who|where|when|how|why|is |are |add|buy|book|send|scroll|click|press|tap|make|keep|hide|close|switch|take|create|reply|type|check|look|describe|bigger|smaller|zoom|start|stop|pause|resume|skip|next|previous|put|turn|set|mute|unmute|increase|decrease|raise|lower|volume|full ?screen|exit|back|forward|refresh|reload|remember|forget|give|get|bring|move|select|choose|pick|download|save|share|copy|paste|delete|remove|sign|log|i want|i need|i'?d like|let'?s|try|do )/;
+// ---------- the user's own page (browser/book.js): what they spent, drank, walked and slept ----------
+let mineAt = 0, mineKind = 'spend', mineMute = false;
+async function mine(p) {
+  const B = chrome.nova.book, kind = p.kind || p.list?.[0]?.kind || mineKind;
+  mineAt = Date.now(); mineKind = kind;
+  const r = p.op === 'add' ? await B('add', p.list) : p.op === 'undo' ? await B('undo') : p.op === 'goal' ? await B('goal', p.kind, p.n, p.per) : p.op === 'strip' ? await B('strip', p.kind, p.on)
+    : p.op === 'page' ? await B('page') : await B('ask', kind, p.period, p.cat);
+  return sayMine(r.text);
+}
+// shown in the browser's own frame only (never sent to a page), and said by the computer's own voice unless the user chose hers
+async function sayMine(text, { wait } = {}) {
+  if (!running) chrome.runtime.sendMessage({ type: 'ui', ui: { state: 'done', text } }).catch(() => {});
+  if ((await getSettings()).meVoice === 'nova') return speak(text, { secret: true, wait });
+  if (chrome.nova?.sysVoice?.() !== false) return speak(text, { local: true, secret: true, wait });
+  // a computer with no voice of its own: the words are on the screen, and she says only that much
+  const line = mineMute ? "It's on your screen." : "It's on your screen. This computer has no voice of its own, and I don't send your numbers to mine. You can allow that on your page.";
+  mineMute = true;
+  return speak(line, { wait });
+}
+
 const FILLERS = /\b(uh+|um+|erm|hmm+|you know|like,)\s*/gi;
 let engagedUntil = 0;
 const CUT_MS = 8000; // said this soon after the last request started, without her name: the rest of that sentence
@@ -435,6 +457,14 @@ async function heard(text, typed = false) {
   const followUp = (Date.now() < Math.max(engagedUntil, lastSpokeAt + 10000) && FOLLOW_UP.test(t.replace(FILLERS, '').replace(/[.,!?]/g, '').replace(/\s+/g, ' ').trim()))
     || (running && current && Date.now() - current.started < CUT_MS); // the rest of a sentence a pause cut off
   const named = typed || rest !== null || followUp;
+  // the user's own spending and health: answered here, with no AI, no task entry and no line in the log
+  const own = !pending && chrome.nova?.book && (named || (await getSettings()).wake !== 'on') ? parseMine(politeCore(t) || t, { recent: Date.now() - mineAt < 90000 }) : null;
+  if (own) {
+    if (named) engagedUntil = Date.now() + 12000;
+    if (rest === null && isEcho(t, lastSaid, speaking > 0, Date.now() - lastSpokeAt, false)) return trace('echo', {});
+    trace('heard', { text: '(about your own page)' });
+    return mine(own);
+  }
   if (named) engagedUntil = Date.now() + 12000;
   if (named || pending || (await getSettings()).wake !== 'on') trace('heard', { text }); // talk not meant for her is never written down
   // "stop the video" means pause it, not "cancel everything"
@@ -824,7 +854,7 @@ async function quick(t, onlyBrowser = false) {
 const DESCRIBE = /^(describe|read the screen|what('?s| is) (in |on )?(the |this |my )?(screen|page|picture|image|photo)|what do you see|what am i looking at|स्क्रीन पर क्या|यह क्या है)/;
 async function describe() {
   const tab = await activeTab();
-  if (!(await mayRead(tab, io))) return io.say("Okay, I won't read this private tab.");
+  if (!(await mayRead(tab, io))) return io.say(sealed(tab.url) ? "That page is yours alone, so I don't send it anywhere to describe it." : "Okay, I won't read this private tab.");
   if (!running) show('working', 'Looking…');
   const settings = await getSettings();
   try {
@@ -990,6 +1020,7 @@ async function startBackground(goal, rec = null, extra = '') {
     aborted: () => job.abort,
     words: stripBackground(goal), // without `extra`, which can quote a page
     inbox: job.inbox,
+    own: text => sayMine(text, { wait: true }),
     set: setSetting,
   };
   trace('task', { goal: `[background] ${goal}` });

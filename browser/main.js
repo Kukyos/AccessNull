@@ -8,6 +8,8 @@ import * as extensions from './extensions.js';
 import * as vault from './vault.js';
 import * as features from './features.js';
 import * as skillsLib from './skills.js';
+import * as bookLib from './book.js';
+import * as imports from './imports.js';
 import path from 'node:path';
 import fs from 'node:fs';
 import { fileURLToPath, pathToFileURL } from 'node:url';
@@ -36,7 +38,7 @@ function resolve(url = START) {
   const name = m[1].toLowerCase();
   if (name === 'dashboard') return page('settings') + '#nova';
   if (name === 'newtab' || name === 'start') return START;
-  return ['settings', 'history', 'downloads', 'bookmarks', 'welcome', 'calibrate', 'skills'].includes(name) ? page(name) + (m[2] || '') : START;
+  return ['settings', 'history', 'downloads', 'bookmarks', 'welcome', 'calibrate', 'skills', 'me'].includes(name) ? page(name) + (m[2] || '') : START;
 }
 const isOurs = u => String(u || '').startsWith(PAGES);
 const failedUrl = u => String(u || '').startsWith(page('error')) ? new URL(u).searchParams.get('u') : null; // the address an error page stands for
@@ -826,6 +828,7 @@ globalThis.chrome = {
     },
     downloads: () => downloads.filter(d => !d.priv).slice(-3).map(({ name, state, percent }) => ({ name, state, percent })),
     skills,
+    book: bookOp, sysVoice: () => sysVoices !== 0, // false only once the shell has said there is no voice at all
     openDownloads: () => desktop.openPath(features.downloadDir()),
     async openDashboard(hash = 'nova') { openPage('settings', hash); },
   },
@@ -841,11 +844,69 @@ ipcMain.handle('to-brain', (e, msg) => toBrain(msg, { tab: tabOf(e.sender) && in
 ipcMain.handle('storage-get', (_e, name, keys) => areas[name] && area(name).get(keys));
 ipcMain.handle('storage-set', (_e, name, obj) => areas[name] && area(name).set(obj));
 
+// ---------- the user's own book (book.js): spending and health, in an encrypted file of its own. What it holds goes only to the
+// shell (the chips on the tab strip) and to nova://me, never to Nova's settings, a website, the log or the AI ----------
+const book = bookLib.make({ file: () => path.join(app.getPath('userData'), 'me.bin'), seal: s => safeStorage.encryptString(s), open: b => safeStorage.decryptString(b),
+  canSeal: () => safeStorage.isEncryptionAvailable(), changed: () => { pushStrip(); tellMe(); } });
+// her character takes it personally: fixed moves, no code from the AI
+const MOVES = {
+  cheer: [{ t: 0, pose: 'crouch' }, { t: .25, pose: 'jump', T: -28, face: 'happy', mouth: 'wow' }, { t: .7, pose: 'cheer', hL: [50, 84], hR: [150, 84], face: 'happy' }, { t: 1.1, pose: 'cheer', hL: [64, 96], hR: [136, 96], lean: 8, face: 'happy' }, { t: 1.5, pose: 'cheer', lean: -8, face: 'happy', mouth: 'smile' }, { t: 2.1, pose: 'table', face: 'wink', mouth: 'smile' }],
+  worried: [{ t: 0, pose: 'ponder', mood: 'ask', mouth: 'oh' }, { t: .8, pose: 'ponder', head: -10, mouth: 'oh' }, { t: 1.5, pose: 'ponder', head: 8 }, { t: 2.2, pose: 'table' }],
+};
+const move = name => { if (MOVES[name] && areas.local.avatar === 'on') shell?.webContents.send('chibi', { cmd: 'dance', seq: MOVES[name] }); };
+let stripDay = '', sysVoices = null;
+function pushStrip() {
+  let list = [];
+  try { list = book.chips(); } catch (e) { log('strip:', e.message); } // a book that won't open never takes the strip with it
+  stripDay = bookLib.dayOf(Date.now());
+  if (shell && !shell.webContents.isDestroyed()) shell.webContents.send('strip', list);
+}
+setInterval(() => { if (shell && stripDay && stripDay !== bookLib.dayOf(Date.now())) { pushStrip(); tellMe(); } }, 20000); // midnight
+const isMe = wc => wc && !wc.isDestroyed() && wc.getURL().split(/[?#]/)[0] === page('me');
+const tellMe = () => { for (const t of tabs) if (isMe(t.view.webContents)) t.view.webContents.send('storage-changed', { me: { newValue: Date.now() } }, 'me'); }; // "look again": no values in it
+async function bookOp(op, ...a) {
+  try {
+    const r = op === 'add' ? book.add(a[0]) : op === 'undo' ? book.undo() : op === 'goal' ? book.goal(...a) : op === 'strip' ? book.strip(...a) : op === 'ask' ? book.ask(...a)
+      : op === 'page' ? (openPage('me'), { ok: true, text: 'Here is your page.' }) : { ok: false, text: "I can't do that." };
+    if (r.mood) move(r.mood);
+    return r;
+  } catch (e) { log('book:', e.name); return { ok: false, text: /can't encrypt/.test(e.message) ? e.message : "I couldn't save that just now." }; }
+}
+// nova://me asks for things. Only that page: every call checks who is asking
+async function meOp(m) {
+  try {
+    switch (m.do) {
+      case 'view': return { ...book.view(), voice: areas.local.meVoice || 'computer', sysVoices, avatar: areas.local.avatar === 'on' };
+      case 'add': return bookOp('add', m.list);
+      case 'remove': return book.remove(m.id);
+      case 'goal': return book.goal(m.kind, m.n, m.per);
+      case 'strip': return book.strip(m.kind, !!m.on);
+      case 'import': {
+        const r = await dialog.showOpenDialog(win, { properties: ['openFile'], filters: [{ name: 'Statements and exports', extensions: ['csv', 'tsv', 'txt'] }] });
+        if (r.canceled || !r.filePaths[0]) return null;
+        if (fs.statSync(r.filePaths[0]).size > 30e6) return { ok: false, text: 'That file is too big.' };
+        const got = imports.table(fs.readFileSync(r.filePaths[0], 'utf8'));
+        if (!got.list.length) return { ok: false, text: "I couldn't find dates and amounts in that file." };
+        const x = book.bulk(got.list, got.what === 'statement' ? 'bank' : 'file');
+        return { ok: true, text: `Added ${x.added}.${x.same ? ` ${x.same} were already here.` : ''}${x.skipped ? ` ${x.skipped} couldn't be read.` : ''}` };
+      }
+      case 'export': {
+        const r = await dialog.showSaveDialog(win, { defaultPath: path.join(features.downloadDir(), 'novella-my-data.json') });
+        if (r.canceled || !r.filePath) return null;
+        fs.writeFileSync(r.filePath, book.export());
+        return { ok: true, text: `Saved as ${path.basename(r.filePath)}. That copy isn't encrypted: keep it somewhere safe.` };
+      }
+      case 'erase': return book.erase();
+    }
+  } catch (e) { log('me:', e.name); return { ok: false, text: /can't encrypt/.test(e.message) ? e.message : "That didn't work. Nothing was changed." }; }
+  return { ok: false, text: "I can't do that." };
+}
+
 // ---------- exec: Nova's free hand. The planner writes JavaScript that runs here, in the browser's main process, with the
 // browser's own parts in scope, so anything the user could do (and more) she can work out and do herself, then check it worked.
 // Secrets stay out of reach: her output goes back into the prompt, so keys, the password vault and the encrypted store must never be readable.
 // ponytail: a deny-list, not a sandbox (it is easy to get round): what protects the user is that every run asks them first (rules.js)
-const SECRET = /keys\.local\.json|vault\.bin|nova-storage|airouter|elevenlabs|\.env\b|Login Data|Cookies|Local State|safeStorage/i;
+const SECRET = /keys\.local\.json|vault\.bin|\bme\.bin|\bapps\.bin|nova-storage|airouter|elevenlabs|\.env\b|Login Data|Cookies|Local State|safeStorage/i;
 // her skills folder is read-only here: a new or changed skill goes through her "skill save" step, which the user confirms
 const WRITES = /^(writeFile|appendFile|write|mkdir|rm|rmdir|unlink|rename|copyFile|cp|symlink|link|truncate|createWriteStream|chmod|utimes)(Sync)?$/; // ponytail: fs.open with 'w' still slips through; exec is a deny-list anyway
 const inSkills = x => path.resolve(String(x?.href ? fileURLToPath(x) : x)).toLowerCase().startsWith(path.resolve(skills.dir).toLowerCase());
@@ -1300,6 +1361,9 @@ ipcMain.on('shell', async (_e, m) => {
   else if (m.type === 'hole') { pageRect = m.page?.width ? m.page : null; appRect = m.app; layout(); }
   else if (m.type === 'webapp') webApp(m.url);
   else if (m.type === 'open') newTab(m.url, { activate: !m.background });
+  else if (m.type === 'me') _e.sender === shell.webContents && openPage('me');
+  else if (m.type === 'strip-off') _e.sender === shell.webContents && bookOp('strip', m.kind, false);
+  else if (m.type === 'voices') { if (_e.sender === shell.webContents) sysVoices = m.n; }
   else if (m.type === 'bookmark') toggleBookmark();
   else if (m.type === 'tab-menu') tabMenu(m.id);
   else if (m.type === 'find') findIn(m);
@@ -1685,6 +1749,7 @@ function tabMenu(id) {
 ipcMain.handle('internal', async (e, m) => {
   if (!isOurs(e.sender.getURL())) throw new Error('not allowed');
   const t = tabOf(e.sender);
+  if (m.op === 'me') return isMe(e.sender) ? meOp(m) : null;
   switch (m.op) {
     case 'get': return area(m.area === 'session' ? 'session' : 'local').get(m.keys);
     case 'set': return area(m.area === 'session' ? 'session' : 'local').set(m.obj);
@@ -1780,6 +1845,7 @@ app.whenReady().then(async () => {
   const shellUp = new Promise(ok => shell.webContents.once('dom-ready', ok));
   shell.webContents.loadFile(path.join(HERE, 'shell.html')).catch(e => log('shell:', e.message));
   await shellUp;
+  pushStrip();
   shell.webContents.send('boot', { splash: !process.env.NOVA_QUIET && areas.local.vibe !== 'calm' }); // at once: the brain and the first page load behind it
   // chibi Nova's eyes follow the cursor over the page too, not only over the voice line (the shell only gets its own pointer events)
   // ponytail: 20 Hz poll while the window has focus; an input hook would need a native module
