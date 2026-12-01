@@ -243,6 +243,11 @@ Suspected but not reproduced: a quick panel switch showing the wrong panel. A sm
 
 - `20261201082400_account_details.sql`: `profiles` gains email (a read-only copy), date of birth, country, language; `subscriptions` and `plans` (only Free alpha) hold the plan, which users can read but never change. Pushed to the live project on 1 Dec 2026 at Praneet's request, with the existing account filled in; the account page and privacy page match it. **Checked locally:** upgrading an existing account, 26 new checks, and the earlier 18 again.
 
+- **Deployed 1 Dec 2026:** https://novella-red.vercel.app (new Vercel project `novella`; the old `access-null` one is deleted). **Checked live:** 13 routes at two widths in headless Chromium (no page errors, no sideways scroll), outside links, both Supabase settings in the bundle, no secret keys found in it, the Google button reaches Google.
+- **Open, blocks sign-in:** Supabase's allowed addresses don't include the live site, so Google and email links go back to localhost. Set in the dashboard, Authentication, URL Configuration. **Not checked live:** a real sign-in, sign-up or email.
+- **Open:** the download page offers v0.3.0-alpha; the current tester build is v0.4.0-alpha.
+- `ws` in `browser/` went from 8.18.0 to ^8.23.1 (Praneet's `82e7f05`, merged). **Armaan: run `npm install` in `browser/`.** Checked: browser and extension suites, a local connection; not checked: live ElevenLabs.
+
 ### Local only (not in git)
 - `extension/keys.local.json`: `smartModel` set to Haiku 5.5. Sonnet was used by Careful mode and by page cleanup. The backup and vision models are still GPT-4.1 mini.
 - The Voice ID model was downloaded into `browser/models/speaker/`.

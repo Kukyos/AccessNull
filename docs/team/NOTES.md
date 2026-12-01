@@ -45,6 +45,7 @@
   - Armaan's app was restarted and working after that. Rename her with "Nova, call yourself X".
 - **29 Nov, `bfe4d68`:**
   - Website `product-page/frontend/` (static) is live on https://access-null.vercel.app, deployed through the Vercel connector (CLI not signed in). Vercel project `access-null` is still git-linked to `main` at the repo root (the old Vite app), so a push to main would redeploy the old app: set the project Root Directory to `product-page/frontend` (moved from `site/` on 1 Dec) when it reaches main.
+  - **Since 1 Dec 2026:** that project is deleted. The site is the Vercel project `novella`, https://novella-red.vercel.app, deployed from `main`.
   - Contact page still needs a support email and postal address before Razorpay live review.
   - Razorpay + Stripe **test** keys copied from `SHITIBUILT/SubManagementSystem/.env.local` into `extension/keys.local.json` (`razorpayKeyId`, `razorpayKeySecret`, `stripePublishableKey`, `stripeSecretKey`).
   - Placeholder chibi Nova (original SVG) in the voice line; body classes `listening`/`working`/`speaking`/`asking`; colours `--hair`/`--eyes`/`--outfit`. Shots: `video/tools/recorder/nova-chibi-shot.cjs`.

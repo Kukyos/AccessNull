@@ -39,7 +39,7 @@ npm start
 | Voice commands, tasks, settings | `extension/background.js` |
 | The planner (what Nova does on a page) | `extension/agent.js` |
 | Reading and acting on pages | `extension/content.js` |
-| Website (access-null.vercel.app) | `product-page/frontend/` |
+| Website (novella-red.vercel.app) | `product-page/frontend/` |
 
 ## Working in parallel
 - Work on your own branch from `round2`, and open a pull request into `round2`.
