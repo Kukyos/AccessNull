@@ -353,6 +353,9 @@ Into main at `abd3668` (Armaan's Vivaldi import, hold Space to talk, Careful by 
 - `extension/keys.local.json`: `smartModel` set to Haiku 5.5. Sonnet was used by Careful mode and by page cleanup. The backup and vision models are still GPT-4.1 mini.
 - The Voice ID model was downloaded into `browser/models/speaker/`.
 
+### Settings header (branch `main`, 2 Dec 2026)
+- The sticky header (search and section chips) was see-through, so cards showed behind it on scroll. It used `--bg`, which the page themes don't define; it now uses `--bar`, the page colour, in every theme. Checked by reading the tokens for all four themes; not looked at in the running app.
+
 ## Open
 - **Decisions:** two-word "PIN code" boxes; whether "stop everything" cancels timers; whether GPT-4.1 mini stays as backup and for screenshots.
 - **Not tested:** Windows, macOS, live voice and AI, a real saved login, a real store install.
