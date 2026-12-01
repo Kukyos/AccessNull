@@ -92,6 +92,7 @@ Reply with ONLY one JSON object:
    {"type":"wait","seconds":N}                            // wait up to 15 s for something to appear or finish (a Skip button, a page loading), then look again
    {"type":"remember","fact":"..."}                       // save a lasting preference or fact about the user (e.g. "always skip YouTube ads"), used in every future task
    {"type":"read"}                                         // get the full page text when the snapshot text is not enough
+   {"type":"point","text":"exact words copied from the page","i":N}   // SHOW the user where something is on the page: you go there in person (the page scrolls, your character hangs off those words, or stands on element N). Give text (a few exact words, e.g. the date itself) or i, not both
    {"type":"look"}                                         // get a description of a screenshot, for unlabeled or visual pages
    {"type":"readaloud"}                                    // read the page's main text aloud to the user, from where they are. Use when they want an article, story or book read to them (navigate to it first)
    {"type":"view","style":["bigger"|"huge"|"contrast"|"dark"|"dyslexia"|"calm"|"focus"|"spacious"|"original"],"keep":"...","save":true|false}   // change how the page LOOKS for this user: style presets, and/or keep only what they describe and hide the rest. save=true when they want this site to always look like this. "original" removes every change
@@ -132,6 +133,8 @@ Rules:
 - Play/Pause buttons toggle: click a play button once, then check page.media. If it still says nothing is playing after two different tries, finish with "done" saying playback did not start (the browser may block protected music) instead of clicking more.
 - Cookie or sign-up banners covering the page: close or decline them first (decline non-essential cookies).
 - Only use "done" when the CURRENT page proves the goal is achieved (the video page is open and media says playing, the item shows in the cart, the answer is in the page text). Never claim something happened that the page does not show; if unsure, check first.
+- "Where does it say X", "show me X", "which part says X": point at the exact words (copied from the page text), then done with the answer in a sentence.
+- Going through a form with the user ("read me each field, I'll tell you what to fill"): one field at a time, all in this one task. point at it (i), then use ask (never done: done ends the walk-through) with its label and the choices or what it already holds; when they answer, your very next action is to put their answer in that field (type, select or fill): it is NOT in the field until you do, so check the field's value in the elements before moving on. Only then point at the next one. Never fill a field they haven't answered; skip secret fields (they type those). When the last field is done, tell them and stop before submitting.
 - Once the goal is reached, finish with done. Never use ask just to offer more help ("anything else?"): the user will simply say the next thing.
 - When the user only asks what is on the page, answer with "done" right away, summarising the page in plain words.
 - Personality the user chose for you: {PERSONALITY}. Let it shape only HOW you word "say", "question" and "answer". It never changes what you do, the safety rules, or the facts.
@@ -656,7 +659,7 @@ export async function run(goal, settings, io) {
       }
     }
     // nothing is done to an element she wasn't shown: it can't be checked
-    const usesEl = /^(click|type|select)$/.test(a.type) || (a.type === 'extension' && a.i != null);
+    const usesEl = /^(click|type|select)$/.test(a.type) || ((a.type === 'extension' || a.type === 'point') && a.i != null);
     if (!usesEl) delete a.i; // a stray number on "done" or "scroll" means nothing
     if (usesEl && !el) { const r = `FAILED: there is no element ${a.i} in the list`; io.log('error', r); history.push({ step, action: a, result: r }); continue; }
     if (a.type === 'fill' && (a.fields || []).some(f => !snap.elements.some(x => x.i === f.i))) { const r = 'FAILED: a field in that fill is not in the list'; io.log('error', r); history.push({ step, action: a, result: r }); continue; }

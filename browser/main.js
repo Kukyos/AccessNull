@@ -230,7 +230,8 @@ function newTab(url = START, { activate = true, private: priv = false } = {}) {
   wc.on('media-paused', () => pushTabs());
   wc.on('audio-state-changed', () => pushTabs());
   wc.on('page-title-updated', () => !priv && visited(wc));
-  wc.on('did-navigate', () => features.applyZoom(wc)); // each site keeps its own zoom
+  wc.on('did-navigate', () => { features.applyZoom(wc); if (guideWc === wc) guideHome(); }); // each site keeps its own zoom; a new page has no Nova on it
+  wc.on('destroyed', () => guideWc === wc && guideHome());
   wc.setWindowOpenHandler(({ url }) => { if (!/^(about|javascript):/i.test(url)) wc.loadURL(url); return { action: 'deny' }; }); // a blank popup must not wipe the page the user is on: // no surprise windows: one journey, one tab
   for (const ev of ['did-start-loading', 'did-stop-loading', 'page-title-updated', 'did-navigate', 'did-navigate-in-page']) wc.on(ev, () => pushTabs());
   wc.on('page-favicon-updated', (_e, icons) => { t.favicon = icons[0]; pushTabs(); });
@@ -268,6 +269,7 @@ function select(id) {
   const was = active();
   if (was && was.id !== id && !was.view.webContents.isDestroyed()) was.view.webContents.stopFindInPage('clearSelection'); // the find bar closes with its tab
   activeId = id;
+  if (guideWc && guideWc !== active()?.view.webContents) guideHome(true);   // she was out on the tab you left: back to the strip
   const t = active();
   if (t) t.seen = Date.now();
   if (t?.asleep) { const { url } = t.asleep; t.asleep = null; t.view.webContents.loadURL(url); } // wake it
@@ -426,7 +428,11 @@ globalThis.chrome = {
     async update(id, { url, active: on }) { if (url) url = resolve(url); const t = tabs.find(x => x.id === id); if (on) select(id); if (url) { t.pending = url; t.asleep = null; extensions.ready.then(() => t.view.webContents.loadURL(url)).catch(() => {}); } return info(t); },
     async goBack(id) { tabs.find(x => x.id === id)?.view.webContents.navigationHistory.goBack(); },
     sendMessage: (id, msg) => toPage(id, msg),
-    async captureVisibleTab() { return 'data:image/jpeg;base64,' + (await active().view.webContents.capturePage()).toJPEG(60).toString('base64'); },
+    async captureVisibleTab() {
+      const wc = active().view.webContents, her = guideWc === wc;   // she stays out of the picture the vision model describes
+      if (her) { wc.send('guide', { hide: true }); await new Promise(r => setTimeout(r, 90)); }
+      try { return 'data:image/jpeg;base64,' + (await wc.capturePage()).toJPEG(60).toString('base64'); } finally { if (her) wc.send('guide', { hide: false }); }
+    },
   },
   scripting: { executeScript: async () => [] }, // the preload is in every page already
   offscreen: { hasDocument: async () => true, createDocument: async () => {} },
@@ -866,7 +872,29 @@ storageListeners.push(c => { if (c.lang && ears.on) { ears.close(); ears.listen(
 storageListeners.push(c => c.panel && layout());
 
 // ---------- the voice line asks for things ----------
+// ---------- chibi Nova out on a page (guide.js in the page preload) ----------
+// The page asks to "enter": the shell plays her flip over the strip and reports the x where she went over; the page copy
+// of her drops in there. She stays tied to that tab: switching tabs or loading a new page sends her home to the strip.
+let guideWc = null, chibiCls = [], chibiOut = null;
+function guideHome(tellPage) {
+  if (tellPage && guideWc && !guideWc.isDestroyed()) guideWc.send('guide', { gone: true });
+  guideWc = null; shell?.webContents.send('chibi', { cmd: 'back' });
+}
+ipcMain.handle('guide', async (e, m) => {
+  if (m.op !== 'enter' || !shell) return null;
+  const t = tabs.find(t => t.view.webContents === e.sender);
+  if (!t || t.id !== activeId) return null;
+  if (guideWc && guideWc !== e.sender) guideHome(true);
+  guideWc = e.sender; guideWc.send('guide', { state: chibiCls });
+  const out = await new Promise(ok => { chibiOut = ok; shell.webContents.send('chibi', { cmd: 'out' }); setTimeout(() => ok(null), 1500); });
+  chibiOut = null;
+  return out?.x == null ? null : { x: out.x - t.view.getBounds().x };
+});
+ipcMain.on('guide-left', e => { if (guideWc === e.sender) guideHome(); });
+
 ipcMain.on('shell', async (_e, m) => {
+  if (m.type === 'chibi-out') return chibiOut?.(m);
+  if (m.type === 'chibi-state') { chibiCls = m.cls; if (guideWc && !guideWc.isDestroyed()) guideWc.send('guide', { state: m.cls }); return; }
   const t = active();
   if (m.type === 'navigate') {
     const q = m.text.trim();

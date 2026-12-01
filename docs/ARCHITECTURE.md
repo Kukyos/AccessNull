@@ -103,6 +103,25 @@ Labels come from, in order: aria-label, aria-labelledby, `<label for>`, button v
 
 Frameworks track an input's value through the prototype setter, so `el.value = x` is silently ignored. `content.setValue` calls the native `HTMLInputElement.prototype` setter, then fires `input` and `change`. Covered by `test.html`.
 
+## Nova on the page (`browser/guide.js`, Novella only)
+When she shows something or works on a form, chibi Nova leaves the tab strip and goes onto the page herself.
+- **The trip:** the page asks main to `guide` `enter`. Main tells the shell, and the strip rig (`chibi.js` mode `out`) crouches, springs up, flips forward and dives behind the toolbar (mode `away`). The shell reports the x where she went over. The page copy of her falls in from the top of the page at that x. When she is done (about 6 s with no voice state and no new spot), she jumps up off the page, the page sends `guide-left`, and the strip rig replays its climb-up intro. A tab switch, a new page or a closed tab sends her home at once.
+- **The page copy:** `chibi.js` in mode `page`, inside a closed shadow root (`<nova-guide>`, fixed, `pointer-events: none`, max z-index), styled by a constructable stylesheet so a strict CSP can't block it. The SVG is built with DOMParser, so Trusted Types sites (YouTube, Google) don't throw. It is made the first time content.js sends her somewhere, and only with `avatar` on, in a visible tab (never in a background errand's hidden tab). It wears the user's `look` and follows changes live. Her voice states come from the shell's body classes (`chibi-state` → main → `guide` state).
+- **Pinning:** each act pins one point of her (feet, a hand) to a live spot: the end of a Range, or the top of an element. Every frame the box is moved so that point lands on the spot, so she rides scrolling and layout changes. Moves between spots are arcs (crouch, jump, squash and stretch, dust on landing, stars on a grab). Falls are eased like gravity.
+- **Acts** (poses are data in `POSES`):
+
+  | Act | What she does |
+  |---|---|
+  | `hang` | Holds the end of the words by one hand, tipped under it and swinging, waving with the other. The words get a highlighter swipe. |
+  | `perch` | Stands on a field near its right end (labels stay readable) and jabs a finger into it. Under `asking`: finger on cheek with a question mark. Under `listening`: hand to ear. |
+  | `write` | A giant pencil in both hands, pecking. Its tip follows the text as it appears, and her tongue pokes out. |
+  | `stomp` | Knee up, then a stamp on a checkbox or button. |
+  | `cheer` | When a field is done. |
+
+- **Brain side:** the planner action `point` (`text` = exact words, or `i`). content.js `findText` ignores spaces, line breaks and `sup.reference` citation marks, and prefers matches inside `main`/`article`; it falls back to the first words, then to the most telling word. `type`/`fill` animate through `guide.write` (at most about 1.5 s per field; secrets are refused before she moves). A checkbox in `fill` gets a stomp. `click` stomps only when she is already out (other tasks are not slowed down). Without the guide (the Chrome extension, or avatar off), `point` scrolls to the words and selects them.
+- **Screenshots:** `captureVisibleTab` hides her for the vision model.
+- **Tests:** `video/tools/recorder/nova-onpage-test.cjs` (23 checks, including the real planner on "where does it say the founding year" and a field-by-field form). Tune poses without Electron in `docs/redesign/chibi/page-stage.html` (chibi-stage server). Capture frames with `nova-onpage-frames.cjs`, and a whole-window clip with `nova-onpage-clip.cjs`.
+
 ## Known limits
 
 - iframes and shadow DOM aren't walked yet.
