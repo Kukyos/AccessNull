@@ -92,7 +92,7 @@ export const askUser = question => io.confirm(question);
 
 // ---------- io for the agent loop ----------
 const io = {
-  say(text, opts) { show(running ? 'working' : 'done', text); return speak(text, opts); },
+  say(text, opts) { show(running ? 'working' : 'done', text); if (!opts?.quiet) return speak(text, opts); },
   log(kind, text) {
     trace('log', { level: kind, text });
     if (kind === 'think' && ui.state !== 'working') show('working', ui.text || 'Working on it…');
@@ -138,6 +138,10 @@ async function setSetting(key, value) {
     await chrome.storage.local.set({ narrate: off ? 'off' : 'on' });
     if (off) hush();
     msg = off ? "Okay, I'll work quietly and only speak when I have the answer." : "Okay, I'll tell you what I'm doing as I go.";
+  } else if (key === 'announce') {
+    const off = /off|no|false|quiet|disable/.test(v);
+    await chrome.storage.local.set({ announce: off ? 'off' : 'on' });
+    msg = off ? "Okay, when a task is done the task pill will show it. I'll still say answers." : "Okay, I'll tell you when each task is done.";
   } else if (key === 'model') {
     const tier = /smart|best|sonnet|better|power/.test(v) ? 'smart' : 'cheap';
     await chrome.storage.local.set({ tier });
@@ -211,6 +215,45 @@ async function setSetting(key, value) {
     const off = /off|no|false|hide/.test(v);
     await chrome.storage.local.set({ avatar: off ? 'off' : 'on' });
     msg = off ? "Okay, I'll stay out of sight. I'm still listening." : 'Here I am.';
+  } else if (key === 'voice') {
+    // a name ("George") or a feel ("softer", "a man's voice"); nothing recognised = the next one
+    const { voiceId } = await chrome.storage.local.get('voiceId');
+    const cur = VOICES.findIndex(x => x[0] === voiceId);
+    const pick = VOICES.find(x => v.includes(x[1].toLowerCase())) || VOICES.find(x => x[2].test(v)) || VOICES[(cur + 1) % VOICES.length];
+    await chrome.storage.local.set({ voiceId: pick[0] });
+    msg = `${pick[3]} This is ${pick[1]}. Say "change your voice" for another.`;
+  } else if (key === 'look') {
+    // her character: a preset, hair, outfit, accessory, halo, or "<part> <colour>"
+    const { look = {} } = await chrome.storage.local.get('look');
+    const preset = Object.keys(LOOK.preset).find(k => v.includes(k)), part = Object.entries(LOOK.part).find(([w]) => v.includes(w));
+    const HUES = { ...ACCENTS, black: '#1D1B26', white: '#EEF0F6', brown: '#5A3A2A', blonde: '#F2D16B', silver: '#C9CED6', grey: '#8A8F99', gray: '#8A8F99' };
+    const colour = Object.keys(HUES).find(k => v.includes(k)), where = /eye/.test(v) ? 'eyes' : /streak|highlight/.test(v) ? 'streak' : /jacket|outfit|coat|clothes/.test(v) ? 'jacket' : /hair/.test(v) ? 'hair' : null;
+    if (v === 'next') { const P = Object.values(LOOK.preset); await chrome.storage.local.set({ look: { preset: P[(P.indexOf(look.preset) + 1) % P.length] } }); msg = 'New look! Say it again for another.'; }
+    else if (preset) await chrome.storage.local.set({ look: { preset: LOOK.preset[preset] } }), (msg = `How's this? The ${LOOK.preset[preset]} look.`);
+    else if (part) await chrome.storage.local.set({ look: { ...look, [part[1][0]]: part[1][1] } }), (msg = 'How do I look?');
+    else if (colour && where) await chrome.storage.local.set({ look: { ...look, c: { ...look.c, [where]: HUES[colour] } } }), (msg = `${colour[0].toUpperCase() + colour.slice(1)} ${where}. Cute?`);
+    else msg = 'I can wear the Cyber, Neon Pop, Glitch or Street look, a bob, space buns, a wolf cut or a ponytail, a bomber, hoodie or tech vest, cat headphones, a visor or a star clip, and change my hair, streak, eye or jacket colour.';
+  } else if (key === 'search') {
+    const eng = /duck/.test(v) ? 'duckduckgo' : /bing/.test(v) ? 'bing' : /brave/.test(v) ? 'brave' : /google/.test(v) ? 'google' : null;
+    if (!eng) msg = 'I can search with Google, DuckDuckGo, Bing or Brave.';
+    else await chrome.storage.local.set({ search: eng }), (msg = `Okay, searching with ${{ google: 'Google', duckduckgo: 'DuckDuckGo', bing: 'Bing', brave: 'Brave' }[eng]}.`);
+  } else if (key === 'startup') {
+    const url = /\./.test(v) && !/\s/.test(v) ? (/^https?:/.test(v) ? v : 'https://' + v) : '';
+    const st = url ? 'site' : /start|new ?tab|home/.test(v) ? 'start' : 'restore';
+    await chrome.storage.local.set({ startup: st, ...(url && { startupUrl: url }) });
+    msg = { site: `Okay, Novella will open ${url.replace(/^https?:\/\/(www\.)?/, '')} when it starts.`, start: 'Okay, Novella will open on the start page.', restore: 'Okay, Novella will open where you left off.' }[st];
+  } else if (key === 'username') {
+    const n = String(value ?? '').trim().replace(/\b\w/g, c => c.toUpperCase()).slice(0, 30);
+    await chrome.storage.local.set({ userName: n });
+    msg = n ? `Nice to meet you, ${n}.` : "Okay, I've forgotten your name.";
+  } else if (key === 'keeplog') {
+    const days = /nothing|never|don'?t|off|no\b|0/.test(v) ? 0 : /month|30/.test(v) ? 30 : /week|7/.test(v) ? 7 : 1;
+    await chrome.storage.local.set({ keepDays: days, ...(!days && { transcript: [] }) });
+    msg = days ? `Okay, I'll keep our conversation log for ${{ 1: 'a day', 7: 'a week', 30: 'a month' }[days]}.` : "Okay, I won't keep a log of what we say.";
+  } else if (key === 'voiceidstrict') {
+    const lvl = /relax|loose|easy|less/.test(v) ? 'relaxed' : /strict|more|tight/.test(v) ? 'strict' : 'normal';
+    await chrome.storage.local.set({ voiceIdStrict: lvl });
+    msg = `Okay, voice ID is ${lvl} now.`;
   } else msg = `I can't change ${key}.`;
   trace('set', { text: `${key}=${v}` });
   return { msg, settings: await getSettings() };
@@ -220,6 +263,8 @@ const SETTING_CMDS = [
   [/^(just do (it|what i say)|(disable|turn off|remove) (the )?(guardrails|confirmations?|safety)|stop asking|don'?t ask( me)?)\b/, 'confirm', 'off'],
   [/^((enable|turn on) (the )?(guardrails|confirmations?|safety)|ask (me )?(first|before))\b/, 'confirm', 'on'],
   [/^(stop (screen )?(reading|narrating|talking so much)|be quiet|work quietly|less talking|don'?t narrate)\b/, 'narrate', 'off'],
+  [/^(don'?t|stop|no need to) (tell|telling|announce|announcing|say|saying)( me)? (when|that) (you'?re|you are|it'?s|it is|the task is) (done|finished)/, 'announce', 'off'],
+  [/^(tell|announce|say)( me)? (when|that) (you'?re|you are|it'?s|it is|the task is) (done|finished)/, 'announce', 'on'],
   [/^(start narrating|tell me what you'?re doing|narrate( again)?|keep me posted)\b/, 'narrate', 'on'],
   [/\b(use|switch to) (a |the )?(cheaper|faster|cheap|fast) model\b/, 'model', 'cheap'],
   [/\b(use|switch to) (a |the )?(smarter|better|best|smart|stronger) model\b/, 'model', 'smart'],
@@ -259,6 +304,24 @@ const SETTING_CMDS = [
   [/^(hide|remove)( your| the)? (avatar|character|chibi)\b|^hide yourself\b/, 'avatar', 'off'],
   [/^show( your| the)? (avatar|character|chibi)\b|^show yourself\b/, 'avatar', 'on'],
 ];
+// her voices: ElevenLabs premade ids (the same list, with chips, is in browser/pages/settings.html), a feel to match, and her sample line
+const VOICES = [
+  ['cgSgspJ2msm6clMCkdW9', 'Jessica', /playful|cute|default|normal|usual|original|woman|female|girl/, "Hey, like my voice? I think it's pretty cute."],
+  ['FGY2WhTYpPnrIDTdsKH5', 'Laura', /quirky|fun|excit|upbeat|energ/, "Ooh, hi! Pick me, pick me. I promise I'm fun."],
+  ['EXAVITQu4vr4xnSDxMaL', 'Sarah', /soft|gentle|calm|quiet|kind/, "Hi there. I'll keep things calm and easy for you."],
+  ['Xb7hH8MSUJpSbSDYk0k2', 'Alice', /crisp|british|clear|professional|serious/, 'Good day. Clear, quick and to the point. Shall we?'],
+  ['pFZP5JQG7iQjIQuC4Bku', 'Lily', /velvet|smooth|elegant|posh|sultry/, 'Hello, darling. Shall I read you something lovely?'],
+  ['SAz9YHcvj6GT2YYXdXww', 'River', /relax|chill|laid|neutral/, 'Hey. No rush. Just tell me what you need.'],
+  ['N2lVS1w4EtoT3dr4eOWO', 'Callum', /mischie|cheeky|husky|trick|naughty/, "Heh. Like my voice? Bet you can't stop listening."],
+  ['JBFqnCBsd6RMkjVDRZzb', 'George', /warm|deep|(male|man|guy|boy|old|grandpa)|story/, "Hello, friend. Pull up a chair, I'll walk you through it."],
+];
+// her character's parts by the words people use (browser/chibi.js has the art)
+const LOOK = {
+  preset: { cyber: 'Cyber', 'neon pop': 'Neon Pop', glitch: 'Glitch', street: 'Street' },
+  part: { bob: ['hair', 'bob'], bun: ['hair', 'buns'], 'wolf': ['hair', 'spiky'], spiky: ['hair', 'spiky'], ponytail: ['hair', 'tail'], 'pony tail': ['hair', 'tail'],
+    bomber: ['jacket', 'bomber'], hoodie: ['jacket', 'hoodie'], vest: ['jacket', 'vest'], headphone: ['acc', 'phones'], visor: ['acc', 'goggles'], goggle: ['acc', 'goggles'],
+    star: ['acc', 'star'], 'no accessor': ['acc', 'none'], 'no halo': ['halo', 'off'], 'halo off': ['halo', 'off'], halo: ['halo', 'on'] },
+};
 // the browser's accent colours (the shell's swatches use the same values)
 const ACCENTS = { lime: '#D4FF2A', yellow: '#FFD400', orange: '#FF7A1A', red: '#FF4545', pink: '#FF3B8D', purple: '#A66BFF', blue: '#4D8BFF', cyan: '#2AD4FF', green: '#3DFF8B',
   gold: '#FFD400', magenta: '#FF3B8D', violet: '#A66BFF', teal: '#2AD4FF' };
@@ -272,7 +335,33 @@ const voiceSettingMatch = async t => CLAUSES(t).some(c => SETTING_CMDS.some(([re
 // "call yourself Aria", "your name is Jarvis", "I'll call you Meera"
 const RENAME = /^(?:please |okay |ok |so )?(?:call yourself|your (?:new )?name is(?: now)?|change your name to|rename yourself(?: to)?|(?:can|could|may) i call you|i(?:'?ll| will| want to| wanna| would like to|'?d like to) call you|let me call you|i(?:'?ll| will) name you|from now on (?:you are|you're|your name is|i'?ll call you)|be called)\s+([a-z\u0900-\u0dff]+(?:\s[a-z]+)?)(?:\s+(?:instead|now|from now on|please))?$/i;
 const PERSONA = /^(?:please )?(?:change your personality to|your personality is(?: now)?|from now on,? be|be more|be a bit more|talk like|speak like|act like|sound like|i want you to be)\s+(.+)$/;
+const VOICE_NAMES = VOICES.map(x => x[1].toLowerCase()).join('|');
+// the whole rest of the sentence must be her hair or clothes: "put on some Bob Marley" is music, not a bob
+const LOOK_ITEM = `(?:(?:cat |space |tech |star |wolf )?(?:${Object.keys(LOOK.part).concat(Object.keys(LOOK.preset)).join('|')})s?(?: cut| clip| look| outfit)?)`;
+const FREE_SETTINGS = [
+  [new RegExp(`^(?:change|switch|swap) (?:your|ur) voice(?: to (.+))?$|^(?:use|try|give me|switch to|talk in|speak in|talk with|speak with|use your) (?:a |an |the )?(.+?)(?:'s)? voice$|^(?:sound|talk|speak) like (${VOICE_NAMES})$`), 'voice'],
+  [new RegExp(`^(?:wear|put on your|try on your|give yourself|change into|dress in) (?:a |an |the |your |some )?(${LOOK_ITEM})$`), 'look'],
+  [/^(?:change|switch) your (?:look|outfit|style|clothes)(?: to (?:the )?(.+?)(?: look)?)?$/, 'look'],
+  [/^(?:take off|remove|lose) (?:your |the )?(halo|headphones|visor|goggles|accessory|star clip)$/, 'look', null, w => /halo/.test(w) ? 'no halo' : 'no accessory'],
+  [/^(?:make|change|turn|dye|colou?r) your (hair|eyes|streak|jacket|outfit)(?: colou?r)?(?: to)? (\w+)$/, 'look', null, (a, b) => `${a} ${b}`],
+  [/^(?:use|switch to|search with|change (?:the )?search(?: engine)? to|make) (google|duckduckgo|duck duck go|bing|brave)(?: (?:for searching|for search|search|as (?:the |my )?(?:default )?search(?: engine)?))?$/, 'search'],
+  [/^(?:open|start (?:with|on)|show) (.+?) when (?:novella|the browser|you|it|i) (?:starts?|opens?|launch(?:es)?|start (?:it|the browser|novella))$/, 'startup'],
+  [/^(?:call me|my name is) ([a-z]+(?: [a-z]+)?)$/, 'username', /^(?!a |an |back|later|when|if|now|maybe)/],
+];
+async function freeSetting(t) {
+  for (const [re, key, guard, shape] of FREE_SETTINGS) {
+    const m = t.match(re);
+    if (!m || (guard && !guard.test(key === 'username' ? m[1] : t))) continue;
+    const got = m.slice(1).filter(Boolean);
+    const r = await setSetting(key, shape ? shape(...got) : key === 'look' && !got.length ? 'next' : got.join(' ') || t);
+    show('done', r.msg);
+    speak(r.msg);
+    return true;
+  }
+  return false;
+}
 async function voiceSetting(t) {
+  if (await freeSetting(t)) return true; // before the personality: "talk like George" is his voice, not a persona
   const pm = !SETTING_CMDS.some(([re]) => re.test(t)) && t.match(PERSONA);
   if (pm) {
     const r = await setSetting('personality', /^(talk|speak|act|sound) like/.test(t) ? `like ${pm[1]}` : /^be (a bit )?more/.test(t) ? `more ${pm[1]}` : pm[1]);
@@ -444,7 +533,7 @@ io.readAloud = () => readAloud(false);
 async function featureCommand(t, tab, reply) {
   const B = chrome.nova?.browser;
   if (!B) return false;
-  const run = async (op, arg) => { const r = await B(op, arg, tab.id); return reply(r.ok ? cap(r.did) + '.' : cap(r.error) + '.'); };
+  const run = async (op, arg) => { const r = await B(op, arg, tab.id); return reply(cap(r.ok ? r.did : r.error).replace(/\.?$/, '.')); };
   const cap = x => String(x || '').replace(/^./, c => c.toUpperCase());
   let m;
   if ((m = t.match(/^zoom (in|out)$|^(?:reset|undo) (?:the )?zoom$|^zoom (?:to |at )?(\d+)(?: ?%| percent)?$|^(?:normal|actual|default) size$/)))
@@ -475,6 +564,18 @@ async function featureCommand(t, tab, reply) {
     const host = (tab.url || '').replace(/^https?:\/\/(www\.)?/, '').split('/')[0];
     return (await askUser(`Clear cookies and saved data for ${host}? You'll be signed out there.`)) ? run('clear_site') : reply('Okay, nothing cleared.');
   }
+  // "go forward" on a video page with no forward page is the player's skip, so only a real forward page takes it here
+  if (/^(go )?forward( a page| one page)?$|^next page$|^(go to the )?page forward$/.test(t) && (await B('forward', null, tab.id)).ok) return reply('Forward.');
+  if (/^(reload|refresh)( the| this)?( page| tab| site)?$/.test(t)) return run('reload');
+  if (/^(duplicate|copy|clone)( the| this)? tab$/.test(t)) return run('duplicate');
+  if ((m = t.match(/^(?:open|show)(?: me)?(?: the| my)? (tasks|errands|bookmarks|history|downloads|notes)(?: (?:in|on) the side ?bar| panel)$|^(?:open|show)(?: me)?(?: the| my)? (notes|errands)$/))) return run('panel', m[1] || m[2]);
+  if ((m = t.match(/^open (.+?) (?:in|on) the side ?bar$/))) return run('panel', m[1]);
+  if (/^(add|pin|put) (this|this site|this page|it) (to|in|on) the side ?bar$/.test(t)) return run('add_app');
+  if ((m = t.match(/^(?:remove|take|delete) (.+?) (?:from|off|out of) the side ?bar$/))) return run('remove_app', m[1]);
+  if ((m = t.match(/^(?:import|bring over|copy)(?: my)? bookmarks from (chrome|edge)$/))) return run('import', m[1]);
+  if (/^(run|start|open|redo|do)( the)? (setup|first[- ]run|welcome|walkthrough)( again)?$/.test(t)) return run('setup');
+  if ((m = t.match(/^(?:add|put|write|jot down) (.+?) (?:to|in|into|on) (?:my |the )?notes$|^(?:take a )?note(?: that|:)? (.+)$/))) return run('note', m[1] || m[2]);
+  if (/^(read|what'?s in|what are)( me)? my notes$/.test(t)) { const r = await B('note', '', tab.id); return reply(r.text === 'the notes are empty' ? 'Your notes are empty.' : r.text); }
   if ((m = t.match(/^(?:clear|delete|erase|wipe) (?:my |the )?(?:browsing )?history(?: (?:from |for )?(today|the last hour|everything|all))?$/))) {
     const arg = m[1] === 'today' ? 'today' : m[1] === 'the last hour' ? 'hour' : 'all';
     return (await askUser(`Delete ${arg === 'all' ? 'all your' : arg === 'today' ? "today's" : "the last hour's"} browsing history?`)) ? run('clear_history', arg) : reply('Okay, kept it.');
@@ -664,7 +765,7 @@ async function quick(t, onlyBrowser = false) {
   if (/^(open|show)( me)? (the |my )?downloads?( folder)?$/.test(t) && chrome.nova) return chrome.nova.openDownloads(), reply('Opening your downloads folder.');
   if (isDashboard(t) && /\b(spent|spend|spending|cost|costs|balance|credits)\b/.test(t) && chrome.nova?.spend) {
     const s = await chrome.nova.spend();
-    await (chrome.nova.openDashboard());
+    await chrome.nova.openDashboard('plan'); // straight to the Spending card
     if (!s) return reply("Here is my dashboard. I couldn't reach Speko for the numbers just now.");
     const usd = n => n < 0.01 ? 'less than a cent' : n < 1 ? `${Math.round(n * 100)} cents` : `$${n.toFixed(2)}`;
     return reply(`This session cost ${usd(s.session)}, today ${usd(s.today)}. $${s.balanceUsd.toFixed(2)} left.`);
@@ -838,7 +939,7 @@ async function startBackground(goal, rec = null, extra = '') {
       publish();
       if (rec.repeat && /^nothing new\b/i.test(text)) return trace('log', { level: 'bg', text: `[bg ${rec.id}] nothing new` });
       if (job.prefix && !running && !pending) show('done', text); // the answer replaces "doing that in the background"
-      return speak(job.prefix ? `${job.prefix} ${text}` : text, opts);
+      if (!opts?.quiet) return speak(job.prefix ? `${job.prefix} ${text}` : text, opts);
     },
     log(kind, text) {
       trace('log', { level: kind, text: `[bg ${rec.id}] ${text}` });

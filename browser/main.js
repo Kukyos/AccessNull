@@ -243,7 +243,9 @@ function newTab(url = START, { activate = true, private: priv = false, opener = 
   wc.on('media-paused', () => pushTabs());
   wc.on('audio-state-changed', () => pushTabs());
   wc.on('page-title-updated', () => !priv && visited(wc));
-  wc.on('did-navigate', () => features.applyZoom(wc)); // each site keeps its own zoom
+  wc.on('did-navigate', () => { features.applyZoom(wc); if (guideWc === wc) guideHome(); }); // each site keeps its own zoom; a new page has no Nova on it
+  wc.on('destroyed', () => guideWc === wc && guideHome());
+  wc.on('dom-ready', () => wc.send('guide', { front: t.id === activeId }));   // a new page starts not knowing
   wc.on('before-mouse-event', (_e, m) => { if (m.type === 'mouseDown' || m.type === 'mouseUp') t.mouse = { t: Date.now(), button: m.button, mods: m.modifiers || [] }; });
   wc.setWindowOpenHandler(o => openWindow(t, o));
   for (const ev of ['did-start-loading', 'did-stop-loading', 'page-title-updated', 'did-navigate', 'did-navigate-in-page']) wc.on(ev, () => pushTabs());
@@ -296,6 +298,8 @@ function select(id) {
   const was = active();
   if (was && was.id !== id && !was.view.webContents.isDestroyed()) was.view.webContents.stopFindInPage('clearSelection'); // the find bar closes with its tab
   activeId = id;
+  if (guideWc && guideWc !== active()?.view.webContents) guideHome(true);   // she was out on the tab you left: back to the strip
+  for (const x of tabs) if (!x.view.webContents.isDestroyed()) x.view.webContents.send('guide', { front: x.id === id });   // only the tab in front may have her
   const t = active();
   if (t) t.seen = Date.now();
   if (t?.asleep) { const { url } = t.asleep; t.asleep = null; t.view.webContents.loadURL(url); } // wake it
@@ -508,7 +512,11 @@ globalThis.chrome = {
     async update(id, { url, active: on }) { if (url) url = resolve(url); const t = tabs.find(x => x.id === id); if (on) select(id); if (url) { t.pending = url; t.asleep = null; extensions.ready.then(() => t.view.webContents.loadURL(url)).catch(() => {}); } return info(t); },
     async goBack(id) { tabs.find(x => x.id === id)?.view.webContents.navigationHistory.goBack(); },
     sendMessage: (id, msg) => toPage(id, msg),
-    async captureVisibleTab() { return 'data:image/jpeg;base64,' + (await active().view.webContents.capturePage()).toJPEG(60).toString('base64'); },
+    async captureVisibleTab() {
+      const wc = active().view.webContents, her = guideWc === wc;   // she stays out of the picture the vision model describes
+      if (her) { wc.send('guide', { hide: true }); await new Promise(r => setTimeout(r, 90)); }
+      try { return 'data:image/jpeg;base64,' + (await wc.capturePage()).toJPEG(60).toString('base64'); } finally { if (her) wc.send('guide', { hide: false }); }
+    },
   },
   scripting: { executeScript: async () => [] }, // the preload is in every page already
   offscreen: { hasDocument: async () => true, createDocument: async () => {} },
@@ -518,7 +526,7 @@ globalThis.chrome = {
     exec: code => runCode(code),
     extensions: { install: extensions.install, check: extensions.check, list: extensions.list, remove: extensions.remove },
     groups: (op, name, tabId) => groupOp(op, name, tabId),
-    browser: (op, arg, tabId) => features.run(op, arg, tabs.find(x => x.id === tabId)?.view.webContents),
+    browser: (op, arg, tabId) => browserOp(op, arg, tabs.find(x => x.id === tabId)),
     vault: {
       has: url => vault.has(url), sites: () => vault.sites(), forget: name => vault.forget(name),
       fill: async tabId => { const wc = tabs.find(x => x.id === tabId)?.view.webContents; return wc ? vault.fill(wc) : { ok: false, error: 'no such tab' }; },
@@ -599,7 +607,7 @@ globalThis.chrome = {
     },
     downloads: () => downloads.slice(-3).map(({ name, state, percent }) => ({ name, state, percent })),
     openDownloads: () => desktop.openPath(features.downloadDir()),
-    async openDashboard() { openPage('settings', 'nova'); },
+    async openDashboard(hash = 'nova') { openPage('settings', hash); },
   },
   commands: { onCommand: event(commandListeners) },
 };
@@ -777,7 +785,7 @@ const ears = {
       const t = m.message_type;
       if (t !== 'partial_transcript' || m.text) log('ears <-', t, (m.text || '').slice(0, 80));
       if (t === 'session_started' && this.ws === ws) { this.ready = true; log('ears ready', m.session_id || ''); for (const b of this.backlog.splice(0)) this.send(b); }
-      else if (t === 'partial_transcript') { if (m.text) { this.partial = m.text; caption({ kind: 'partial', text: this.heardSoFar(m.text) }); bargeIn(m.text); } } // later partials replace earlier ones
+      else if (t === 'partial_transcript') { m.text = unfill(m.text); if (m.text) { this.partial = m.text; caption({ kind: 'partial', text: this.heardSoFar(m.text) }); bargeIn(m.text); } } // later partials replace earlier ones
       else if (t === 'committed_transcript') this.final(m.text);
       else if (/error/.test(t || '')) log('ears error', JSON.stringify(m).slice(0, 200));
     });
@@ -787,6 +795,7 @@ const ears = {
   // providers send finals in pieces; one utterance = everything final until the voice line says the user stopped
   utter: '', heardSoFar(delta) { return named((this.utter + ' ' + delta).trim()); },
   final(text) {
+    text = unfill(text);
     // our commit can beat the recogniser to the last words: an empty final while the preview has words means those words
     if (!text?.trim()) text = this.partial;
     this.partial = '';
@@ -815,6 +824,9 @@ const ears = {
 // Barge-in: the user talking over her cuts her off, like talking over a person. Her own voice leaking into the mic
 // comes back in her words, so it never counts; her name or three words of the user's own do.
 // ponytail: a TV talking over her while the gate is open can cut her off too; voice ID (if on) already filters it
+// "mm-hmm", "hmm", "um", "uh", "erm" are never words for Nova: dropped from every partial and final ("uh-huh" stays, it can be a yes)
+const FILL = /(^|[\s,.!?;:(\[])(?:m+-?h+m+|m{2,}|h+m+|u+m+|u+h+|e+r+m+)(?=[\s,.!?…;:)\]]|$)[,.!?…;:)\]]*/giu;
+const unfill = s => String(s || '').replace(FILL, '$1').replace(/[([]\s*(?=\s|$)/g, '').replace(/\s{2,}/g, ' ').replace(/^[\s,.!?…;:]+/, '').trim();
 function bargeIn(heard) {
   if (!saying) return;
   const words = x => String(x).toLowerCase().split(/[^\p{L}\p{M}\p{N}']+/u).filter(w => w.length > 1);
@@ -977,7 +989,29 @@ storageListeners.push(c => { if (c.lang && ears.on) { ears.close(); ears.listen(
 storageListeners.push(c => c.panel && layout());
 
 // ---------- the voice line asks for things ----------
+// ---------- chibi Nova out on a page (guide.js in the page preload) ----------
+// The page asks to "enter": the shell plays her flip over the strip and reports the x where she went over; the page copy
+// of her drops in there. She stays tied to that tab: switching tabs or loading a new page sends her home to the strip.
+let guideWc = null, chibiCls = [], chibiOut = null;
+function guideHome(tellPage) {
+  if (tellPage && guideWc && !guideWc.isDestroyed()) guideWc.send('guide', { gone: true });
+  guideWc = null; shell?.webContents.send('chibi', { cmd: 'back' });
+}
+ipcMain.handle('guide', async (e, m) => {
+  if (m.op !== 'enter' || !shell) return null;
+  const t = tabs.find(t => t.view.webContents === e.sender);
+  if (!t || t.id !== activeId) return { refused: true };
+  if (guideWc && guideWc !== e.sender) guideHome(true);
+  guideWc = e.sender; guideWc.send('guide', { state: chibiCls });
+  const out = await new Promise(ok => { chibiOut = ok; shell.webContents.send('chibi', { cmd: 'out' }); setTimeout(() => ok(null), 1500); });
+  chibiOut = null;
+  return out?.x == null ? null : { x: out.x - t.view.getBounds().x };
+});
+ipcMain.on('guide-left', e => { if (guideWc === e.sender) guideHome(); });
+
 ipcMain.on('shell', async (_e, m) => {
+  if (m.type === 'chibi-out') return chibiOut?.(m);
+  if (m.type === 'chibi-state') { chibiCls = m.cls; if (guideWc && !guideWc.isDestroyed()) guideWc.send('guide', { state: m.cls }); return; }
   const t = active();
   if (m.type === 'navigate') {
     const q = m.text.trim();
@@ -1086,8 +1120,10 @@ async function dashOp(m) {
     return true;
   }
   if (m.op === 'transcripts') return desktop.openPath(path.join(app.getPath('userData'), 'transcripts'));
-  if (m.op === 'models') { const k = keysFile(); return { quick: k.model, careful: k.smartModel, vision: k.visionModel, voice: 'ElevenLabs Jessica', ears: 'ElevenLabs Scribe realtime' }; }
+  if (m.op === 'models') { const k = keysFile(); return { quick: k.model, careful: k.smartModel, vision: k.visionModel, voice: `ElevenLabs ${VOICE_NAMES[areas.local.voiceId] || 'Jessica'}`, ears: 'ElevenLabs Scribe realtime' }; }
 }
+// ids → names for the Spending card; the full list with sample lines is in pages/settings.html
+const VOICE_NAMES = { cgSgspJ2msm6clMCkdW9: 'Jessica', FGY2WhTYpPnrIDTdsKH5: 'Laura', EXAVITQu4vr4xnSDxMaL: 'Sarah', Xb7hH8MSUJpSbSDYk0k2: 'Alice', pFZP5JQG7iQjIQuC4Bku: 'Lily', SAz9YHcvj6GT2YYXdXww: 'River', N2lVS1w4EtoT3dr4eOWO: 'Callum', JBFqnCBsd6RMkjVDRZzb: 'George' };
 function openSheet(which) { shell?.webContents.send('open-sheet', which); }
 
 // ---------- keys (the list is in keys.js). fromPage: the press happened in a tab, which gets the LATE ones first ----------
@@ -1291,6 +1327,40 @@ function linkMenu({ url, removable }) {
   }, { removable }));
 }
 const speakAs = text => getSettings().then(st => speak(text, st)).catch(() => {});
+// what the toolbar, menus and sidebar do that features.js doesn't: so every button is also something Nova can do
+async function browserOp(op, arg, t) {
+  const wc = t?.view.webContents, a = String(arg || '').trim(), i = t && info(t), apps = areas.local.webApps || DEFAULT_APPS;
+  const PANELS = { tasks: 'nova', errands: 'nova', nova: 'nova', bookmarks: 'bookmarks', history: 'history', downloads: 'downloads', notes: 'notes' };
+  switch (op) {
+    case 'forward': if (!wc?.navigationHistory.canGoForward()) return { ok: false, error: 'there is no page to go forward to' }; wc.navigationHistory.goForward(); return { ok: true, did: 'went forward' };
+    case 'reload': wc?.reload(); return { ok: true, did: 'reloaded the page' };
+    case 'duplicate': newTab(i.url); return { ok: true, did: 'duplicated the tab' };
+    case 'import': { const r = importBookmarks(/edge/i.test(a) ? 'edge' : 'chrome'); return r.ok ? { ok: true, did: `imported ${r.count} bookmarks` } : r; }
+    case 'open_downloads_folder': desktop.openPath(features.downloadDir()); return { ok: true, did: 'opened the downloads folder' };
+    case 'setup': wc?.loadURL(resolve('nova://welcome')); return { ok: true, did: 'opened the setup' };
+    case 'panel': { // a sidebar panel, or one of the user's web apps by name
+      const app = apps.find(x => a && x.title.toLowerCase().includes(a.toLowerCase()));
+      const name = PANELS[a.toLowerCase()] || app?.url;
+      if (!name) return { ok: false, error: `no sidebar panel called ${a}; there are ${Object.keys(PANELS).join(', ')}, ${apps.map(x => x.title).join(', ')}` };
+      shell.webContents.send('open-panel', name); return { ok: true, did: `opened ${a} in the sidebar` };
+    }
+    case 'add_app':
+      if (!/^https?:/.test(i?.url || '')) return { ok: false, error: 'only a website can go in the sidebar' };
+      if (!apps.some(x => x.url === i.url)) await area('local').set({ webApps: [...apps, { url: i.url, title: i.title }] });
+      return { ok: true, did: `added ${i.title} to the sidebar` };
+    case 'remove_app': {
+      const keep = apps.filter(x => !x.title.toLowerCase().includes(a.toLowerCase()));
+      if (!a || keep.length === apps.length) return { ok: false, error: `no sidebar app called ${a}; there are ${apps.map(x => x.title).join(', ')}` };
+      await area('local').set({ webApps: keep }); return { ok: true, did: `removed ${a} from the sidebar` };
+    }
+    case 'note': { // add a line to the sidebar notes, or read them (empty value)
+      const now = areas.local.noteText || '';
+      if (!a) return { ok: true, did: 'read the notes', text: now || 'the notes are empty' };
+      await area('local').set({ noteText: (now ? now.replace(/\n*$/, '\n') : '') + a }); return { ok: true, did: `added to the notes: ${a}` };
+    }
+  }
+  return features.run(op, arg, wc);
+}
 // the sidebar's apps until the user changes them (the same list as in shell.js)
 const DEFAULT_APPS = [{ url: 'https://web.whatsapp.com/', title: 'WhatsApp' }, { url: 'https://music.youtube.com/', title: 'YouTube Music' }];
 // right-click on a tab
@@ -1332,7 +1402,7 @@ ipcMain.handle('internal', async (e, m) => {
     case 'ext-remove': return extensions.remove(m.id);
     case 'import': return importBookmarks(m.from);
     case 'setup-voice': return setupListen(e.sender, !!m.on);
-    case 'speak': return speakAs(String(m.text || '').slice(0, 300));
+    case 'speak': if (m.cut) hush(); return speakAs(String(m.text || '').slice(0, 300));
     case 'setup-done': { const first = !areas.local.setupDone; setupListen(e.sender, false); await area('local').set({ setupDone: true }); if (first) { shell.webContents.send('setup', false); if (!process.env.NOVA_QUIET) commandListeners.forEach(f => f('toggle-listen')); } if (t) t.view.webContents.loadURL(START); return true; }
     case 'dash': return dashOp(m.data || {});
     case 'version': return app.getVersion();

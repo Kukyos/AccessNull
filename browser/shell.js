@@ -28,7 +28,7 @@ function showUi(ui = {}) {
   const st = ui.state || 'idle';
   body.classList.toggle('working', st === 'working');
   body.classList.toggle('heard', st === 'heard'); // she has the request and is thinking about it
-  body.classList.toggle('asking', st === 'confirm');
+  body.classList.toggle('asking', st === 'confirm' || st === 'ask');
   body.classList.toggle('listening', listening);
   // the Yes/No live in the ticker now (main focuses it); this row is only the screen-reader live region
   if (st === 'heard') { said.className = 'said'; said.textContent = ui.text; novaLine.className = 'nova quiet'; novaLine.textContent = 'On it…'; return; }
@@ -171,6 +171,18 @@ addEventListener('resize', placeChibi);
 const rig = Chibi.mount($('chibi')), preview = Chibi.mount($('alook-preview'), { mode: 'preview' });
 addEventListener('keydown', () => rig.play('wake'), true);   // typing counts as being here; she wakes up
 nova.on('cursor', p => rig.lookAt(p.x, p.y));
+// she leaves for the page (guide.js): crouch, spring up, flip over the strip and dive behind the toolbar; main is told
+// where she went over, so the page copy of her drops in at the same x. "back" = she climbs up onto the strip again.
+nova.on('chibi', m => {
+  if (m.cmd === 'out') {
+    if (body.classList.contains('no-avatar')) return nova.send('chibi-out', { x: null });
+    rig.play('out');
+    setTimeout(() => { const r = $('chibi').getBoundingClientRect(); nova.send('chibi-out', { x: r.left + r.width * 85 / 290 + 12 }); }, 640);
+  } else if (m.cmd === 'back' && (rig.mode === 'away' || rig.mode === 'out')) rig.play('intro');
+});
+// her voice states go to the page copy of her too
+new MutationObserver(() => nova.send('chibi-state', { cls: ['speaking', 'asking', 'listening', 'working'].filter(c => body.classList.contains(c)) }))
+  .observe(body, { attributes: true, attributeFilter: ['class'] });
 let novaLook = Chibi.clean();
 function applyLook(l) {
   novaLook = rig.setLook(l); preview.setLook(novaLook);

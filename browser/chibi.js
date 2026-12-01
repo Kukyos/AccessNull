@@ -103,6 +103,10 @@ const SVG = (vb, edge) => `<svg viewBox="${vb}" aria-hidden="true">
       <g data-p="halo"><g class="cb-halo-in"><ellipse class="cb-halo" stroke="url(#ID-rainbow)" filter="url(#ID-glow)" cx="100" cy="24" rx="26" ry="6.5"/></g></g>
     </g></g>
     <g clip-path="url(#ID-edge2)" data-slot="front"></g>
+    <g data-b="pencil" style="display:none">
+      <rect x="117" y="150" width="14" height="118" rx="2.5" fill="#FFD60A" ${L} stroke-width="2.4"/><path d="M121.5 162v104M126.5 162v104" stroke="#E0A800" stroke-width="1.6"/>
+      <rect x="117" y="138" width="14" height="13" rx="4" fill="#FF8FA3" ${L} stroke-width="2.4"/><rect x="116.5" y="150" width="15" height="7" fill="#C9C9D2" ${L} stroke-width="1.8"/>
+      <path d="M117 268l7 22 7-22Z" fill="#F2D7B6" ${L} stroke-width="2.2"/><path d="M121.6 282.5l2.4 7.5 2.4-7.5Z" fill="#26232F"/></g>
     <g data-b="fx">
       <g class="cb-waves"><path d="M164 92q5 8 0 16"/><path d="M172 86q8 14 0 28"/></g>
       <g class="cb-think"><circle cx="160" cy="52" r="5"/><circle cx="172" cy="42" r="5"/><circle cx="184" cy="32" r="5"/></g>
@@ -125,7 +129,7 @@ const HEX = /^#[0-9a-f]{6}$/i;
 
 // a stored look may be partial or stale: fill every slot from the default preset
 function clean(look) {
-  const d = PRESETS.Cyber, l = look && typeof look === 'object' ? look : {}, out = { c: {} };
+  const l = look && typeof look === 'object' ? look : {}, d = PRESETS[l.preset] || PRESETS.Cyber, out = { c: {} }; // Nova sets { preset } by voice
   for (const k in OPTS) out[k] = OPTS[k].includes(l[k]) ? l[k] : d[k];
   for (const k in COLORS) out.c[k] = HEX.test(l.c?.[k] || '') ? l.c[k] : d.c[k];
   return out;
@@ -135,11 +139,28 @@ function clean(look) {
 const V = {
   rest: { w: 5.5, u: -2.6, d: 3.6, t: 0 }, smile: { w: 7.5, u: -1.5, d: 7.5, t: .8 }, yawn: { w: 5.5, u: 5, d: 13, t: 0 }, oh: { w: 3.2, u: 2.4, d: 4, t: 0 },
   A: { w: 6.5, u: 2.5, d: 10, t: .6 }, E: { w: 7.5, u: 1.6, d: 5, t: 1 }, I: { w: 7, u: 1, d: 3.5, t: 1 }, O: { w: 4.6, u: 3.5, d: 8, t: 0 },
-  U: { w: 3.2, u: 2, d: 3.6, t: 0 }, M: { w: 5.5, u: 0, d: .6, t: 0 }, F: { w: 6, u: .4, d: 2.6, t: 1 }, L: { w: 6, u: 1.5, d: 5.2, t: .5 }, S: { w: 6.6, u: .8, d: 2.6, t: 1 }
+  U: { w: 3.2, u: 2, d: 3.6, t: 0 }, M: { w: 5.5, u: 0, d: .6, t: 0 }, F: { w: 6, u: .4, d: 2.6, t: 1 }, L: { w: 6, u: 1.5, d: 5.2, t: .5 }, S: { w: 6.6, u: .8, d: 2.6, t: 1 },
+  tongue: { w: 4.2, u: .4, d: 9, t: 0 }, wow: { w: 4.4, u: 4.5, d: 10, t: 0 }
 };
 const VIS = {};
 for (const [v, cs] of Object.entries({ A: 'aàáâä4', E: 'eèéêë', I: 'iìíîïy', O: 'oòóôö0', U: 'uùúûüwq', M: 'mbp', F: 'fv', L: 'ltdnr', S: 'szcxjgkh' })) for (const c of cs) VIS[c] = v;
 const viseme = ch => VIS[(ch || ' ').toLowerCase()] || (/[0-9]/.test(ch) ? 'A' : null);
+
+// our own SVG markup → elements, with createElementNS only (no HTML sink, so Trusted Types can't block it).
+// Enough for this file's markup: tags, double-quoted attributes, self-closing tags, plain text, no entities or comments.
+const NS = 'http://www.w3.org/2000/svg';
+function build(markup) {
+  const top = document.createDocumentFragment(), stack = [top];
+  for (const m of markup.matchAll(/<(\/?)([\w:-]+)((?:\s+[\w:-]+="[^"]*")*)\s*(\/?)>|([^<]+)/g)) {
+    if (m[5] != null) { if (m[5].trim()) stack.at(-1).append(m[5]); continue; }
+    if (m[1]) { stack.pop(); continue; }
+    const e = document.createElementNS(NS, m[2]);
+    for (const a of m[3].matchAll(/([\w:-]+)="([^"]*)"/g)) e.setAttribute(a[1], a[2]);
+    stack.at(-1).append(e);
+    if (!m[4]) stack.push(e);
+  }
+  return [...top.childNodes];
+}
 
 let nextId = 0;
 const DEG = 180 / Math.PI, clamp = (v, a, b) => Math.max(a, Math.min(b, v));
@@ -166,24 +187,38 @@ const POSES = {
   // asleep along the bar, on her side: rotated -88°, head to the left, curled up
   sleep: { T: -72, X: 140, rot: -88, lean: 0, head: -6, hL: [74, 142], hR: [112, 196], legs: [-12, 34, 14, 44], front: 1 },
   // style-sheet preview: standing, no table
-  stand: { T: 0, hL: [69, 208], hR: [131, 208], legs: [4, 0, 4, 0] }
+  stand: { T: 0, hL: [69, 208], hR: [131, 208], legs: [4, 0, 4, 0] },
+  // ---- on a web page (mode 'page'). Feet at y≈267; the guide pins a point of her (feet, a hand) to the page ----
+  fall: { T: 0, hL: [42, 122], hR: [158, 122], legs: [22, 30, 22, 30], head: 0 },           // arms up, legs kicking
+  crouch: { T: 18, hL: [52, 196], hR: [148, 196], legs: [26, -34, 26, -34] },               // knees out, about to spring
+  jump: { T: -4, hL: [62, 112], hR: [140, 106], legs: [14, 34, 14, 34] },                   // reaching up, legs tucked
+  land: { T: 22, hL: [40, 186], hR: [160, 186], legs: [32, -44, 32, -44] },                 // squash: knees out, arms out for balance
+  hang: { T: 0, hL: [36, 108], hR: [152, 124], legs: [6, 12, 6, 12], head: -14 },           // left hand grips the end of the word, the right one waves; she dangles beside it
+  perch: { T: 0, hL: [60, 230], hR: [131, 208], legs: [4, 0, 4, 0], head: 10 },             // standing on a field, pointing down into it
+  ponder: { T: 0, hL: [69, 208], hR: [118, 130], legs: [4, 0, 4, 0], head: 12 },            // finger on cheek: "what goes here?"
+  write: { T: 6, hL: [100, 190], hR: [116, 212], legs: [16, -16, 16, -16], head: 16 },      // both hands on a huge pencil, tip in the field
+  cheer: { T: -6, hL: [50, 96], hR: [150, 96], legs: [10, 16, 10, 16], head: 0 },
+  stomp: { T: -10, hL: [56, 150], hR: [144, 150], legs: [0, 0, 30, 50] }                    // one knee up, about to stamp a button
 };
 
+
 function mount(el, opts = {}) {
-  const bar = opts.mode !== 'preview', id = 'cb' + (++nextId);
-  el.innerHTML = SVG(bar ? '15 40 290 135' : '22 6 156 270', bar ? EDGE : 5000).replace(/ID-/g, id + '-');
+  const page = opts.mode === 'page', bar = !page && opts.mode !== 'preview', id = 'cb' + (++nextId);
+  // built element by element (build()), never through innerHTML or DOMParser: sites with Trusted Types (YouTube) block both
+  const html = (node, markup) => node.replaceChildren(...build(markup));
+  el.replaceChildren(...build(SVG(bar ? '15 40 290 135' : page ? '-50 -30 300 320' : '22 6 156 270', bar ? EDGE : 5000).replace(/ID-/g, id + '-')));
   const svg = el.firstElementChild, b = {}, p = {};
   svg.querySelectorAll('[data-b]').forEach(g => b[g.dataset.b] = g);
   svg.querySelectorAll('[data-p]').forEach(g => p[g.dataset.p] = g);
   const slot = { back: svg.querySelector('[data-slot=back]'), front: svg.querySelector('[data-slot=front]') };
   const eyes = svg.querySelectorAll('.cb-eye'), pupils = svg.querySelectorAll('.cb-pupil'), mpaths = svg.querySelectorAll('.cb-mpath');
   const teeth = svg.querySelector('.cb-teeth'), tongue = svg.querySelector('.cb-tongue');
-  const cls = document.body.classList, reduce = matchMedia('(prefers-reduced-motion: reduce)');
+  const cls = opts.cls || document.body.classList, reduce = matchMedia('(prefers-reduced-motion: reduce)');
 
   function setLook(look) {
     const l = clean(look);
-    p.hairFront.innerHTML = HAIR[l.hair].front.replace(/ID-/g, id + '-'); b.hairBack.innerHTML = HAIR[l.hair].back.replace(/ID-/g, id + '-');
-    p.body.innerHTML = JACKET[l.jacket].art.replace(/ID-/g, id + '-'); p.acc.innerHTML = ACC[l.acc].replace(/ID-/g, id + '-');
+    html(p.hairFront, HAIR[l.hair].front.replace(/ID-/g, id + '-')); html(b.hairBack, HAIR[l.hair].back.replace(/ID-/g, id + '-'));
+    html(p.body, JACKET[l.jacket].art.replace(/ID-/g, id + '-')); html(p.acc, ACC[l.acc].replace(/ID-/g, id + '-'));
     p.halo.style.display = l.halo === 'on' ? '' : 'none';
     for (const k in COLORS) el.style.setProperty('--cb-' + k, l.c[k]);
     el.style.setProperty('--cb-sleeve', `var(--cb-${JACKET[l.jacket].sleeve === 'jk' ? 'jacket' : 'inner'})`);
@@ -225,8 +260,8 @@ function mount(el, opts = {}) {
   let speech = null;
   function say(align, clock) { speech = { align, clock, i: 0 }; lastActive = performance.now(); }
   function mouthTarget(t) {
-    if (!speech || !cls.contains('speaking')) { speech = null; return null; }
-    const a = speech.align;
+    if (!cls.contains('speaking')) { speech = null; return null; }
+    const a = speech?.align;
     if (!a?.characters) return V[['A', 'E', 'O', 'M', 'I', 'U', 'L'][Math.floor(t / 110) % 7 * 3 % 7]];   // no timings: flap
     const now = speech.clock();
     let i = speech.i;
@@ -260,6 +295,7 @@ function mount(el, opts = {}) {
     face = 'open'; mood = null;
     let mTarget = null;
     if (opts.face) { aim(POSES.stand, { hR: [146, 132] }); face = opts.face; return V.smile; }   // a fixed pose (the app icon: a wink and a wave)
+    if (page) return pageBehave(t, s);
     if (!bar) {   // preview: stands and waves now and then
       const w = s % 9 < 2.2;
       aim(POSES.stand, w ? { hR: [150 + Math.sin(s * 11) * 8, 120] } : { lean: Math.sin(s * .9) * 2, head: Math.sin(s * .6) * 4 });
@@ -294,6 +330,14 @@ function mount(el, opts = {}) {
       } else if (t - tap < 1200) o[idleBase === 'cheeks' ? 'head' : 'hR'] = idleBase === 'cheeks' ? tilt + Math.sin(s * 9) * 3 : [118, 143 - 4 * Math.max(0, Math.sin(s * 16))];   // fingers drum
       aim(POSES[base], o);
     }
+    // off to the page: she crouches, springs up over the strip, flips forward and dives down behind the toolbar
+    if (mode === 'out') {
+      if (e < .28) { aim(POSES.table, { T: 28, hL: [70, 141], hR: [130, 141] }); mood = 'effort'; }
+      else if (e < .62) { aim(POSES.cheer, { T: -34, X: 10 }); face = 'happy'; mTarget = V.wow; tx = .3; ty = .6; lastMove = t; }
+      else if (e < 1.25) { aim(POSES.jump, { T: 170, X: 24, rot: 200 }); face = 'happy'; mTarget = V.wow; }
+      else go('away');
+    }
+    if (mode === 'away') aim(POSES.hidden, { T: 210, rot: 0 });   // deep enough that not even the halo shows over the edge   // she is on the page; the strip waits for her
     if (mode === 'yawn') {   // stretches, yawns, then flops over onto the bar
       if (e < 1.6) { aim(POSES.stretch); face = 'shut'; mTarget = V.yawn; }
       else if (e < 2.2) { aim(POSES.table); face = 'shut'; }
@@ -318,6 +362,55 @@ function mount(el, opts = {}) {
     return mTarget;
   }
 
+  // ---------- on a web page: the guide (guide.js) picks an act and pins a point of her to the page; this is how each act moves ----------
+  let act = { name: 'fall', t0: performance.now() }, swing = 0, pencilA = -32;
+  function pageBehave(t, s) {
+    const e = (t - act.t0) / 1000, n = act.name, wob = Math.sin(s * 2.1);
+    const asking = cls.contains('asking'), listening = cls.contains('listening'), speaking = cls.contains('speaking');
+    let m = null;
+    if (n === 'fall') {        // windmilling arms, kicking legs, mouth open
+      const f = Math.sin(s * 15);
+      aim(POSES.fall, { hL: [42 + f * 10, 122 - f * 14], hR: [158 + f * 10, 122 + f * 14], legs: [22 + f * 12, 30 - f * 10, 22 - f * 12, 30 + f * 10], head: f * 4 });
+      m = V.wow;
+    } else if (n === 'crouch') { aim(POSES.crouch, { head: 6 }); mood = 'effort'; }
+    else if (n === 'jump') { aim(POSES.jump, { head: -6 }); face = 'happy'; m = V.oh; }
+    else if (n === 'land') {   // squash, then a little wobble while she gets her balance
+      aim(POSES.land, { lean: Math.sin(e * 18) * 6 * Math.exp(-e * 5) });
+      if (e < .35) { face = 'happy'; m = V.smile; }
+    } else if (n === 'hang') { // dangles from the word by one hand and points up at it, legs swinging like a kid on a bar
+      const amp = 16 * Math.exp(-e * .9) + 4, ph = e * 3.1;
+      swing = Math.sin(ph) * amp;
+      const wave = Math.sin(s * 9);
+      // the whole body tips about 30° so it hangs straight under the gripping hand (the guide pins that hand), and swings there
+      aim(POSES.hang, { rot: 24 + swing * .7, head: -20 - swing * .3, hR: speaking ? [150, 150] : [152 + wave * 8, 120 - Math.abs(wave) * 6],
+        legs: [-20 + Math.sin(ph - .6) * 12, 14 + Math.sin(ph - 1.2) * 14, 22 - Math.sin(ph - .6) * 12, 6 - Math.sin(ph - 1.2) * 14] });
+      if (!speaking && e < 1.2) { face = 'happy'; m = V.smile; }
+    } else if (n === 'write') { // a giant pencil, pecking at the box; tongue out, eyes on the work
+      const peck = Math.max(0, Math.sin(s * 17)), dx = Math.sin(s * 5.5) * 3;
+      pencilA = -32 + peck * 7;
+      const r = pencilA * Math.PI / 180, hR = [116 + dx, 212 + peck * 5];
+      aim(POSES.write, { T: 6 + peck * 3, hR, hL: [hR[0] + 26 * Math.sin(r), hR[1] - 26 * Math.cos(r)], lean: dx * .6 - 4, head: 18 + Math.sin(s * 3) * 3 });
+      if (!speaking) m = V.tongue;
+    } else if (n === 'cheer') {
+      const w = Math.sin(s * 14);
+      aim(POSES.cheer, { hL: [50 + w * 6, 96 - Math.abs(w) * 6], hR: [150 - w * 6, 96 - Math.abs(w) * 6], T: -6 - Math.abs(Math.sin(e * 9)) * 6 });
+      face = 'happy'; m = V.smile;
+    } else if (n === 'stomp') { aim(POSES.stomp, { head: 8 }); mood = 'effort'; m = V.M; }
+    else {                       // 'perch' / 'stand': on her spot, alive: breathing, swaying, reacting to the voice states
+      const base = n === 'perch' ? POSES.perch : POSES.stand;
+      let o = { lean: wob * 2, head: (n === 'perch' ? 10 : 0) + Math.sin(s * .8) * 4, T: Math.sin(s * 2.6) * 1.2 };
+      if (n === 'perch') o.hL = [60 + Math.sin(s * 4) * 2, 230 + Math.max(0, Math.sin(s * 4)) * 5];   // jabbing a finger at the field
+      if (asking) { aim(POSES.ponder, { head: 12 + wob * 3, lean: 3 }); mood = 'ask'; return m; }
+      if (listening) o = { ...o, hR: [150, 112], head: -8, lean: -4 };                                 // hand cupped to her ear
+      else if (speaking) {
+        if (t > gesture + 2400 + Math.random() * 700) gesture = t;
+        if (t - gesture < 1000) o.hR = [146, 160];
+      }
+      aim(base, o);
+    }
+    return m;
+  }
+
   // ---------- one frame: behaviour → springs → forward kinematics ----------
   let last = performance.now();
   function frame(t) {
@@ -327,7 +420,7 @@ function mount(el, opts = {}) {
     const dt = Math.min(.05, (t - last) / 1000); last = t;
     const mT = behave(t, dt);
     // which pose asked for her hands in front of her face
-    const fr = mode === 'sleep' || (mode === 'intro' && (t - modeT) > 2900) || (mode === 'idle' && (cls.contains('asking') || (!busy() && POSES[idleBase].front)))
+    const fr = page ? ['write', 'cheer', 'land', 'crouch'].includes(act.name) || (act.name === 'stand' && cls.contains('asking')) : mode === 'sleep' || (mode === 'intro' && (t - modeT) > 2900) || (mode === 'idle' && (cls.contains('asking') || (!busy() && POSES[idleBase].front)))
       || (mode === 'wake' && (t - modeT) > 700 && (t - modeT) < 1600);
     if (fr !== front) { front = fr; const s = front ? slot.front : slot.back; s.append(b.farmL, b.farmR); }
 
@@ -360,9 +453,13 @@ function mount(el, opts = {}) {
     for (const [side, sx, bend] of [['L', 76, -1], ['R', 124, 1]]) {
       const Sw = torso.transformPoint({ x: sx, y: 156 }), P = root.transformPoint({ x: ch['h' + side + 'x'].x, y: ch['h' + side + 'y'].x });
       const [a1, a2] = ik(Sw, P, 28, 27, bend);
-      const up = torso.multiply(rotAt(a1 - tw, sx, 156));
-      set(b['uarm' + side], up); set(b['farm' + side], up.multiply(rotAt(a2 - a1, sx, 184)));
+      const up = torso.multiply(rotAt(a1 - tw, sx, 156)), fore = up.multiply(rotAt(a2 - a1, sx, 184));
+      set(b['uarm' + side], up); set(b['farm' + side], fore);
+      world['h' + side] = fore.transformPoint({ x: sx, y: 211 });   // where the hand really is (IK may fall short of its target)
     }
+    b.pencil.style.display = page && act.name === 'write' ? '' : 'none';
+    if (page && act.name === 'write') set(b.pencil, new DOMMatrix().translate(world.hR.x, world.hR.y).rotate(pencilA).translate(-124, -196));   // gripped a third of the way down
+    world.feet = root.transformPoint({ x: 100, y: 266 }); world.mid = root.transformPoint({ x: 100, y: 190 });
     for (const [side, hx, sg] of [['L', 89, 1], ['R', 111, -1]]) {
       const th = root.multiply(rotAt(sg * ch['t' + side].x, hx, 222));
       set(b['thigh' + side], th); set(b['shin' + side], th.multiply(rotAt(sg * ch['s' + side].x, hx, 242)));
@@ -379,8 +476,10 @@ function mount(el, opts = {}) {
     eyes[0].style.setProperty('--sx', 1 - Math.max(0, -gx) * .18);
     eyes[1].style.setProperty('--sx', 1 - Math.max(0, gx) * .18);
     el.classList.toggle('cb-asleep', mode === 'sleep' || mode === 'yawn');
+    opts.onFrame?.(dt);
   }
-  aim(mode === 'intro' ? POSES.hidden : bar ? POSES.table : POSES.stand); spring(0, true);
+  const world = { feet: { x: 100, y: 266 }, mid: { x: 100, y: 190 }, hR: { x: 124, y: 211 }, hL: { x: 76, y: 211 } };
+  aim(page ? POSES.fall : mode === 'intro' ? POSES.hidden : bar ? POSES.table : POSES.stand); spring(0, true);
   requestAnimationFrame(frame);
   (function blink() {
     if (!svg.isConnected) return;
@@ -392,6 +491,10 @@ function mount(el, opts = {}) {
   return {
     setLook, lookAt, say,
     get mode() { return mode; },
+    // page mode: start an act; pt(name) = where a pin point of her is right now, in client pixels
+    act: name => { if (act.name !== name) act = { name, t0: performance.now() }; },
+    get acting() { return act.name; },
+    pt: name => { const m = svg.getScreenCTM(), q = world[name] || world.feet; return m ? new DOMPoint(q.x, q.y).matrixTransform(m) : { x: 0, y: 0 }; },
     play: m => { if (['table', 'cheeks', 'sitUp'].includes(m)) { idleBase = m; nextBase = performance.now() + 30000; } else if (m === 'sleep') { lastActive = -1e9; go('yawn'); } else if (m === 'wake') lastActive = performance.now(); else go(m); }   // for tests and demos
   };
 }

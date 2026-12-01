@@ -8,7 +8,7 @@
 - [ ] **3. Every feature mapped correctly.** Each feature works by voice, by click and by keyboard, and does what its name says.
 - [ ] **4. As compatible as Chrome.** Google sign-in, DRM video and music (Netflix, Spotify), PDFs, printing, extensions and site permissions.
 - [ ] **5. As customisable as Opera GX.** Themes, accent colours, wallpapers, sounds, a sidebar, layout and shortcuts.
-- [ ] **6. Everything customisable is reachable through Nova.** "Make the browser purple", "turn on the sidebar" and so on.
+- [ ] **6. Everything customisable is reachable through Nova.** "Make the browser purple", "turn on the sidebar" and so on. *Ready for your check (1 Dec, branch `feature/voices`): every feature and how Nova reaches it is in `docs/team/NOVA_MAP.md`.*
 - [ ] **7. A chibi Nova you can customise, visualised as the assistant.** She reacts to listening, thinking, speaking and asking, and the user picks her outfit, hair and colours. *Ready for your check (30 Nov): she has a full body, climbs up behind the tab strip, waves, lip-syncs and sleeps on the bar. Restart AccessNull to see it.*
 - [ ] **8. With all of the above done: no bugs.** No edge case where it fails, nothing to complain about.
 

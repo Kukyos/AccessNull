@@ -223,6 +223,41 @@
       text: el.isContentEditable || el.matches('textarea,[role=textbox],input:not([type=button]):not([type=submit])') };
   }
 
+  // ---------- chibi Nova on the page (Novella only: browser/guide.js; the Chrome extension has no __novaGuide) ----------
+  // She is there only with her avatar on, in a tab the user is looking at; otherwise everything works as before.
+  const nova = () => { try { const g = globalThis.__novaGuide; return g?.ready() ? g : null; } catch { return null; } };
+  // runs one of her moves; false if she couldn't (then the caller does the plain thing)
+  const withNova = async f => { try { return (await f()) !== false; } catch (e) { console.warn('Nova on the page:', e?.message); return false; } };
+
+  // the exact words on the page, as a Range. Spaces and line breaks are ignored (text is split across nodes and lines),
+  // and so are citation marks ("1998[1]"); if the whole quote isn't there, its first words, then its most telling word
+  function findText(q) {
+    const norm = x => x.toLowerCase().replace(/[\u2018\u2019]/g, "'").replace(/[\u201c\u201d]/g, '"').replace(/[\u2010-\u2015]/g, '-');
+    const map = []; let hay = '';
+    const w = document.createTreeWalker(document.body, NodeFilter.SHOW_TEXT, { acceptNode: n => n.parentElement?.closest('script,style,noscript,template,#accessnull-root,sup.reference') ? NodeFilter.FILTER_REJECT : NodeFilter.FILTER_ACCEPT });
+    for (let n; (n = w.nextNode());) {
+      if (!n.data.trim() || !n.parentElement.getClientRects().length) continue;   // hidden text can't be shown
+      const t = norm(n.data);
+      for (let i = 0; i < t.length; i++) if (!/\s/.test(t[i])) { hay += t[i]; map.push([n, i]); }
+    }
+    const range = (at, len) => { const r = document.createRange(); r.setStart(map[at][0], map[at][1]); r.setEnd(map[at + len - 1][0], map[at + len - 1][1] + 1); return r; };
+    const main = document.querySelector('main,[role=main],article,#content');
+    const find = needle => {
+      needle = norm(needle).replace(/\[(\d+|[a-z]|citation needed|note \d+)\]/g, '').replace(/\s+/g, '');
+      if (needle.length < 2) return null;
+      let best = null;
+      for (let at = hay.indexOf(needle), k = 0; at >= 0 && k < 30; at = hay.indexOf(needle, at + 1), k++) {
+        const r = range(at, needle.length);
+        if (!main || main.contains(r.startContainer)) return r;   // the article itself beats the menus and footers
+        best ||= r;
+      }
+      return best;
+    };
+    const words = String(q || '').trim().split(/\s+/);
+    return find(q) || (words.length > 5 && find(words.slice(0, 5).join(' '))) || (words.length > 2 && find(words.slice(0, 3).join(' ')))
+      || find([...words].sort((x, y) => /\d/.test(y) - /\d/.test(x) || y.length - x.length)[0] || '');
+  }
+
   async function act(a) {
     const el = a.i != null ? refs[a.i] : null;
     if (a.i != null && !el?.isConnected) return { ok: false, error: `element ${a.i} is gone, take a new snapshot` };
@@ -231,9 +266,9 @@
     switch (a.type) {
       case 'click': {
         if (el.disabled || el.getAttribute('aria-disabled') === 'true') return { ok: false, error: `"${labelFor(el)}" is disabled (greyed out): something else has to be filled in or chosen first` };
-        el.scrollIntoView({ block: 'center', behavior: 'instant' });
-        flash(el);
-        await new Promise(r => setTimeout(r, 250));
+        const g = nova();
+        // she's out on the page: she hops onto the button and stamps on it
+        if (!(g?.here && await withNova(() => g.stomp(el)))) { el.scrollIntoView({ block: 'center', behavior: 'instant' }); flash(el); await new Promise(r => setTimeout(r, 250)); }
         el.focus?.();
         // new tabs disorient someone who can't see them: keep the journey in one tab
         el.closest('a[target]')?.removeAttribute('target');
@@ -243,9 +278,10 @@
       case 'type': {
         if (!el) return { ok: false, error: 'type needs an element number' };
         if (isSecret(el)) return { ok: false, error: 'refused: passwords and card details must be typed by the user' };
-        el.scrollIntoView({ block: 'center', behavior: 'instant' });
-        flash(el);
+        const g = nova();
         const before = new Set(suggestionItems().filter(x => x.getBoundingClientRect().height > 4)); // already showing before typing
+        // she writes it in, letter by letter, with a giant pencil
+        if (!(g && a.text && await withNova(() => g.write(el, a.text, setValue)))) { el.scrollIntoView({ block: 'center', behavior: 'instant' }); flash(el); }
         setValue(el, a.text ?? '');
         if (refusedValue(el, a.text)) return { ok: false, error: `"${labelFor(el)}" did not accept "${a.text}". ${FORMAT[el.type] || ''}` };
         if (a.submit) pressEnter(el);
@@ -260,8 +296,10 @@
           const el = refs[f.i];
           if (!el?.isConnected) { failed.push(`${f.i} gone`); continue; }
           if (isSecret(el)) { failed.push(`refused secret field "${labelFor(el)}"`); continue; }
-          el.scrollIntoView({ block: 'center', behavior: 'instant' });
-          flash(el);
+          const g = nova();
+          const shown = g && await withNova(() => f.check != null ? g.stomp(el)   // stamps the box
+            : f.option != null && el.tagName === 'SELECT' ? g.show(el) : f.text ? g.write(el, f.text, setValue) : false);
+          if (!shown) { el.scrollIntoView({ block: 'center', behavior: 'instant' }); flash(el); }
           if (f.check != null) {
             if ((el.checked ?? el.getAttribute('aria-checked') === 'true') !== !!f.check) el.click(); // a drawn checkbox says so in aria-checked
           } else if (f.option != null && el.tagName === 'SELECT') {
@@ -283,7 +321,8 @@
         const opt = [...el.options].find(o => clean(o.text).toLowerCase() === String(a.text).toLowerCase()) ||
           [...el.options].find(o => clean(o.text).toLowerCase().includes(String(a.text).toLowerCase()));
         if (!opt) return { ok: false, error: `no option "${a.text}"` };
-        flash(el);
+        const g = nova();
+        if (!(g && await withNova(() => g.show(el)))) flash(el);
         el.value = opt.value;
         el.dispatchEvent(new Event('change', { bubbles: true }));
         return { ok: true, did: `selected "${clean(opt.text)}"` };
@@ -297,6 +336,17 @@
       }
       case 'read':
         return { ok: true, did: 'read the page', text: pageText(9000) };
+      case 'point': {   // show the user where something is: she goes there (hangs off the words / stands on the field)
+        const target = el || findText(a.text);
+        if (!target) return { ok: false, error: `"${a.text}" is not on this page word for word: copy the exact words from the page text, or point at an element number` };
+        const g = nova();
+        if (g && await withNova(() => g.show(target))) { /* she is there */ }
+        else if (target instanceof Range) {   // no Nova here (the extension, avatar off): scroll there and select the words
+          target.startContainer.parentElement?.scrollIntoView({ block: 'center', behavior: 'smooth' });
+          getSelection().removeAllRanges(); getSelection().addRange(target);
+        } else { target.scrollIntoView({ block: 'center', behavior: 'smooth' }); flash(target); }
+        return { ok: true, did: `showed the user ${el ? `"${labelFor(el)}"` : `"${clean(target.toString()).slice(0, 80)}"`} on the page` };
+      }
       case 'media': {
         // the page's main player: the biggest video, else any audio
         const m = [...document.querySelectorAll('video')].sort((x, y) => y.clientWidth * y.clientHeight - x.clientWidth * x.clientHeight)[0] || document.querySelector('audio');

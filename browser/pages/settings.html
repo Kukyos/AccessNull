@@ -9,8 +9,17 @@
 <link rel="stylesheet" href="../chibi.css">
 <style>
 /* Settings: every choice in Novella, grouped, filling the window. Each one is also a sentence Nova understands (shown under it). */
-main section { margin-bottom: 34px; scroll-margin-top: 20px; }
-main h2 { font-size: 40px; margin: 0 0 16px 2px; }
+/* a Pinterest-style board: every card in one masonry wall across the window, a chip row on top to narrow it */
+.top { position: sticky; top: 0; z-index: 5; background: var(--bg); padding: 22px 24px 14px; display: flex; flex-wrap: wrap; gap: 12px 18px; align-items: center; border-bottom: 1px solid var(--line); }
+.top h1 { font-size: 40px; margin: 0; }
+.top #search { flex: 0 1 300px; }
+#toc { display: flex; flex-wrap: wrap; gap: 6px; flex: 1 1 100%; }
+#toc a { font-size: 14px; font-weight: 700; padding: 6px 13px; border-radius: 999px; border: 1px solid var(--line); color: var(--muted); text-decoration: none; }
+#toc a:hover { color: var(--ink); background: var(--wash); }
+#toc a.on { background: var(--accent); color: var(--on-accent); border-color: var(--accent); }
+#board { columns: 330px; column-gap: 16px; padding: 18px 24px 60px; }
+#board .card { break-inside: avoid; margin: 0 0 16px; display: block; }
+.tag { display: inline-block; font-size: 11px; font-weight: 700; letter-spacing: .06em; text-transform: uppercase; color: var(--muted); margin-bottom: 8px; }
 .say { margin-top: 10px; font-size: 13px; color: var(--muted); } .say q { color: var(--ink); font-weight: 700; }
 .swatches { display: flex; flex-wrap: wrap; gap: 10px; align-items: center; }
 .sw { width: 34px; height: 34px; border-radius: 50%; border: 2px solid var(--line); cursor: pointer; padding: 0; }
@@ -45,14 +54,12 @@ kbd { font: inherit; font-weight: 700; background: var(--wash); border: 1px soli
 </style>
 </head>
 <body>
-<div class="frame">
-  <nav aria-label="Settings sections">
-    <h1 class="display">Settings</h1>
-    <input class="input" id="search" placeholder="Search settings" aria-label="Search settings" style="width:100%;margin-bottom:12px">
-    <div id="toc"></div>
-  </nav>
-  <main id="main"></main>
-</div>
+<header class="top">
+  <h1 class="display">Settings</h1>
+  <input class="input" id="search" placeholder="Search settings" aria-label="Search settings">
+  <nav id="toc" aria-label="Settings sections"></nav>
+</header>
+<main id="board"></main>
 <script src="common.js"></script>
 <script src="../chibi.js"></script>
 <script>
@@ -69,7 +76,7 @@ const emptyLi = t => el('p', { class: 'muted', text: t, style: 'margin:6px 0' })
 
 // ---------- sections ----------
 const S = [];
-const section = (id, title, ...cards) => S.push({ id, title, node: el('section', { id }, el('h2', { class: 'display', text: title }), el('div', { class: 'wide-grid' }, ...cards)) });
+const section = (id, title, ...cards) => { for (const c of cards) c.dataset.s = id, c.prepend(el('div', { class: 'tag', text: title })); S.push({ id, title, cards }); };
 
 // Look
 const swatches = el('div', { class: 'swatches' });
@@ -85,12 +92,25 @@ walls.append(el('button', { role: 'radio', 'data-w': 'custom', style: 'backgroun
 // Nova's look
 const lookPrev = el('div', { class: 'look-prev' }), lookRows = el('div');
 const rig = Chibi.mount(lookPrev, { mode: 'preview' });
-let look = Chibi.clean();
+let look = Chibi.clean(), voiceId = '';
+// ElevenLabs premade voices (same ids for every account); picking one says its line so you hear it straight away
+const VOICES = [
+  ['cgSgspJ2msm6clMCkdW9', 'Jessica', 'Playful', "Hey, like my voice? I think it's pretty cute."],
+  ['FGY2WhTYpPnrIDTdsKH5', 'Laura', 'Quirky', "Ooh, hi! Pick me, pick me. I promise I'm fun."],
+  ['EXAVITQu4vr4xnSDxMaL', 'Sarah', 'Soft', "Hi there. I'll keep things calm and easy for you."],
+  ['Xb7hH8MSUJpSbSDYk0k2', 'Alice', 'Crisp', "Good day. Clear, quick and to the point. Shall we?"],
+  ['pFZP5JQG7iQjIQuC4Bku', 'Lily', 'Velvety', "Hello, darling. Shall I read you something lovely?"],
+  ['SAz9YHcvj6GT2YYXdXww', 'River', 'Relaxed', "Hey. No rush. Just tell me what you need."],
+  ['N2lVS1w4EtoT3dr4eOWO', 'Callum', 'Mischief', "Heh. Like my voice? Bet you can't stop listening."],
+  ['JBFqnCBsd6RMkjVDRZzb', 'George', 'Warm', "Hello, friend. Pull up a chair, I'll walk you through it."],
+];
+const pickVoice = async ([id, , , line]) => { await set({ voiceId: id }); N.call('speak', { text: line, cut: true }); };
 function drawLook() {
   lookRows.replaceChildren(
     el('div', { class: 'field' }, el('span', { text: 'Presets' }), el('div', { class: 'chips' }, ...Object.keys(Chibi.PRESETS).map(n => el('button', { text: n, onclick: () => set({ look: Chibi.PRESETS[n] }) })))),
     ...['hair', 'jacket', 'acc', 'halo'].map(k => el('div', { class: 'field' }, el('span', { text: { hair: 'Hair', jacket: 'Outfit', acc: 'Accessory', halo: 'Halo' }[k] }),
       el('div', { class: 'chips', role: 'radiogroup' }, ...Chibi.OPTS[k].map(v => el('button', { role: 'radio', 'aria-checked': String(look[k] === v), text: Chibi.NAMES[v], onclick: () => set({ look: { ...look, [k]: v } }) }))))),
+    el('div', { class: 'field' }, el('span', { text: 'Voice' }), el('div', { class: 'chips', role: 'radiogroup' }, ...VOICES.map(v => el('button', { role: 'radio', 'aria-checked': String((voiceId || VOICES[0][0]) === v[0]), title: `${v[2]}: plays a sample`, text: `${v[1]} · ${v[2]}`, onclick: () => pickVoice(v) })))),
     el('div', { class: 'field' }, el('span', { text: 'Colours' }), el('div', { class: 'colors' }, ...['hair', 'streak', 'eyes', 'skin', 'jacket', 'inner'].map(k => {
       const i = el('input', { type: 'color', value: look.c[k] }); i.onchange = () => set({ look: { ...look, c: { ...look.c, [k]: i.value } } });
       return el('label', {}, Chibi.COLORS[k], i);
@@ -102,7 +122,7 @@ section('look', 'Look',
   card('Wallpaper', 'Behind the start page.', walls, 'change my wallpaper'),
   card('Vibe', 'Loud: the splash, Nova\'s antics, moving wallpapers. Calm: everything holds still unless you talk to her.', seg('vibe', [['loud', 'Loud'], ['calm', 'Calm']], 'loud'), 'tone it down'),
   card('Nova on the tab strip', 'She sits behind the tabs, reacts while she listens, works and talks, and naps when you leave.', toggle('avatar', 'Show Nova', 'on', 'off', 'local', 'off'), 'hide your avatar'),
-  card('Nova\'s look', 'Hair, outfit, accessory and colours.', el('div', { class: 'look-wrap' }, lookPrev, lookRows)));
+  card('Nova\'s look', 'Hair, outfit, accessory and colours.', el('div', { class: 'look-wrap' }, lookPrev, lookRows), 'use a softer voice'));
 
 // Layout
 const appsList = list('apps-list');
@@ -111,7 +131,7 @@ section('layout', 'Layout',
   card('Sidebar', 'Nova\'s errands, bookmarks, history, downloads, notes and your web apps.', seg('sidebar', [['left', 'Left'], ['right', 'Right'], ['off', 'Off']], 'left'), 'hide the sidebar'),
   card('Bookmarks bar', 'The row of bookmarks under the address box.', seg('bmbar', [['on', 'Always'], ['newtab', 'On new tabs'], ['off', 'Never']], 'on'), 'show the bookmarks bar'),
   card('Task pills', 'The little cards on the right edge that show what Nova is doing.', toggle('panel', 'Show task pills', 'on', 'off', 'local', 'on'), 'hide the tasks'),
-  card('Web apps in the sidebar', 'They open beside the page and stay signed in. Add the site you are on with the + in the sidebar.', appsList));
+  card('Web apps in the sidebar', 'They open beside the page and stay signed in. Add the site you are on with the + in the sidebar.', appsList, 'add this site to the sidebar'));
 
 // Start
 const startUrl = el('input', { class: 'input', placeholder: 'https://…', style: 'flex:1' });
@@ -119,9 +139,9 @@ startUrl.onchange = () => !startUrl.value.trim() ? set({ startupUrl: '', startup
 const userName = el('input', { class: 'input', placeholder: 'Your name', maxlength: 30 });
 userName.onchange = () => set({ userName: userName.value.trim() });
 section('start', 'Start and search',
-  card('When Novella starts', 'What opens first.', el('div', {}, seg('startup', [['restore', 'Where I left off'], ['start', 'Start page'], ['site', 'A site']], 'restore'), el('div', { class: 'row', style: 'margin-top:10px' }, startUrl))),
-  card('Search engine', 'For “search the web” and right-click searches. Typing in the address box still asks Nova; start with ? to search.', seg('search', [['google', 'Google'], ['duckduckgo', 'DuckDuckGo'], ['bing', 'Bing'], ['brave', 'Brave']], 'google')),
-  card('Your name', 'Nova greets you with it on the start page.', userName),
+  card('When Novella starts', 'What opens first.', el('div', {}, seg('startup', [['restore', 'Where I left off'], ['start', 'Start page'], ['site', 'A site']], 'restore'), el('div', { class: 'row', style: 'margin-top:10px' }, startUrl)), 'open youtube.com when Novella starts'),
+  card('Search engine', 'For “search the web” and right-click searches. Typing in the address box still asks Nova; start with ? to search.', seg('search', [['google', 'Google'], ['duckduckgo', 'DuckDuckGo'], ['bing', 'Bing'], ['brave', 'Brave']], 'google'), 'search with DuckDuckGo'),
+  card('Your name', 'Nova greets you with it on the start page.', userName, 'call me Armaan'),
   card('Your sites', 'The tiles on the start page. Hover a tile there to remove it, or add one with “Add a site”.', el('button', { class: 'btn', text: 'Open the start page', onclick: () => N.call('open', { url: 'nova://start' }) })));
 
 // Nova
@@ -141,7 +161,7 @@ section('nova', 'Nova',
   card('Listening', 'With the name gate on, nothing you say leaves this computer until it hears her name.', toggle('wake', 'Wait for her name', 'on', 'off', 'local', 'on'), 'only listen when I say your name'),
   card('Calibrated hearing', 'Three minutes of reading aloud, once. Nova learns your voice, your room and how you pause, and keeps checking it\'s you while you talk. It takes the place of Voice ID. Not a password: a recording of you could fool it.', hearingWidget(), 'calibrate my voice'),
   card('Voice ID', 'Read three sentences once; after that only your voice reaches Nova. Other people, the TV and her own voice are ignored on this computer. It keeps learning your voice. Not a password: a recording of you could fool it.', voiceIdWidget()),
-  card('How she works', '', el('div', {}, toggle('confirm', 'Ask me before paying, ordering, sending or deleting', 'on', 'off', 'session', 'on'), toggle('narrate', 'Tell me what you\'re doing as you go', 'on', 'off', 'local', 'on'), toggle('notes', 'Read out notifications from sites', 'on', 'off', 'local', 'on')), 'just do what I say'),
+  card('How she works', '', el('div', {}, toggle('confirm', 'Ask me before paying, ordering, sending or deleting', 'on', 'off', 'session', 'on'), toggle('narrate', 'Tell me what you\'re doing as you go', 'on', 'off', 'local', 'on'), toggle('announce', 'Say when a task is done', 'on', 'off', 'local', 'on'), toggle('notes', 'Read out notifications from sites', 'on', 'off', 'local', 'on')), 'just do what I say'),
   card('Thinking', 'Quick is cheaper and faster. Careful uses a stronger model.', seg('tier', [['cheap', 'Quick'], ['smart', 'Careful']], 'cheap'), 'use a smarter model'),
   card('Voice', 'How fast she talks.', el('div', {}, el('div', { class: 'row' }, 'Speed ', rateOut), rate), 'speak faster'),
   card('Personality', 'How she talks to you.', persona, 'be more cheerful'),
@@ -155,7 +175,7 @@ section('privacy', 'Privacy',
   card('Site permissions', 'Microphone, camera, location and notifications, as you answered them.', perms),
   card('Signed in here', 'Sites that keep you signed in. Signing out deletes that site\'s cookies.', sites),
   card('Saved page looks', 'Sites you asked to always show a certain way.', views),
-  card('What she said and heard', 'The conversation log on this computer.', el('div', {}, el('div', { class: 'field' }, el('span', { text: 'Keep it for' }), keep), toggle('debugLogs', 'Also write it to text files (for debugging)', 'on', 'off', 'local', 'off'), el('button', { class: 'btn small', text: 'Open the log folder', onclick: () => N.call('dash', { data: { op: 'transcripts' } }) }))),
+  card('What she said and heard', 'The conversation log on this computer.', el('div', {}, el('div', { class: 'field' }, el('span', { text: 'Keep it for' }), keep), toggle('debugLogs', 'Also write it to text files (for debugging)', 'on', 'off', 'local', 'off'), el('button', { class: 'btn small', text: 'Open the log folder', onclick: () => N.call('dash', { data: { op: 'transcripts' } }) })), 'keep our conversation for a week'),
   card('Clear', 'These can\'t be undone.', el('div', { class: 'row' },
     el('button', { class: 'btn danger', text: 'Clear history', onclick: () => confirm('Delete all browsing history?') && set({ history: [] }) }),
     el('button', { class: 'btn danger', text: 'Forget everything Nova keeps', onclick: () => confirm('Forget your name, memory, saved looks, site permissions, history, the downloads list and the conversation log? Your notes and bookmarks stay.') && N.call('dash', { data: { op: 'forget' } }) }))));
@@ -171,7 +191,7 @@ section('downloads', 'Downloads',
   card('Where downloads go', 'Straight there, no Save dialog. Nova tells you when each one finishes.', el('div', {}, el('div', { class: 'li' }, dlDir), el('div', { class: 'row' },
     el('button', { class: 'btn', text: 'Change folder', onclick: async () => { await N.call('dl-pick'); dlDir.textContent = await N.call('dl-dir'); } }),
     el('button', { class: 'btn', text: 'Open folder', onclick: () => N.call('dl-folder') }))), 'save downloads to my Desktop'),
-  card('All downloads', '', el('button', { class: 'btn', text: 'Open the downloads page', onclick: () => N.call('open', { url: 'nova://downloads' }) })));
+  card('All downloads', '', el('button', { class: 'btn', text: 'Open the downloads page', onclick: () => N.call('open', { url: 'nova://downloads' }) }), 'open my downloads folder'));
 
 // Extensions
 const extList = list('ext');
@@ -183,7 +203,7 @@ const importOut = el('p', { class: 'muted' });
 const imp = from => async () => { const r = await N.call('import', { from }); importOut.textContent = r.ok ? `Brought over ${r.count} bookmark${r.count === 1 ? '' : 's'}.` : r.error; };
 section('import', 'Import',
   card('From another browser', 'Bookmarks only: Chrome and Edge lock saved passwords to themselves, so those have to be added again here (Nova offers to save each one the next time you log in).',
-    el('div', {}, el('div', { class: 'row' }, el('button', { class: 'btn', text: 'Import from Chrome', onclick: imp('chrome') }), el('button', { class: 'btn', text: 'Import from Edge', onclick: imp('edge') })), importOut)));
+    el('div', {}, el('div', { class: 'row' }, el('button', { class: 'btn', text: 'Import from Chrome', onclick: imp('chrome') }), el('button', { class: 'btn', text: 'Import from Edge', onclick: imp('edge') })), importOut), 'import my bookmarks from Chrome'));
 
 // Shortcuts
 const KEYS = [['Alt+Shift+A', 'Talk to Nova'], ['Esc', 'Stop Nova / close find'], ['Ctrl+L', 'Address box'], ['Ctrl+T', 'New tab'], ['Ctrl+W', 'Close tab'], ['Ctrl+Shift+T', 'Reopen closed tab'], ['Ctrl+Shift+N', 'Private tab'],
@@ -200,26 +220,26 @@ section('plan', 'Plan and spending',
 // About
 section('about', 'About',
   card('Novella', 'The browser built around Nova. Formerly AccessNull, by Team null.', el('div', { class: 'row' },
-    el('button', { class: 'btn', text: 'Run the setup again', onclick: () => N.call('open', { url: 'nova://welcome' }) }))));
+    el('button', { class: 'btn', text: 'Run the setup again', onclick: () => N.call('open', { url: 'nova://welcome' }) })), 'run the setup again'));
 
 // ---------- page ----------
-$('#main').append(...S.map(x => x.node));
-$('#toc').append(...S.map(x => el('a', { href: '#' + x.id, text: x.title, 'data-id': x.id })));
-const spy = new IntersectionObserver(es => { for (const e of es) if (e.isIntersecting) for (const a of $$('#toc a')) a.classList.toggle('on', a.dataset.id === e.target.id); }, { rootMargin: '-10% 0px -80% 0px' });
-S.forEach(x => spy.observe(x.node));
-$('#search').oninput = () => {
-  const q = $('#search').value.trim().toLowerCase();
-  for (const c of $$('.card')) c.hidden = !!q && !c.dataset.q.includes(q);
-  for (const x of S) x.node.hidden = !!q && !x.node.querySelector('.card:not([hidden])');
-};
+$('#board').append(...S.flatMap(x => x.cards));
+$('#toc').append(el('a', { href: '#', text: 'All', 'data-id': '' }), ...S.map(x => el('a', { href: '#' + x.id, text: x.title, 'data-id': x.id })));
+// a chip (or nova://settings#plan) narrows the board to that section; the search box narrows it further
+function filter() {
+  const s = location.hash.slice(1), q = $('#search').value.trim().toLowerCase();
+  for (const c of $$('#board > .card')) c.hidden = (!!s && c.dataset.s !== s) || (!!q && !c.dataset.q.includes(q));
+  for (const a of $$('#toc a')) a.classList.toggle('on', a.dataset.id === s);
+}
+$('#search').oninput = filter;
 const pretty = m => (m || '').split('/').pop().replace(/-(\d+)-(\d+)$/, ' $1.$2').split('-').map(w => w && w[0].toUpperCase() + w.slice(1)).join(' ');
 const usd = n => n == null ? '…' : n < 0.01 ? `$${n.toFixed(4)}` : n < 1 ? `$${n.toFixed(3)}` : `$${n.toFixed(2)}`;
 async function draw() {
-  const s = await get(['accent', 'wallpaper', 'look', 'webApps', 'startupUrl', 'userName', 'name', 'personality', 'lang', 'rate', 'prefs', 'sitePerms', 'views', 'keepDays']);
+  const s = await get(['accent', 'wallpaper', 'look', 'voiceId', 'webApps', 'startupUrl', 'userName', 'name', 'personality', 'lang', 'rate', 'prefs', 'sitePerms', 'views', 'keepDays']);
   for (const b of swatches.querySelectorAll('.sw')) b.setAttribute('aria-checked', String(b.dataset.c.toLowerCase() === (s.accent || '').toLowerCase()));
   pick.value = /^#[0-9a-f]{6}$/i.test(s.accent || '') ? s.accent : '#ffffff';
   for (const b of walls.querySelectorAll('[data-w]')) b.setAttribute('aria-checked', String(b.dataset.w === (s.wallpaper || defaultWall())));
-  look = Chibi.clean(s.look); rig.setLook(look); drawLook();
+  look = Chibi.clean(s.look); voiceId = s.voiceId || ''; rig.setLook(look); drawLook();
   const apps = s.webApps || [{ url: 'https://web.whatsapp.com/', title: 'WhatsApp' }, { url: 'https://music.youtube.com/', title: 'YouTube Music' }];
   appsList.replaceChildren(...(apps.length ? apps.map(a => li(a.title, host(a.url), 'Remove', () => set({ webApps: apps.filter(x => x.url !== a.url) }), a.url)) : [emptyLi('None.')]));
   if (document.activeElement !== startUrl) startUrl.value = s.startupUrl || '';
@@ -255,8 +275,8 @@ async function live() {
 }
 N.onChange(draw);
 draw(); live(); setInterval(live, 30000);
-// nova://settings#look scrolls to that section and flashes it
-function jump() { const t = document.getElementById(location.hash.slice(1)); if (t) { t.scrollIntoView(); t.querySelector('.card')?.classList.add('hit'); setTimeout(() => t.querySelector('.card')?.classList.remove('hit'), 1600); } }
+// nova://settings#look shows that section's cards and flashes the first
+function jump() { filter(); scrollTo(0, 0); const c = document.querySelector('#board > .card[data-s="' + CSS.escape(location.hash.slice(1)) + '"]'); if (c) { c.classList.add('hit'); setTimeout(() => c.classList.remove('hit'), 1600); } }
 addEventListener('hashchange', jump); setTimeout(jump, 50);
 </script>
 </body>
