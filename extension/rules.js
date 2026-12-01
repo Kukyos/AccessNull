@@ -228,6 +228,24 @@ export function carries(a, { url = '', trail, mine = '' }) {
   return '';
 }
 
+// ---------- connected apps (MCP) ----------
+// What a tool may do without a yes, going by its name alone: the app's own "read only" label can't be trusted. Only names that plainly
+// look something up are free. Everything else is asked about every time, also after "just do what I say".
+const APP_READ = /^(get|list|search|find|fetch|read|lookup|view|show|describe|retrieve|browse|ask|overview|whoami)$/;
+const APP_WRITE = /^(and|create|update|delete|remove|add|set|send|post|put|patch|publish|write|edit|insert|move|copy|duplicate|complete|uncomplete|close|reopen|archive|restore|place|checkout|pay|payment|buy|purchase|book|reserve|cancel|confirm|apply|submit|upload|share|invite|assign|comment|reply|schedule|start|stop|run|execute|exec|eval|sql|enable|disable|login|logout|reset|rename|import|sync|feedback|transfer|withdraw|grant|revoke|connect|install|accept|approve|save|modify|change|replace|clear|empty|flush|make|do|perform|trigger|call|message|email|order)$/;
+export function appLevel(tool) {
+  const w = String(tool || '').replace(/([a-z0-9])([A-Z])/g, '$1 $2').toLowerCase().split(/[^a-z0-9]+/).filter(Boolean);
+  const orders = /^(get|list|search|fetch|view|find)$/.test(w[0]); // "get_order" looks one up, "order_food" places one
+  return w.some(x => APP_READ.test(x)) && !w.some(x => APP_WRITE.test(x) && !(x === 'order' && orders)) ? 'free' : 'always';
+}
+const flat = v => (v && typeof v === 'object' ? Object.entries(v).map(([, x]) => flat(x)).join(' ') : String(v ?? ''));
+export const appFacts = (app, tool, args) => `${appLevel(tool) === 'free' ? 'look something up in' : 'use'} ${short(app, 40)}: ${short(tool, 60).replace(/[_-]+/g, ' ')}${flat(args).trim() ? `, with "${short(flat(args), 160)}"` : ''}`;
+// an app is one more site: words from elsewhere on their way into it ask, once per app per task
+export function carriesApp(args, { url = '', trail, mine = '' }) {
+  const site = siteName(url);
+  return site && !trail.ok.has(site) && [...trail.read].some(s => s !== site) && foreign(flat(args), new Set(words(mine))) ? site : '';
+}
+
 // ---------- yes and no ----------
 // The answer to "Should I continue?": true only for a clear yes (every word is one that belongs in a yes), false for anything
 // that refuses or hesitates, null for everything else: she asks again. "I'm not sure" must never buy anything.

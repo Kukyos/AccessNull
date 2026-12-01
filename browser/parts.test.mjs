@@ -102,7 +102,7 @@ await part('C4 the transcript drawer', async () => {
 await part('skills: built-ins read, her own save and remove, the clamps on a dance', async () => {
   const S = await import(pathToFileURL(path.join(ROOT, 'browser/skills.js')).href);
   const own = path.join(tmp, 'skills'), lib = S.make([path.join(ROOT, 'browser/skills'), own]);
-  check('built-ins', lib.list().map(s => s.name).sort(), ['chibi-animate', 'make-a-skill', 'my-spending', 'restyle-browser', 'teacher', 'website-demo']);
+  check('built-ins', lib.list().map(s => s.name).sort(), ['chibi-animate', 'connected-apps', 'job-ready', 'know-yourself', 'make-a-skill', 'morning-briefing', 'my-spending', 'restyle-browser', 'teacher', 'website-demo']);
   check('examples', lib.get('chibi-animate').examples.length > 1, true);
   check('bad name', lib.save({ name: 'Bad Name', description: 'x', body: 'y' }).ok, false);
   check('no overwriting a built-in', lib.save({ name: 'chibi-animate', description: 'x', body: 'y' }).ok, false);

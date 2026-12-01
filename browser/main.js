@@ -10,6 +10,7 @@ import * as features from './features.js';
 import * as skillsLib from './skills.js';
 import * as bookLib from './book.js';
 import * as imports from './imports.js';
+import * as mcp from './mcp.js';
 import path from 'node:path';
 import fs from 'node:fs';
 import { fileURLToPath, pathToFileURL } from 'node:url';
@@ -38,7 +39,7 @@ function resolve(url = START) {
   const name = m[1].toLowerCase();
   if (name === 'dashboard') return page('settings') + '#nova';
   if (name === 'newtab' || name === 'start') return START;
-  return ['settings', 'history', 'downloads', 'bookmarks', 'welcome', 'calibrate', 'skills', 'me', 'learn'].includes(name) ? page(name) + (m[2] || '') : START;
+  return ['settings', 'history', 'downloads', 'bookmarks', 'welcome', 'calibrate', 'skills', 'me', 'learn', 'apps'].includes(name) ? page(name) + (m[2] || '') : START;
 }
 const isOurs = u => String(u || '').startsWith(PAGES);
 const failedUrl = u => String(u || '').startsWith(page('error')) ? new URL(u).searchParams.get('u') : null; // the address an error page stands for
@@ -828,6 +829,7 @@ globalThis.chrome = {
     },
     downloads: () => downloads.filter(d => !d.priv).slice(-3).map(({ name, state, percent }) => ({ name, state, percent })),
     skills,
+    apps: { list: () => { try { return apps.list(); } catch { return []; } }, app: id => apps.app(id), tools: id => apps.tools(id), call: (...a) => apps.call(...a) },
     book: bookOp, learn: learnOp, move, sysVoice: () => sysVoices !== 0, // false only once the shell has said there is no voice at all
     openDownloads: () => desktop.openPath(features.downloadDir()),
     async openDashboard(hash = 'nova') { openPage('settings', hash); },
@@ -862,6 +864,14 @@ function pushStrip() {
   if (shell && !shell.webContents.isDestroyed()) shell.webContents.send('strip', list);
 }
 setInterval(() => { if (shell && stripDay && stripDay !== bookLib.dayOf(Date.now())) { pushStrip(); tellMe(); } }, 20000); // midnight
+// the apps the user connected (mcp.js): keys in apps.bin, nothing of them in the settings, the log or the prompt
+const apps = mcp.make({ file: () => path.join(app.getPath('userData'), 'apps.bin'), seal: s => safeStorage.encryptString(s), open: b => safeStorage.decryptString(b), canSeal: () => safeStorage.isEncryptionAvailable(), fetch: (...a) => netFetch(...a),
+  catalog: JSON.parse(fs.readFileSync(path.join(HERE, 'apps.json'), 'utf8')), lab: !!process.env.NOVA_MCP_LAB && !!process.env.NOVA_PROFILE, openTab: u => newTab(u), log: (...a) => log(...a),
+  changed: () => { for (const t of tabs) if (!t.view.webContents.isDestroyed() && t.view.webContents.getURL().split(/[?#]/)[0] === page('apps')) t.view.webContents.send('storage-changed', { apps: { newValue: Date.now() } }, 'me'); } });
+async function appsOp(m) {
+  try { return m.do === 'view' ? apps.view() : m.do === 'connect' ? await apps.connect({ id: m.id, url: m.url }) : m.do === 'disconnect' ? apps.disconnect(String(m.id)) : null; }
+  catch (e) { return { ok: false, text: /can't encrypt/.test(e.message) ? e.message : "That didn't work." }; }
+}
 const isMe = wc => wc && !wc.isDestroyed() && [page('me'), page('learn')].includes(wc.getURL().split(/[?#]/)[0]);
 const tellMe = () => { for (const t of tabs) if (isMe(t.view.webContents)) t.view.webContents.send('storage-changed', { me: { newValue: Date.now() } }, 'me'); }; // "look again": no values in it
 async function bookOp(op, ...a) {
@@ -1758,6 +1768,7 @@ function tabMenu(id) {
 ipcMain.handle('internal', async (e, m) => {
   if (!isOurs(e.sender.getURL())) throw new Error('not allowed');
   const t = tabOf(e.sender);
+  if (m.op === 'apps') return e.sender.getURL().split(/[?#]/)[0] === page('apps') ? appsOp(m) : null;
   if (m.op === 'me') return isMe(e.sender) ? meOp(m) : null;
   switch (m.op) {
     case 'get': return area(m.area === 'session' ? 'session' : 'local').get(m.keys);
@@ -1772,7 +1783,7 @@ ipcMain.handle('internal', async (e, m) => {
     case 'dl-pick': { const r = await dialog.showOpenDialog(win, { properties: ['openDirectory'] }); if (!r.canceled) return features.run('download_folder', r.filePaths[0]); return null; }
     case 'dl-dir': return features.downloadDir();
     case 'vault-sites': return vault.sites();
-    case 'skills': return { skills: skills.all(), ready: { avatar: areas.local.avatar === 'on', app: false } };
+    case 'skills': return { skills: skills.all(), ready: { avatar: areas.local.avatar === 'on', app: apps.list().length > 0 } };
     case 'vault-forget': return vault.forget(m.name);
     case 'ext-list': return session.fromPartition('persist:nova').extensions.getAllExtensions().map(e => ({ id: e.name, name: e.name, version: e.version }));
     case 'ext-remove': return extensions.remove(m.id);
