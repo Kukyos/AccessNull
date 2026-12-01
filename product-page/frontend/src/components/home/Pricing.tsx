@@ -15,7 +15,7 @@ export function Pricing() {
       <div data-sheet className="flat hue-sun pt-32">
         <div className="wrap relative grid gap-x-12 gap-y-40 pb-28 lg:grid-cols-[1.2fr_1fr] lg:items-end">
           <div>
-            <Marker n="06" className="[&_.orb]:bg-none [&_.orb]:bg-sun-deep">Pricing</Marker>
+            <Marker n="07" className="[&_.orb]:bg-none [&_.orb]:bg-sun-deep">Pricing</Marker>
             <Words as="h2" text={'Free during\nthe alpha.'} className="display mt-4 text-[clamp(3rem,9vw,8.5rem)]!" />
           </div>
           <div className="relative">
