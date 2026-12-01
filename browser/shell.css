@@ -41,11 +41,19 @@ body[data-tabs=side][data-theme=classic] .tab { border-radius: 10px; }
 .tab .x { all: unset; -webkit-app-region: no-drag; width: 22px; height: 22px; display: grid; place-items: center; border-radius: 6px; font-size: 16px; opacity: .7; }
 .tab .x:hover { background: color-mix(in srgb, currentColor 18%, transparent); opacity: 1; }
 .tab.loading .t { opacity: .6; }
+.tab .spin { box-sizing: border-box; width: 16px; height: 16px; flex: none; border-radius: 50%; border: 2.5px solid color-mix(in srgb, currentColor 30%, transparent); border-top-color: currentColor; animation: spin .8s linear infinite; }
+@keyframes spin { to { rotate: 360deg; } }
+/* a page is on its way, or Nova is working out what was asked: a bar runs along the bottom of the toolbar */
+.bar { position: relative; }
+:is(body.loading, body.heard, body.working) .bar::after { content: ""; position: absolute; left: 0; right: 0; bottom: 0; height: 3px; pointer-events: none;
+  background: linear-gradient(90deg, transparent, var(--accent) 50%, transparent) 0 0 / 40% 100% no-repeat, var(--line); animation: run 1.1s ease-in-out infinite; }
+@keyframes run { from { background-position: -60% 0, 0 0; } to { background-position: 160% 0, 0 0; } }
+@media (prefers-reduced-motion: reduce) { :is(body.loading, body.heard, body.working) .bar::after { animation: none; background: var(--accent); } .tab .spin { animation: none; border-style: dotted; border-color: currentColor; } }
 /* many tabs: they keep shrinking like Chrome's (title, then ×, goes), so "+" and Nova's spot never get pushed off the strip */
 body:not([data-tabs=side]) .tab { min-width: 0; overflow: hidden; container-type: inline-size; }
 @container (max-width: 80px) { .tab .t { display: none; } }
 @container (max-width: 52px) { .tab:not([aria-selected=true]) .x, .tab .snd { display: none; }
-  .tab:not([aria-selected=true]) :is(img, .dot) { margin-left: calc(50cqw - 10px); } } /* centred: cqw is the content box, past 12px left / 8px right padding and the border */
+  .tab:not([aria-selected=true]) :is(img, .dot, .spin) { margin-left: calc(50cqw - 10px); } } /* centred: cqw is the content box, past 12px left / 8px right padding and the border */
 /* a tab Nova is running an errand in: a caution-tape ring turns around its icon */
 .tab.busy::before { content: ""; position: absolute; left: 7px; top: 4px; width: 22px; height: 22px; border-radius: 50%;
   background: repeating-conic-gradient(var(--accent) 0 30deg, var(--strip) 30deg 60deg); animation: turn 1.4s linear infinite;

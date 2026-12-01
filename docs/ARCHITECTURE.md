@@ -64,6 +64,10 @@ Electron side (`browser/main.js`):
 ## Browser features (Electron only, instant commands in `browserQuick`)
 - **Find on page**: `chrome.nova.find` counts matches, highlights them with `findInPage`, and reads the sentence from real text blocks (p, li, td…, skipping nav).
 - **Reopen closed tab**: a stack of the last 20 closed tabs, also on Ctrl+Shift+T.
+- **Links and new tabs**: `openWindow` in main.js. Ctrl+click and middle click open a tab behind, with Shift in front, beside the opener and private if it is; everything else stays in the tab.
+- **Shortcuts**: `keys.js` is the list, `runKey` in main.js does them. LATE ones go to the page first (`page-key` from page-preload.cjs). `focusPage` keeps the keyboard on the page in front.
+- **Right-click**: `menus.js` builds the lists, main.js pops them up.
+- **Loading screen**: `cover`/`uncover` in main.js show the `veil` view (`loading.html`) over a tab with no web page yet, until `painted`.
 - **Private tabs**: in-memory `nova-private` partition, no history, also on Ctrl+Shift+N.
 - **Tab sound**: `info()` carries `audible`/`muted`; a speaker button on the tab mutes it. Voice: "which tab is playing", "mute the other tabs".
 - **Site notifications**: the page preload wraps the page's `Notification` and `showNotification` in the main world and posts the text to the brain, which reads it out unless a question or reading is in progress. "Stop reading notifications" turns this off (`notes` setting).
@@ -71,6 +75,13 @@ Electron side (`browser/main.js`):
 - **Session restore**: `openTabs` is saved 1.5 s after any tab change. Start-up reopens them unless an address was passed, it's a test run, or `--demo-reset`.
 - **Sleeping tabs**: tabs unseen for 30 min that aren't playing, busy, mail/chat sites or tabs that have sent a notification load `about:blank` and keep their address, title and icon. They wake on select. They lose back/forward history.
 - **Timers and reminders**: "set a timer for 5 minutes", "remind me in 10 minutes to call mum". These are in memory, so they don't survive a restart.
+
+## Calibrated hearing (Novella only)
+- **What:** with a calibration saved and `hearing` = `on`, `hearing.js` replaces the loudness detector and Voice ID. Silero finds speech; the voiceprint is checked again about every 0.3 s while someone talks, so only the user's stretches go on. The name gate and Scribe are unchanged and come after it.
+- **How frames get there:** the shell sends every mic frame as `frame`, as well as `pcm` / `utterance-end` from its own detector. Main uses one or the other: `vid.live.on` decides, per frame. Off, not calibrated, invalid, missing models or any error: the old path, at once.
+- **Calibrating:** `nova://calibrate` runs a session in `voicecal.js` (recordings from the shell's mic, in memory only, nothing sent). `calibrate.js` works out the settings in a utility process. A result that misses the user too often isn't switched on by itself.
+- **Stored:** `voicePrintCal` (print and settings, never broadcast to pages) and `hearing`. "Listen to everyone" turns it off; "only listen to me" turns it on; "calibrate my voice" opens the page.
+- **Tests:** `browser/hearing.test.mjs`, `voice-lab/lab.test.mjs`.
 
 ## Read aloud
 

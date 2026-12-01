@@ -30,3 +30,7 @@ dist-ssr
 
 # local API keys for the extension
 extension/keys.local.json
+
+# voice lab: recordings of people and downloaded models never enter git
+voice-lab/data
+voice-lab/models

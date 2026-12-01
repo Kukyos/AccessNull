@@ -3,7 +3,7 @@
 // `chrome` it can talk to (tabs, storage, messaging, screenshots), her ears (ElevenLabs realtime speech-to-text)
 // and her voice (ElevenLabs), and draws the window: Nova's voice line on top, the page below.
 import * as electron from 'electron';
-import { app, BaseWindow, WebContentsView, ipcMain, session, shell as desktop, Notification, safeStorage, screen, systemPreferences, Menu, clipboard, dialog } from 'electron';
+import { app, BaseWindow, WebContentsView, ipcMain, session, shell as desktop, Notification, safeStorage, screen, utilityProcess, systemPreferences, Menu, clipboard, dialog, webContents } from 'electron';
 import * as extensions from './extensions.js';
 import * as vault from './vault.js';
 import * as features from './features.js';
@@ -13,7 +13,11 @@ import { fileURLToPath, pathToFileURL } from 'node:url';
 import WebSocket from 'ws';
 import { createWake } from './wake.js';
 import * as voiceid from './voiceid.js';
+import * as hearing from './hearing.js';
+import { createVoiceCal, createLive } from './voicecal.js';
 import { linuxPasswordStore, bookmarkFiles, uaSystem, asPcKey, siteOf } from './platform.js';
+import { shortcut, isLate } from './keys.js';
+import { pageItems, tabItems, linkItems } from './menus.js';
 import { readSealed, writeSealed } from './safefile.js';
 
 const HERE = path.dirname(fileURLToPath(import.meta.url));
@@ -30,7 +34,7 @@ function resolve(url = START) {
   const name = m[1].toLowerCase();
   if (name === 'dashboard') return page('settings') + '#nova';
   if (name === 'newtab' || name === 'start') return START;
-  return ['settings', 'history', 'downloads', 'bookmarks', 'welcome'].includes(name) ? page(name) + (m[2] || '') : START;
+  return ['settings', 'history', 'downloads', 'bookmarks', 'welcome', 'calibrate'].includes(name) ? page(name) + (m[2] || '') : START;
 }
 const isOurs = u => String(u || '').startsWith(PAGES);
 const internalName = u => isOurs(u) ? 'nova://' + String(u).slice(PAGES.length).replace(/\.html.*$/, '') : null;
@@ -61,7 +65,7 @@ if (process.env.NOVA_FAKE_MIC) {
   app.commandLine.appendSwitch('use-file-for-fake-audio-capture', process.env.NOVA_FAKE_MIC);
 }
 
-let win, shell, side, ticker, shellH = 150, shellSide = 0, sheetOpen = false, fullTab = null, sideH = 0, sideW = 0, tickerH = 0; // shellSide: width of the tab sidebar (0 = tabs on top); tickerH: the transcript drawer, 0 when hidden
+let win, shell, side, ticker, veil, shellH = 150, shellSide = 0, sheetOpen = false, fullTab = null, sideH = 0, sideW = 0, tickerH = 0; // shellSide: width of the tab sidebar (0 = tabs on top); tickerH: the transcript drawer, 0 when hidden
 const SIDE_W = 340; // the floating task pills, top right over the page // fullTab: a page showing a video full screen
 // the NovellaBuilding launcher also writes its log to <profile>/debug.log, so a failed try at home can be read afterwards
 const LOG_FILE = process.argv.includes('--building') && !process.env.NOVA_PROFILE ? path.join(app.getPath('userData'), 'debug.log') : null;
@@ -101,8 +105,8 @@ function area(name) {
       if ('transcript' in obj) transcriptToDisk(changes.transcript);
       for (const f of storageListeners) try { f(changes, name); } catch {}
       // pages (saved looks) and the voice line (settings) follow changes too, but not the big transcript
-      const light = Object.fromEntries(Object.entries(changes).filter(([k]) => !['transcript', 'trace', 'history', 'openTabs', 'voicePrint'].includes(k)));
-      if (Object.keys(light).length) for (const wc of [shell?.webContents, ...tabs.map(t => t.view.webContents)]) wc && !wc.isDestroyed() && wc.send('storage-changed', light, name);
+      const light = Object.fromEntries(Object.entries(changes).filter(([k]) => !['transcript', 'trace', 'history', 'openTabs', 'voicePrint', 'voicePrintCal'].includes(k)));
+      if (Object.keys(light).length) for (const wc of [shell?.webContents, veil?.webContents, ...tabs.map(t => t.view.webContents)]) wc && !wc.isDestroyed() && wc.send('storage-changed', light, name);
     },
     async remove(keys) { for (const k of [].concat(keys)) delete data[k]; if (name === 'local') persist(); },
   };
@@ -209,14 +213,16 @@ function groupOp(op, name, tabId) {
 function info(t) {
   const wc = t.view.webContents;
   const z = t.asleep; // a sleeping tab still shows what it was
-  return { id: t.id, windowId: 1, active: t.id === activeId, url: z?.url || wc.getURL() || t.pending || START, title: z?.title || wc.getTitle(), status: !z && wc.isLoading() ? 'loading' : 'complete', lastAccessed: t.seen,
+  return { id: t.id, windowId: 1, active: t.id === activeId, url: z?.url || wc.getURL() || t.pending || START, title: z?.title || wc.getTitle(), status: !z && (wc.isLoading() || t.waiting) ? 'loading' : 'complete', lastAccessed: t.seen,
     favicon: z?.favicon || t.favicon, canBack: wc.navigationHistory.canGoBack(), canForward: wc.navigationHistory.canGoForward(),
     audible: wc.isCurrentlyAudible(), muted: wc.isAudioMuted(), busy: !!t.busy, private: !!t.private, asleep: !!z,
     pinned: !!t.pinned, group: t.group || null, groupName: groups.get(t.group)?.name || null,
     internal: internalName(z?.url || wc.getURL() || t.pending), start: (z?.url || wc.getURL() || t.pending || START).startsWith(START) };
 }
 // opts.activate=false: a background task's tab, loaded out of sight; opts.private: its own throwaway cookies, no history
-function newTab(url = START, { activate = true, private: priv = false } = {}) {
+// opts.opener: the tab whose link this is; the new tab goes beside it, in its group, and is private if it was
+function newTab(url = START, { activate = true, private: priv = false, opener = null, referrer = '' } = {}) {
+  if (opener?.private) priv = true; // a private tab's links never open among the remembered ones
   url = resolve(url);
   // one preload for every tab: it gives Novella's own pages (and only those) their door to main, see page-preload.cjs
   // backgroundThrottling off: a hidden tab doing an errand must run its timers at full speed (typing, waiting)
@@ -224,14 +230,22 @@ function newTab(url = START, { activate = true, private: priv = false } = {}) {
     webPreferences: { preload: path.join(HERE, 'page-preload.cjs'), partition: priv ? 'nova-private' : 'persist:nova', contextIsolation: true, nodeIntegration: false, sandbox: false, backgroundThrottling: false },
   });
   const t = { id: nextId++, view, seen: activate ? Date.now() : 0, private: priv };
-  tabs.push(t);
+  if (opener && tabs.includes(opener)) {
+    t.opener = opener.id;
+    if (!opener.pinned) t.group = opener.group || null;
+    let i = tabs.indexOf(opener) + 1;
+    while (tabs[i] && (tabs[i].pinned || tabs[i].opener === opener.id)) i++; // after the ones already opened from it, as in Chrome
+    tabs.splice(i, 0, t);
+    if (t.group) arrange();
+  } else tabs.push(t);
   const wc = view.webContents;
   wc.on('media-started-playing', () => pushTabs());
   wc.on('media-paused', () => pushTabs());
   wc.on('audio-state-changed', () => pushTabs());
   wc.on('page-title-updated', () => !priv && visited(wc));
   wc.on('did-navigate', () => features.applyZoom(wc)); // each site keeps its own zoom
-  wc.setWindowOpenHandler(({ url }) => { if (!/^(about|javascript):/i.test(url)) wc.loadURL(url); return { action: 'deny' }; }); // a blank popup must not wipe the page the user is on: // no surprise windows: one journey, one tab
+  wc.on('before-mouse-event', (_e, m) => { if (m.type === 'mouseDown' || m.type === 'mouseUp') t.mouse = { t: Date.now(), button: m.button, mods: m.modifiers || [] }; });
+  wc.setWindowOpenHandler(o => openWindow(t, o));
   for (const ev of ['did-start-loading', 'did-stop-loading', 'page-title-updated', 'did-navigate', 'did-navigate-in-page']) wc.on(ev, () => pushTabs());
   wc.on('page-favicon-updated', (_e, icons) => { t.favicon = icons[0]; pushTabs(); });
   // a video asking for full screen gets the whole window, not just the page area
@@ -245,21 +259,35 @@ function newTab(url = START, { activate = true, private: priv = false } = {}) {
   wc.on('will-redirect', (e, u, inPage, main) => main && toGoogle(e, u));
   wc.on('did-start-navigation', (_e, u, inPage, main) => {
     if (!main || inPage) return;
+    t.waiting = null;
+    cover(t, u);
     t.favicon = null;
     if (wc.getUserAgent() === uaFor(u)) return;
     wc.setUserAgent(uaFor(u));
     if (GOOGLE_AUTH.test(u)) setImmediate(() => wc.loadURL(u)); // started by loadURL with the old agent: again, with the right one
   });
-  wc.on('before-input-event', (e, input) => keys(e, input));
+  wc.on('did-navigate', (_e, u) => { t.at = u; if (!/^https?:/.test(u)) uncover(t); });
+  wc.on('did-stop-loading', () => !wc.isLoading() && uncover(t));
+  wc.on('render-process-gone', () => uncover(t));
+  wc.on('before-input-event', (e, input) => keys(e, input, true));
   wc.on('context-menu', (_e, p) => pageMenu(wc, p));
   wc.on('found-in-page', (_e, r) => t.id === activeId && shell?.webContents.send('find', { result: { matches: r.matches, active: r.activeMatchOrdinal } }));
   // a page that can't load gets Novella's own error page (not for aborted loads: downloads and redirects fire -3)
   wc.on('did-fail-load', (_e, code, desc, url, main) => {
+    if (main) uncover(t);
     if (!main || code === -3 || !/^https?:/.test(url)) return;
     setTimeout(() => !wc.isDestroyed() && wc.loadURL(page('error') + '?' + new URLSearchParams({ u: url, c: code, d: desc })), 0); // after Chromium finishes its own error page
   });
   win.contentView.addChildView(view);
-  if (/^https?:/.test(url)) extensions.ready.then(() => view.webContents.loadURL(url)); // see extensions.js: ready
+  if (/^https?:/.test(url)) {
+    t.waiting = t.pending = url;
+    cover(t, url);
+    extensions.ready.then(() => { // see extensions.js: ready
+      if (wc.isDestroyed() || t.waiting !== url) return; // closed, stopped or sent elsewhere meanwhile
+      t.waiting = null;
+      return wc.loadURL(url, referrer ? { httpReferrer: referrer } : undefined);
+    }).catch(() => {}); // a page that can't load is did-fail-load's business
+  }
   else view.webContents.loadURL(url);
   if (activate) select(t.id); else layout(), pushTabs();
   return t;
@@ -273,6 +301,54 @@ function select(id) {
   if (t?.asleep) { const { url } = t.asleep; t.asleep = null; t.view.webContents.loadURL(url); } // wake it
   layout();
   pushTabs();
+  focusPage();
+}
+// the keyboard goes to the page in front. Without this it stayed with the hidden or closed tab and every shortcut went dead.
+// Not while it is somewhere on purpose (the toolbar, the tab strip, a question), unless the user asked for the page itself (force).
+function focusPage(force = false) {
+  const t = active();
+  if (!t || !win || win.isDestroyed() || !win.isFocused() || askFocus || sheetOpen || t.view.webContents.isDestroyed()) return;
+  if (!force && [shell, side, ticker].some(v => v?.webContents.isFocused())) return;
+  t.view.webContents.focus();
+}
+// ---------- links that want another tab ----------
+// what a page may open in a tab: the web, and its own blobs and images. Never files or Novella's pages, except from Novella's pages.
+const canOpen = (wc, u) => /^(https?|blob):/i.test(u || '') || /^data:image\//i.test(u || '') || (isOurs(u) && isOurs(wc.getURL()));
+// Ctrl+click and middle click: a tab behind this one. With Shift: a tab in front. Anything else (target=_blank, popups)
+// stays in this tab, so there are no surprise windows: one journey, one tab.
+function openWindow(t, { url, disposition, referrer }) {
+  const wc = t.view.webContents, m = t.mouse && Date.now() - t.mouse.t < 1500 ? t.mouse : null;
+  const ctrl = m && (m.button === 'middle' || m.mods.includes('control') || m.mods.includes('meta')), shift = m?.mods.includes('shift');
+  const front = (ctrl && shift) || (disposition === 'new-window' && shift);
+  if (disposition === 'background-tab' || ctrl || front) { // ctrl: a site that opens the link by script reports a tab in front
+    if (canOpen(wc, url)) newTab(url, { activate: front, opener: t, referrer: referrer?.url });
+  } else if (!/^(about|javascript):/i.test(url)) wc.loadURL(url).catch(() => {}); // a blank popup must not wipe the page the user is on
+  return { action: 'deny' };
+}
+// ---------- the loading screen: over a tab that has no web page to show yet, until the new page draws its first words ----------
+function cover(t, u) {
+  clearTimeout(t.coverTimer);
+  if (!/^https?:/.test(u)) return uncover(t);
+  if (/^https?:/.test(t.at || '') && !t.cover) return; // going from page to page, the old one stays up (the toolbar's bar moves)
+  let name = u; try { name = new URL(u).hostname.replace(/^www\./, ''); } catch {}
+  const on = () => { t.cover = { name }; if (t.id === activeId) layout(); };
+  t.at && t.at !== 'about:blank' && !t.cover ? t.coverTimer = setTimeout(on, 150) : on(); // a quick page replaces the start page without a flicker
+}
+function uncover(t) {
+  clearTimeout(t.coverTimer);
+  if (!t.cover) return;
+  t.cover = null;
+  if (t.id === activeId) layout();
+}
+ipcMain.on('painted', e => { const t = tabOf(e.sender); if (t) uncover(t); }); // page-preload.cjs: first words or picture on screen
+function stopLoading(t) {
+  if (!t) return;
+  const wc = t.view.webContents, never = !t.at;
+  t.waiting = null;
+  wc.stop();
+  uncover(t);
+  if (never) wc.loadURL(START).catch(() => {}); // nothing was ever shown here
+  pushTabs();
 }
 const closed = []; // for "reopen the tab I closed" / Ctrl+Shift+T
 function closeTab(id) {
@@ -280,6 +356,7 @@ function closeTab(id) {
   const i = tabs.findIndex(t => t.id === id);
   if (i < 0) return;
   const [t] = tabs.splice(i, 1);
+  clearTimeout(t.coverTimer);
   const was = info(t);
   if (/^https?:/.test(was.url) && !t.private) closed.push({ url: was.url, title: was.title }), closed.splice(0, closed.length - 20);
   win.contentView.removeChildView(t.view);
@@ -306,6 +383,10 @@ function layout() {
     v.setVisible(on);
     if (on) { v.setBounds(appRect); win.contentView.addChildView(v); }
   }
+  const covered = !full && active()?.cover; // the loading screen sits over the page, under everything else
+  veil?.setVisible(!!covered);
+  if (covered && veil) { veil.setBounds(r); win.contentView.addChildView(veil); }
+  if (veil && covered?.name !== layout.covered) { layout.covered = covered?.name; veil.webContents.send('veil', covered || null); }
   // the transcript drawer slides over the top of the page (never pushing it down), only while someone is talking
   const showTicker = ticker && !full && tickerH > 0 && areas.local.setupDone;
   ticker?.setVisible(!!showTicker);
@@ -324,8 +405,9 @@ function webApp(url) {
   appOn = url;
   if (url && !appViews.has(url)) {
     const v = new WebContentsView({ webPreferences: { preload: path.join(HERE, 'page-preload.cjs'), partition: 'persist:nova', contextIsolation: true, sandbox: false } });
-    v.webContents.setWindowOpenHandler(({ url: u }) => { if (!/^(about|javascript):/i.test(u)) newTab(u); return { action: 'deny' }; }); // links from WhatsApp open as tabs
+    v.webContents.setWindowOpenHandler(({ url: u, disposition }) => { if (canOpen(v.webContents, u)) newTab(u, { activate: disposition !== 'background-tab' }); return { action: 'deny' }; }); // links from WhatsApp open as tabs
     v.webContents.on('context-menu', (_e, p) => pageMenu(v.webContents, p));
+    v.webContents.on('before-input-event', (e, input) => keys(e, input));
     v.webContents.loadURL(url);
     appViews.set(url, v);
     win.contentView.addChildView(v);
@@ -820,7 +902,7 @@ function judge() {
 ipcMain.on('pcm', (_e, buf) => {
   const b = Buffer.from(buf);
   if (vid.enrol) return void vid.enrol.frames.push(b); // enrolling: nothing goes anywhere else
-  if (!ears.on) return;
+  if (!ears.on || vid.cal?.active || vid.live?.on) return; // calibrated hearing takes 'frame' instead
   if (!vidOn()) return hear(b);
   if (vid.state === 'me') return hear(b);
   if (vid.state === 'other') return;
@@ -830,6 +912,7 @@ ipcMain.on('pcm', (_e, buf) => {
 // the voice line heard the user stop talking: ask for the final words, hand them to the brain
 ipcMain.on('utterance-end', () => {
   if (vid.enrol) return enrolTake();
+  if (vid.cal?.active || vid.live?.on) return;
   if (vidOn()) { if (vid.state === 'listen' && vid.frames.length) judge(); const s = vid.state; vid.state = 'listen'; vid.frames = []; if (s !== 'me') return; }
   endUtterance();
 });
@@ -858,6 +941,38 @@ function enrolTake() {
   enrolState({ ok: true });
 }
 function enrolCancel() { vid.enrol = null; shell?.webContents.send('mic', ears.on); enrolState({ cancelled: true }); }
+// ---------- calibrated hearing (voicecal.js, hearing.js): when the user has calibrated and it's on, it replaces the loudness detector and
+// Voice ID above. The name gate stays. Off, not calibrated, or broken: 'pcm' works exactly as before.
+vid.live = createLive({
+  saved: () => areas.local.voicePrintCal, on: () => areas.local.hearing === 'on', send: p => hear(Buffer.from(p.buffer, p.byteOffset, p.byteLength)), end: endUtterance,
+  failed: e => { log('calibrated hearing failed, back to the usual hearing:', e.message); caption({ kind: 'error', text: 'Calibrated hearing stopped working, so I\'m listening the usual way.' }); },
+});
+vid.cal = createVoiceCal({
+  mic: on => { if (on) { hush(); ears.close(); } if (shell?.webContents && !shell.webContents.isDestroyed()) shell.webContents.send('mic', on || ears.on); },
+  keep: r => area('local').set({ voicePrintCal: r, hearing: 'on' }), saved: () => areas.local.voicePrintCal,
+  fit: takes => new Promise((done, fail) => {
+    const p = utilityProcess.fork(path.join(HERE, 'calibrate-worker.js')), end = (f, v) => { clearTimeout(limit); p.kill(); f(v); };
+    const limit = setTimeout(() => end(fail, new Error('Calibration took too long.')), 300000);
+    p.once('message', r => r.ok ? end(done, r.result) : end(fail, new Error(r.error)));
+    p.once('exit', () => end(fail, new Error('Calibration stopped unexpectedly. Try again.')));
+    p.once('spawn', () => p.postMessage(takes));
+  }),
+});
+ipcMain.on('frame', (e, buf) => {
+  if (e.sender !== shell?.webContents) return;
+  if (!vid.cal.active && (vid.enrol || !ears.on || !vid.live.on)) return;
+  const pcm = new Int16Array(buf instanceof ArrayBuffer ? buf : buf.buffer.slice(buf.byteOffset, buf.byteOffset + buf.byteLength));
+  if (pcm.length !== 1600) return;
+  vid.cal.active ? vid.cal.frame(pcm) : vid.live.frame(pcm);
+});
+function calStart(wc) {
+  if (vid.enrol) return { ok: false, error: 'Voice ID is being set up. Finish that first.' };
+  const r = vid.cal.start(wc.id);
+  if (r.ok) { const id = wc.id, over = () => vid.cal.end(id); wc.once('destroyed', over); wc.once('did-navigate', over); }
+  return r;
+}
+const LAB_RESULT = path.join(HERE, '..', 'voice-lab', 'data', 'calibration', 'result.json');
+const labResult = () => { if (app.isPackaged) return null; try { const r = JSON.parse(fs.readFileSync(LAB_RESULT, 'utf8')); return hearing.valid(r) ? r : null; } catch { return null; } };
 storageListeners.push(c => { if (c.lang && ears.on) { ears.close(); ears.listen(true); } });
 storageListeners.push(c => c.panel && layout());
 
@@ -877,10 +992,12 @@ ipcMain.on('shell', async (_e, m) => {
   else if (m.type === 'forward') t?.view.webContents.navigationHistory.goForward();
   else if (m.type === 'reload') t?.view.webContents.reload();
   else if (m.type === 'home') t?.view.webContents.loadURL(START);
-  else if (m.type === 'newTab') newTab();
+  else if (m.type === 'newTab') { newTab(); if (m.mouse) focusPage(true); }
+  else if (m.type === 'stopLoad') stopLoading(t);
+  else if (m.type === 'link-menu') linkMenu(m);
   else if (m.type === 'dashboard') chrome.nova.openDashboard();
   else if (m.type === 'panel') area('local').set({ panel: (m.on ?? areas.local.panel === 'off') ? 'on' : 'off' });
-  else if (m.type === 'select') select(m.id);
+  else if (m.type === 'select') { select(m.id); if (m.mouse) focusPage(true); } // a click goes to the page; Enter on the strip stays there
   else if (m.type === 'group-toggle') groupOp('toggle', groups.get(m.id)?.name);
   else if (m.type === 'close') closeTab(m.id);
   else if (m.type === 'mute') chrome.nova.mute(m.id, !tabs.find(x => x.id === m.id)?.view.webContents.isAudioMuted());
@@ -891,7 +1008,7 @@ ipcMain.on('shell', async (_e, m) => {
   else if (m.type === 'height') { shellH = m.h; shellSide = m.side || 0; layout(); }
   else if (m.type === 'hole') { pageRect = m.page?.width ? m.page : null; appRect = m.app; layout(); }
   else if (m.type === 'webapp') webApp(m.url);
-  else if (m.type === 'open') newTab(m.url);
+  else if (m.type === 'open') newTab(m.url, { activate: !m.background });
   else if (m.type === 'bookmark') toggleBookmark();
   else if (m.type === 'tab-menu') tabMenu(m.id);
   else if (m.type === 'find') findIn(m);
@@ -900,7 +1017,7 @@ ipcMain.on('shell', async (_e, m) => {
   else if (m.type === 'sideHeight') { if (m.h !== sideH || (m.w || SIDE_W) !== sideW) { sideH = m.h; sideW = m.w || SIDE_W; layout(); } }
   else if (m.type === 'voice-start') ticker?.webContents.send('ticker', { kind: 'nova-start', id: m.id, text: m.text });
   else if (m.type === 'ticker') { tickerH = m.show ? m.h : 0; layout(); }
-  else if (m.type === 'sheet') { sheetOpen = m.open; layout(); }
+  else if (m.type === 'sheet') { sheetOpen = m.open; layout(); if (!m.open) focusPage(); }
   else if (m.type === 'look') {
     const { remodel } = await import(pathToFileURL(path.join(EXT, 'agent.js')).href);
     const settings = await getSettings();
@@ -973,38 +1090,95 @@ async function dashOp(m) {
 }
 function openSheet(which) { shell?.webContents.send('open-sheet', which); }
 
-// ---------- keys: Alt+Shift+A talk, Esc stop, Ctrl+L address, Ctrl+T/W tabs ----------
-function keys(e, input) {
+// ---------- keys (the list is in keys.js). fromPage: the press happened in a tab, which gets the LATE ones first ----------
+function keys(e, input, fromPage = false) {
   if (input.type !== 'keyDown') return;
-  input = asPcKey(process.platform, input);
-  const k = input.key.toLowerCase();
-  if (input.alt && input.shift && k === 'a') { e.preventDefault(); commandListeners.forEach(f => f('toggle-listen')); }
-  else if (input.control && k === 'l') { e.preventDefault(); shell.webContents.focus(); shell.webContents.send('focus-address'); }
-  else if (input.control && k === 'f') { e.preventDefault(); shell.webContents.focus(); shell.webContents.send('find', { open: true }); }
-  else if (input.control && k === 'd') { e.preventDefault(); toggleBookmark(); }
-  else if (input.control && k === 'h') { e.preventDefault(); openPage('history'); }
-  else if (input.control && k === 'j') { e.preventDefault(); openPage('downloads'); }
-  else if (input.control && input.shift && k === 'b') { e.preventDefault(); area('local').set({ bmbar: (areas.local.bmbar || 'on') === 'on' ? 'off' : 'on' }); }
-  else if (input.control && k === 'r') { e.preventDefault(); active()?.view.webContents.reload(); }
-  else if (input.control && k === 'tab') { e.preventDefault(); const i = tabs.indexOf(active()); if (tabs.length) select(tabs[(i + (input.shift ? -1 : 1) + tabs.length) % tabs.length].id); }
-  else if (input.control && /^[1-9]$/.test(k)) { e.preventDefault(); const tt = k === '9' ? tabs.at(-1) : tabs[+k - 1]; if (tt) select(tt.id); }
-  else if (input.control && input.shift && k === 't') { e.preventDefault(); chrome.nova.reopen(); }
-  else if (input.control && input.shift && k === 'n') { e.preventDefault(); newTab(START, { private: true }); }
-  else if (input.control && k === 't') { e.preventDefault(); newTab(); }
-  else if (input.control && k === 'w') { e.preventDefault(); closeTab(activeId); }
-  else if (input.control && ['=', '+', '-', '0'].includes(k) && active()) { e.preventDefault(); features.run('zoom', k === '-' ? 'out' : k === '0' ? 'reset' : 'in', active().view.webContents); }
-  else if (input.alt && k === 'arrowleft') { e.preventDefault(); active()?.view.webContents.navigationHistory.goBack(); }
-  else if (k === 'f5') { e.preventDefault(); active()?.view.webContents.reload(); }
+  const action = shortcut(asPcKey(process.platform, input));
+  if (!action) return;
+  if (action === 'stop') { const t = active(); if (t && (t.waiting || t.cover || t.view.webContents.isLoadingMainFrame())) stopLoading(t); return; } // the page, and Nova, still get their Esc
+  if (fromPage && isLate(action)) return;
+  e.preventDefault();
+  runKey(action);
+}
+// a LATE press the page didn't use itself
+ipcMain.on('page-key', (e, k) => {
+  if (tabOf(e.sender) !== active()) return;
+  const action = shortcut(asPcKey(process.platform, { key: String(k?.key || ''), code: String(k?.code || ''), control: !!k?.control, alt: !!k?.alt, shift: !!k?.shift, meta: !!k?.meta, isAutoRepeat: !!k?.repeat }));
+  if (isLate(action)) runKey(action);
+});
+function moveTab(t, by) {
+  const i = tabs.indexOf(t), o = tabs[i + by];
+  if (!t || !o || !!o.pinned !== !!t.pinned || (o.group || null) !== (t.group || null)) return;
+  [tabs[i], tabs[i + by]] = [o, t];
+  pushTabs();
+}
+function runKey(action) {
+  const t = active(), wc = t?.view.webContents;
+  const shellFocus = (...msg) => { shell.webContents.focus(); shell.webContents.send(...msg); };
+  const go = x => { if (x) { select(x.id); focusPage(true); } };
+  if (/^tab-\d$/.test(action)) return go(action === 'tab-9' ? tabs.at(-1) : tabs[+action.at(-1) - 1]);
+  switch (action) {
+    case 'talk': return commandListeners.forEach(f => f('toggle-listen'));
+    case 'address': return shellFocus('focus-address');
+    case 'find': return shellFocus('find', { open: true });
+    case 'find-next': case 'find-prev': return shellFocus('find', { open: true, step: true, back: action === 'find-prev' });
+    case 'bookmark': return toggleBookmark();
+    case 'bookmarks-bar': return area('local').set({ bmbar: (areas.local.bmbar || 'on') === 'on' ? 'off' : 'on' });
+    case 'history': case 'downloads': case 'bookmarks': openPage(action); return focusPage(true);
+    case 'reload': return wakeTab(t) || wc?.reload();
+    case 'hard-reload': return wakeTab(t) || wc?.reloadIgnoringCache();
+    case 'next-tab': case 'prev-tab': return go(tabs[(tabs.indexOf(t) + (action === 'prev-tab' ? -1 : 1) + tabs.length) % tabs.length]);
+    case 'move-left': return moveTab(t, -1);
+    case 'move-right': return moveTab(t, 1);
+    case 'new-tab': newTab(); return focusPage(true);
+    case 'private-tab': newTab(START, { private: true }); return focusPage(true);
+    case 'reopen': return chrome.nova.reopen().then(() => focusPage(true));
+    case 'close-tab': closeTab(activeId); return focusPage(true);
+    case 'close-window': return win.close();
+    case 'zoom-in': case 'zoom-out': case 'zoom-reset': return wc && features.run('zoom', action.slice(5), wc);
+    case 'back': return wc?.navigationHistory.goBack();
+    case 'forward': return wc?.navigationHistory.goForward();
+    case 'home': return wc?.loadURL(START).catch(() => {});
+    case 'fullscreen':
+      if (fullTab != null) return tabs.find(x => x.id === fullTab)?.view.webContents.executeJavaScript('document.exitFullscreen()', true).catch(() => {});
+      return win.setFullScreen(!win.isFullScreen());
+    case 'devtools': return wc?.toggleDevTools();
+    case 'source': return t && viewSource(t);
+    case 'print': return wc?.print();
+    case 'save': return wc && savePage(wc);
+  }
+}
+const wakeTab = t => { if (!t?.asleep) return false; select(t.id); return true; }; // a sleeping tab has nothing to reload: waking it loads it
+function viewSource(t) { const u = t.view.webContents.getURL(); if (/^https?:/.test(u)) { newTab('view-source:' + u, { opener: t }); focusPage(true); } }
+// the two that ask where: "Save as…". What the user picked waits in saveTo for the download to start.
+async function saveAs(name) {
+  const r = await dialog.showSaveDialog(win, { defaultPath: path.join(features.downloadDir(), name.replace(/[<>:"/\\|?*\x00-\x1f]+/g, ' ').trim().slice(0, 120) || 'download') });
+  return r.canceled ? null : r.filePath;
+}
+async function saveUrl(wc, url) {
+  let name = 'download'; try { const u = new URL(url); name = /^https?:$/.test(u.protocol) ? decodeURIComponent(u.pathname.split('/').pop()) || u.hostname + '.html' : 'image.' + (/^data:image\/(\w+)/.exec(url)?.[1] || 'png'); } catch {}
+  const file = await saveAs(name);
+  if (!file || wc.isDestroyed()) return;
+  saveTo.set(url, file);
+  wc.downloadURL(url);
+}
+async function savePage(wc) {
+  if (!/^https?:/.test(wc.getURL())) return;
+  const file = await saveAs((wc.getTitle() || 'page') + '.html');
+  if (file && !wc.isDestroyed()) wc.savePage(file, 'HTMLComplete').then(() => caption({ kind: 'nova', text: 'Page saved.' }), () => caption({ kind: 'error', text: "That page couldn't be saved." }));
 }
 
 // downloads go straight to Downloads (no Save dialog a blind user can't see), and Nova says when they finish
 const downloads = [];
 const taken = new Set(); // names given to downloads still running: their files may not exist yet
+const saveTo = new Map(); // address → the place picked in "Save as…"
 function watchDownloads(ses, priv = false) {
   ses.on('will-download', (_e, item) => {
     const dir = features.downloadDir();
     let name = item.getFilename(), p = path.join(dir, name);
     for (let n = 1; fs.existsSync(p) || taken.has(p); n++) p = path.join(dir, name.replace(/(\.[^.]*)?$/, ` (${n})$1`)); // never overwrite
+    const from = saveTo.size ? item.getURLChain()[0] : '', picked = saveTo.get(from);
+    if (picked) { saveTo.delete(from); p = picked; } // "Save as…": the user chose the place, and agreed to replace what was there
     item.setSavePath(p);
     taken.add(p);
     const d = { id: Date.now() + Math.random(), name: path.basename(p), path: p, url: item.getURL(), t: Date.now(), state: 'downloading', percent: 0 };
@@ -1074,27 +1248,47 @@ function openDownload(id) {
   const d = (areas.local.downloadList || []).find(x => x.id === id);
   if (d?.state === 'completed' && fs.existsSync(d.path)) desktop.openPath(d.path); else if (d) desktop.showItemInFolder(d.path);
 }
-// right-click on a page: the usual browser menu, plus asking Nova. Native menus: screen readers read them.
+// right-click on a page: the usual browser menu, plus asking Nova (the list is in menus.js). Native menus: screen readers read them.
+const popup = items => Menu.buildFromTemplate(items).popup({ window: win });
 function pageMenu(wc, p) {
-  const sel = p.selectionText?.trim(), link = p.linkURL, img = p.mediaType === 'image' ? p.srcURL : '';
-  const items = [];
-  if (link) items.push({ label: 'Open link in new tab', click: () => newTab(link, { activate: false }) }, { label: 'Open link in private tab', click: () => newTab(link, { private: true }) },
-    { label: 'Copy link address', click: () => clipboard.writeText(link) }, { label: 'Bookmark this link', click: () => area('local').set({ bookmarks: [...(areas.local.bookmarks || []), { url: link, title: p.linkText || link, t: Date.now() }] }) }, { type: 'separator' });
-  if (img) items.push({ label: 'Open image in new tab', click: () => newTab(img) }, { label: 'Save image', click: () => wc.downloadURL(img) }, { label: 'Copy image', click: () => wc.copyImageAt(p.x, p.y) },
-    { label: 'Ask Nova what this image shows', click: () => toBrain({ type: 'heard', text: 'Describe the image I just right-clicked on this page.', typed: true }) }, { type: 'separator' });
-  if (p.isEditable) items.push({ role: 'undo' }, { role: 'redo' }, { type: 'separator' }, { role: 'cut' }, { role: 'copy' }, { role: 'paste' }, { role: 'selectAll' }, { type: 'separator' });
-  else if (sel) items.push({ role: 'copy' }, { label: `Search the web for “${sel.slice(0, 30)}${sel.length > 30 ? '…' : ''}”`, click: () => newTab(searchUrl(sel)) },
-    { label: 'Ask Nova about this', click: () => toBrain({ type: 'heard', text: `Explain this, from the page I'm on: "${sel.slice(0, 600)}"`, typed: true }) },
-    { label: 'Read this out loud', click: () => speakAs(sel.slice(0, 2000)) }, { type: 'separator' });
-  if (!link && !img && !sel && !p.isEditable) items.push(
-    { label: 'Back', enabled: wc.navigationHistory.canGoBack(), click: () => wc.navigationHistory.goBack() },
-    { label: 'Forward', enabled: wc.navigationHistory.canGoForward(), click: () => wc.navigationHistory.goForward() },
-    { label: 'Reload', click: () => wc.reload() }, { type: 'separator' },
-    { label: 'Bookmark this page', click: () => toggleBookmark() }, { label: 'Save page as PDF', click: () => features.run('pdf', null, wc) }, { label: 'Print…', click: () => wc.print() },
-    { label: 'Find on page', click: () => shell.webContents.send('find', { open: true }) }, { type: 'separator' },
-    { label: 'Ask Nova about this page', click: () => toBrain({ type: 'heard', text: 'What is this page about? Briefly.', typed: true }) });
-  items.push({ type: 'separator' }, { label: 'Inspect', click: () => wc.inspectElement(p.x, p.y) });
-  Menu.buildFromTemplate(items.filter((x, i, a) => !(x.type === 'separator' && (i === 0 || a[i - 1].type === 'separator')))).popup({ window: win });
+  const t = tabOf(wc), url = wc.getURL(), fromShell = wc === shell?.webContents;
+  const all = areas.local.bookmarks || [];
+  const media = (what, n) => p.frame?.executeJavaScript(`(() => {
+    const all = [...document.querySelectorAll('video, audio')], m = all.find(x => x.currentSrc === ${JSON.stringify(p.srcURL || '')}) || all[0];
+    if (!m) return;
+    switch (${JSON.stringify(what)}) {
+      case 'play': return m.paused ? void m.play() : m.pause();
+      case 'mute': m.muted = !m.muted; return;
+      case 'loop': m.loop = !m.loop; return;
+      case 'controls': m.controls = !m.controls; return;
+      case 'speed': m.playbackRate = ${Number(n) || 1}; return;
+      case 'pip': return void (document.pictureInPictureElement ? document.exitPictureInPicture() : m.requestPictureInPicture());
+    } })()`, true)?.catch(() => {});
+  const items = pageItems(p, {
+    canBack: wc.navigationHistory.canGoBack(), canForward: wc.navigationHistory.canGoForward(), loading: wc.isLoadingMainFrame(), muted: wc.isAudioMuted(), zoom: Math.round(wc.getZoomFactor() * 100),
+    private: !!t?.private, bookmarked: all.some(b => b.url === url), web: !!t && /^https?:/.test(url), tab: !!t, app: fromShell, ours: isOurs(url), url,
+  }, {
+    canOpen: u => canOpen(wc, u),
+    open: (u, o) => canOpen(wc, u) && newTab(u, { ...o, opener: o?.private ? null : t }),
+    search: q => newTab(searchUrl(q), { opener: t }),
+    copyText: x => clipboard.writeText(x), copyImage: () => wc.copyImageAt(p.x, p.y), download: u => wc.downloadURL(u), saveUrl: u => saveUrl(wc, u),
+    bookmarkLink: (u, title) => { const have = areas.local.bookmarks || []; if (!have.some(b => b.url === u)) area('local').set({ bookmarks: [...have, { url: u, title, t: Date.now() }] }); },
+    bookmarkPage: () => toggleBookmark(), ask: text => toBrain({ type: 'heard', text, typed: true }), read: x => speakAs(x),
+    external: u => desktop.openExternal(u), spell: w => wc.replaceMisspelling(w), learn: w => wc.session.addWordToSpellCheckerDictionary(w),
+    edit: what => wc[what](), media, emoji: app.isEmojiPanelSupported() ? () => app.showEmojiPanel() : null,
+    back: () => wc.navigationHistory.goBack(), forward: () => wc.navigationHistory.goForward(), reload: () => wc.reload(), hardReload: () => wc.reloadIgnoringCache(), stop: () => t ? stopLoading(t) : wc.stop(),
+    savePage: () => savePage(wc), pdf: () => features.run('pdf', null, wc), print: () => wc.print(), find: () => runKey('find'), zoom: how => features.run('zoom', how, wc),
+    mute: () => { wc.setAudioMuted(!wc.isAudioMuted()); pushTabs(); }, fullscreen: () => runKey('fullscreen'), reloadFrame: () => p.frame?.reload(), source: () => t && viewSource(t), inspect: () => wc.inspectElement(p.x, p.y),
+  });
+  popup(fromShell ? items.filter(x => x.label !== 'Inspect') : items);
+}
+// right-click on a bookmark or a history row in Novella's own frame
+function linkMenu({ url, removable }) {
+  if (!/^https?:/.test(url)) return;
+  popup(linkItems({
+    here: () => active()?.view.webContents.loadURL(url).catch(() => {}), tab: () => newTab(url, { activate: false }), private: () => newTab(url, { private: true }), copy: () => clipboard.writeText(url),
+    remove: () => area('local').set({ bookmarks: (areas.local.bookmarks || []).filter(b => b.url !== url) }),
+  }, { removable }));
 }
 const speakAs = text => getSettings().then(st => speak(text, st)).catch(() => {});
 // the sidebar's apps until the user changes them (the same list as in shell.js)
@@ -1103,19 +1297,18 @@ const DEFAULT_APPS = [{ url: 'https://web.whatsapp.com/', title: 'WhatsApp' }, {
 function tabMenu(id) {
   const t = tabs.find(x => x.id === id); if (!t) return;
   const i = info(t), wc = t.view.webContents;
-  Menu.buildFromTemplate([
-    { label: 'New tab', click: () => newTab() },
-    { label: 'Reload', click: () => wc.reload() },
-    { label: 'Duplicate', click: () => newTab(i.url) },
-    { label: i.pinned ? 'Unpin' : 'Pin', click: () => groupOp(i.pinned ? 'unpin' : 'pin', null, id) },
-    { label: i.muted ? 'Unmute site' : 'Mute site', click: () => chrome.nova.mute(id, !i.muted) },
-    { label: i.group ? 'Remove from group' : 'Add to a new group', click: () => groupOp(i.group ? 'ungroup' : 'group', null, id) },
-    { label: 'Add to the sidebar', enabled: /^https?:/.test(i.url), click: () => { const apps = areas.local.webApps || DEFAULT_APPS; if (!apps.some(a => a.url === i.url)) area('local').set({ webApps: [...apps, { url: i.url, title: i.title }] }); } },
-    { type: 'separator' },
-    { label: 'Close', click: () => closeTab(id) },
-    { label: 'Close other tabs', click: () => tabs.filter(x => x.id !== id).map(x => x.id).forEach(closeTab) },
-    { label: 'Reopen closed tab', enabled: closed.length > 0, click: () => chrome.nova.reopen() },
-  ]).popup({ window: win });
+  const at = tabs.indexOf(t), free = x => x !== t && !x.pinned; // "close others" keeps the pinned ones
+  const right = tabs.slice(at + 1).filter(free), left = tabs.slice(0, at).filter(free), near = o => !!o && !!o.pinned === !!t.pinned && (o.group || null) === (t.group || null);
+  const all = areas.local.bookmarks || [], shut = list => list.map(x => x.id).forEach(x => closeTab(x));
+  popup(tabItems(i, { groups: [...groups.entries()].filter(([g]) => g !== t.group).map(([, g]) => g.name), bookmarked: all.some(b => b.url === i.url), canLeft: near(tabs[at - 1]), canRight: near(tabs[at + 1]),
+    left: left.length, right: right.length, others: left.length + right.length, canReopen: closed.length > 0 }, {
+    newBeside: () => { newTab(START, { opener: t, private: t.private }); focusPage(true); }, newPrivate: () => { newTab(START, { private: true }); focusPage(true); },
+    reload: () => wakeTab(t) || wc.reload(), stop: () => stopLoading(t), duplicate: () => newTab(i.url, { opener: t }), pin: () => groupOp(i.pinned ? 'unpin' : 'pin', null, id),
+    mute: () => chrome.nova.mute(id, !i.muted), group: () => groupOp(i.group ? 'ungroup' : 'group', null, id), joinGroup: g => groupOp('group', g, id), move: by => moveTab(t, by), copy: () => clipboard.writeText(i.url),
+    bookmark: () => area('local').set({ bookmarks: all.some(b => b.url === i.url) ? all.filter(b => b.url !== i.url) : [...all, { url: i.url, title: i.title || i.url, t: Date.now() }] }),
+    sidebar: () => { const apps = areas.local.webApps || DEFAULT_APPS; if (!apps.some(a => a.url === i.url)) area('local').set({ webApps: [...apps, { url: i.url, title: i.title }] }); },
+    close: () => closeTab(id), closeOthers: () => shut([...left, ...right]), closeRight: () => shut(right), closeLeft: () => shut(left), reopen: () => chrome.nova.reopen(),
+  }));
 }
 // the door for Novella's own pages: only senders whose address is inside browser/pages get through
 ipcMain.handle('internal', async (e, m) => {
@@ -1124,7 +1317,7 @@ ipcMain.handle('internal', async (e, m) => {
   switch (m.op) {
     case 'get': return area(m.area === 'session' ? 'session' : 'local').get(m.keys);
     case 'set': return area(m.area === 'session' ? 'session' : 'local').set(m.obj);
-    case 'open': return m.newTab ? newTab(m.url) && true : (t ? (t.view.webContents.loadURL(resolve(m.url)), true) : false);
+    case 'open': return m.newTab ? newTab(m.url, { activate: !m.background, opener: m.background ? t : null }) && true : (t ? (t.view.webContents.loadURL(resolve(m.url)), true) : false);
     case 'say': return toBrain({ type: 'heard', text: String(m.text || '').slice(0, 500), typed: true });
     case 'tasks': return toBrain({ type: 'getTasks' });
     case 'search': return t?.view.webContents.loadURL(searchUrl(m.q));
@@ -1143,10 +1336,20 @@ ipcMain.handle('internal', async (e, m) => {
     case 'setup-done': { const first = !areas.local.setupDone; setupListen(e.sender, false); await area('local').set({ setupDone: true }); if (first) { shell.webContents.send('setup', false); if (!process.env.NOVA_QUIET) commandListeners.forEach(f => f('toggle-listen')); } if (t) t.view.webContents.loadURL(START); return true; }
     case 'dash': return dashOp(m.data || {});
     case 'version': return app.getVersion();
-    case 'voiceid-start': return enrolStart();
+    case 'voiceid-start': return vid.cal.active ? { ok: false, error: 'Close the calibration page first.' } : enrolStart();
     case 'voiceid-cancel': return enrolCancel();
-    case 'voiceid-clear': return area('local').set({ voicePrint: [], voiceIdOn: 'off' });
-    case 'voiceid-status': return { available: voiceid.available(), enrolled: !!areas.local.voicePrint?.length, on: vidOn(), ignored: vid.ignored, passed: vid.passed, log: vid.log.slice(-8) };
+    case 'voiceid-clear': return area('local').set({ voicePrint: [], voiceIdOn: 'off', voicePrintCal: null, hearing: 'off' });
+    case 'cal-info': return { steps: vid.cal.steps(), have: hearing.valid(areas.local.voicePrintCal), on: vid.live.on, at: areas.local.voicePrintCal?.at || null, lab: !!labResult(), ...vid.live.stats };
+    case 'cal-start': return calStart(e.sender);
+    case 'cal-rec': return vid.cal.rec(m.id);
+    case 'cal-stop': return vid.cal.stop();
+    case 'cal-run': return vid.cal.run();
+    case 'cal-use': return vid.cal.use();
+    case 'cal-try': return vid.cal.try(!!m.on);
+    case 'cal-status': return vid.cal.status();
+    case 'cal-forget': return area('local').set({ voicePrintCal: null, hearing: 'off' });
+    case 'cal-lab': { const r = labResult(); if (!r) return { ok: false, error: 'No usable Voice Lab calibration was found.' }; await area('local').set({ voicePrintCal: { print: r.print, config: r.config, measured: r.measured, at: r.at }, hearing: 'on' }); return { ok: true }; }
+    case 'voiceid-status': return { calibrated: vid.live.on, available: voiceid.available(), enrolled: !!areas.local.voicePrint?.length, on: vidOn(), ignored: vid.ignored, passed: vid.passed, log: vid.log.slice(-8) };
   }
 });
 // Chrome and Edge keep bookmarks in a plain JSON file; passwords and history are locked or in SQLite, so only bookmarks come over
@@ -1198,12 +1401,14 @@ app.whenReady().then(async () => {
   shell = new WebContentsView({ webPreferences: { preload: path.join(HERE, 'shell-preload.cjs'), contextIsolation: true, sandbox: true } });
   shell.setBackgroundColor('#00000000');
   shell.webContents.on('before-input-event', (e, input) => keys(e, input));
+  shell.webContents.on('context-menu', (_e, p) => p.isEditable && pageMenu(shell.webContents, p)); // the address box, find and notes
   shell.webContents.on('console-message', e => log('line:', e.message));
   win.contentView.addChildView(shell);
   // ready once its own scripts have run: waiting for the full load meant waiting for web fonts, and no network meant no browser
   const shellUp = new Promise(ok => shell.webContents.once('dom-ready', ok));
   shell.webContents.loadFile(path.join(HERE, 'shell.html')).catch(e => log('shell:', e.message));
   await shellUp;
+  shell.webContents.send('boot', { splash: !process.env.NOVA_QUIET && areas.local.vibe !== 'calm' }); // at once: the brain and the first page load behind it
   // chibi Nova's eyes follow the cursor over the page too, not only over the voice line (the shell only gets its own pointer events)
   // ponytail: 20 Hz poll while the window has focus; an input hook would need a native module
   let lastCur = '';
@@ -1212,6 +1417,11 @@ app.whenReady().then(async () => {
     const p = screen.getCursorScreenPoint(), b = win.getContentBounds(), key = p.x + ',' + p.y;
     if (key !== lastCur) { lastCur = key; shell.webContents.send('cursor', { x: p.x - b.x, y: p.y - b.y }); }
   }, 50);
+  veil = new WebContentsView({ webPreferences: { preload: path.join(HERE, 'shell-preload.cjs'), contextIsolation: true, sandbox: true } });
+  veil.setVisible(false);
+  veil.webContents.on('before-input-event', (e, input) => keys(e, input));
+  win.contentView.addChildView(veil);
+  veil.webContents.loadFile(path.join(HERE, 'loading.html')).then(() => { layout.covered = undefined; layout(); }, () => {}); // a page that began loading before this was ready
   side = new WebContentsView({ webPreferences: { preload: path.join(HERE, 'shell-preload.cjs'), contextIsolation: true, sandbox: true } });
   side.setBackgroundColor('#00000000');
   side.webContents.on('before-input-event', (e, input) => keys(e, input));
@@ -1225,6 +1435,7 @@ app.whenReady().then(async () => {
   win.contentView.addChildView(ticker);
   ticker.webContents.loadFile(path.join(HERE, 'ticker.html'));
   win.on('resize', layout);
+  win.on('focus', () => { if (!webContents.getFocusedWebContents()) focusPage(); }); // back from another window with the keyboard nowhere: to the page
   win.on('closed', () => app.quit());
 
   // Nova's brain: the extension's own service worker code, unchanged
@@ -1236,7 +1447,6 @@ app.whenReady().then(async () => {
   if (!quiet && !asked && !areas.local.setupDone) newTab(page('welcome')); // first run: the walkthrough (skippable)
   else if (restore.length && startup === 'restore') { restore.forEach((u, k) => newTab(u, { activate: k === 0 })); select(tabs[0].id); }
   else newTab(asked || (startup === 'site' && /^https?:/.test(areas.local.startupUrl || '') ? areas.local.startupUrl : START));
-  shell.webContents.send('boot', { splash: !quiet && areas.local.vibe !== 'calm' });
   if (!process.env.NOVA_QUIET && areas.local.setupDone) setTimeout(() => commandListeners.forEach(f => f('toggle-listen')), 600); // first run: the welcome page does the talking
   if (!areas.local.setupDone) shell.webContents.send('setup', true); // first run: only the welcome page, no browser around it until setup ends
 });
@@ -1256,11 +1466,13 @@ globalThis.__nova = {
   },
   heard: text => toBrain({ type: 'heard', text }),
   voiceId: () => ({ on: vidOn(), state: vid.state, log: vid.log, ignored: vid.ignored, passed: vid.passed }),
+  hearing: () => ({ on: vid.live.on, ...vid.live.stats }),
   enrolFrom: wavs => { const prints = wavs.map(f => { const b = fs.readFileSync(f); return voiceid.embed(new Int16Array(b.buffer.slice(b.byteOffset + 44, b.byteOffset + b.length))); }); return area('local').set({ voicePrint: Array.from(voiceid.average(prints)), voiceIdOn: 'on' }); },
   shotTab: async (dir, name) => fs.writeFileSync(path.join(dir, name), (await active().view.webContents.capturePage()).toPNG()),
   exec: js => active().view.webContents.executeJavaScript(js),
   execTab: (id, js) => tabs.find(t => t.id === id).view.webContents.executeJavaScript(js),
   activeId: () => activeId,
+  cover: () => ({ name: active()?.cover?.name || null, shown: !!veil?.getVisible() }), key: runKey,
   shotOf: async (id, file) => fs.writeFileSync(file, (await tabs.find(t => t.id === id).view.webContents.capturePage(undefined, { stayHidden: true })).toPNG()),
   userData: () => app.getPath('userData'),
 };

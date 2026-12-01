@@ -1,9 +1,10 @@
 // The voice line's only door to the main process.
 const { contextBridge, ipcRenderer } = require('electron');
-const CHANNELS = ['setup', 'tabs', 'brain', 'caption', 'play', 'hush', 'mic', 'view', 'open-sheet', 'focus-address', 'storage-changed', 'ticker', 'cursor', 'find', 'boot', 'open-panel'];
+const CHANNELS = ['setup', 'tabs', 'brain', 'caption', 'play', 'hush', 'mic', 'view', 'open-sheet', 'focus-address', 'storage-changed', 'ticker', 'cursor', 'find', 'boot', 'open-panel', 'veil'];
 contextBridge.exposeInMainWorld('nova', {
   send: (type, data = {}) => ipcRenderer.send('shell', { type, ...data }),
   pcm: buf => ipcRenderer.send('pcm', buf),
+  frame: buf => ipcRenderer.send('frame', buf), // every frame, talking or not: calibrated hearing decides for itself
   utteranceEnd: () => ipcRenderer.send('utterance-end'),
   played: id => ipcRenderer.send('played', id),
   wantView: () => ipcRenderer.send('want-view'),

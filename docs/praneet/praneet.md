@@ -5,6 +5,44 @@ Work on branch `bug-hunt`, started 30 Nov 2026 from `38619c4`. Newest status fir
 **Goal:** make Novella run properly on Linux and macOS, then find and fix bugs one at a time without breaking Windows.
 **Not in scope:** packaging or a compiled build. It still runs from source with `npm start`; `scripts/pack.cjs` is untouched.
 
+## Everyday browsing (branch `speech-calibration`, 1 Dec 2026)
+
+Five things Praneet reported. **Armaan: this touches `main.js`, `shell.js`, `shell.css`, both preloads, and the history, bookmarks and settings pages. New files: `keys.js`, `menus.js`, `loading.html/.css/.js`, `browsing.test.mjs`.**
+
+- **Ctrl+click opened in the same tab.** The window-open handler ignored what kind of open it was. Ctrl+click and middle click now open a tab behind, beside the current one and in its group; with Shift, in front. Plain target=_blank links and popups still stay in the tab ("one journey, one tab"). Also on bookmarks, history and sidebar rows (middle click there used to open in front). Links out of a private tab stay private (the right-click "Open link in new tab" used to leak them into a normal tab), and a site can't open files or Novella's pages this way.
+- **Right-click menu.** Links, pictures, video and audio, text boxes (with spelling), selections, pages and frames, tabs, bookmarks and the address box. "Save as…" asks where. No Nova, search or copy on password text; nothing is sent to Nova from a private tab. "Close other tabs" now keeps pinned tabs.
+- **Loading indicators.** A ring in the tab, a bar under the toolbar (also while Nova thinks about a request), Reload becomes Stop, Esc stops.
+- **Loading screen.** `loading.html` covers a tab with no web page yet, until the page's first paint. Between two web pages the old one stays up, as before. The startup splash is sent as soon as the frame is up, instead of after the first tab.
+- **Shortcuts.** Most existed but died: closing or switching a tab left the keyboard on a view that was gone or hidden. The page in front now takes it, except when the toolbar, tab strip or a question has it on purpose. New ones are in Settings, Keyboard. Ctrl+S, P, U, G and F3 go to the page first. Ctrl+Alt (AltGr) no longer triggers shortcuts; non-Latin keyboards work by key place.
+- **Checked:** `browsing.test.mjs` (new); the real app in a hidden window with a throwaway profile (loading, stopping, failed pages, links, private links, shortcuts, focus, menus, Save as…, bookmarks); older suites pass except `platform.test.mjs` (the `agent.js` characters, see below).
+- **Not checked:** real mouse and keyboard (a hidden window gets no page input: clicks were scripted, focus calls were watched, the Ctrl+S/P/U/G handler was called directly; "the page keeps Ctrl+U" passed whenever the press reached the page, about half the runs), how the menus look on screen, the loading screen against real sites, Windows, macOS.
+- **Limits:** Ctrl+S, P, U, G do nothing while the keyboard is inside an iframe. Ctrl+N opens a tab: Novella has one window.
+
+## Voice Lab (branch `speech-calibration`, started 1 Dec 2026)
+
+`voice-lab/` measures and tunes Nova's hearing without opening Novella: record people once, replay the recordings through the pipeline, score it. Nova's code is unchanged.
+
+- **Built (milestone 1):** recorder page, consent and deletion, today's pipeline as the baseline (the detector, wake gate and Voice ID are cut out of `shell.js` and `main.js`, not retyped, so moving that code breaks the lab on purpose), scorer, mixer, Scribe client with a cache, baseline report.
+- **Confirmed on synthetic sound (tones, stand-in for Voice ID):** if the user speaks first, a bystander who follows gets through; if a bystander speaks first, the user is dropped; a 0.7 s pause splits a sentence. How often this happens with real people isn't known yet.
+- **Checked:** `node lab.test.mjs` (84 checks, includes the real speech models); 12 deliberate breaks, all caught after one missing test was added; the page in headless Chromium with a fake microphone; one Scribe call with a bundled sample wav (6.6 s).
+- **Not checked:** a real microphone or real people. The baseline leaves out Nova's own voice playing, barge-in, and confirmations; it assumes the brain works 3 s per command and the socket opens in 0.4 s.
+- **Recordings** are in `voice-lab/data`, git-ignored. Everyone audible must have agreed, including to ElevenLabs.
+- **Use:** `cd voice-lab && node server.mjs`, then http://localhost:8799: the two-minute calibration. The first time on a new computer, `bash fetch.sh`. The many-speaker recorder is at `/many`, with `node report.mjs` for its scores.
+- **Simple calibration (milestone 2):** one person, 16 short steps: a quiet room, 14 lines, and 20 s of a video on a phone as background. It makes a voiceprint, measures loudness, noise and pauses, then tries settings for a new pipeline (`pipeline.mjs`: Silero VAD, Voice ID repeated while someone talks). The result is tested on lines and background the tuning didn't use, beside Nova today. A live page shows what it accepts. The result stays in `voice-lab/data/calibration`.
+- **First real run (Praneet) failed: 15 of 16 lines missed.** Each take began with about 0.6 s of microphone switch-on noise, which the lab labelled as speech; that spoiled the voiceprint, the noise level and the score. A hard 8% leak limit then pushed the threshold to 0.75. Fixed: the recorder waits for the microphone, old takes are trimmed, speech is found by Silero, the hard limit is gone, the threshold starts above the background's score and is capped by the user's own, short words get an allowance, the pause follows the pipeline's detector.
+- **Same recordings after the fixes:** missed 0 of 16 (Nova + Voice ID: 11), split 0, other voices let in 9.8 of 33.4 s (Nova with Voice ID off: 24.6; on: 0.3). **These test lines were looked at while fixing, so they no longer count as unseen: a fresh recording is the real test.** Scenes are mixed, speech is labelled by the same detector the new pipeline uses (which favours it), and 17.6 s of sound nobody's voice was labelled in was sent too (pauses before the sentence ends).
+- **Sample voices:** missed 1 of 16 (Nova + Voice ID: 7), other voice let in 7.6 of 51.2 s (3.9).
+- **Checked:** 117 checks in `lab.test.mjs`; the full page, live view and deletion in headless Chromium with a fake microphone. **Not checked:** word accuracy of the new pipeline, the wake word inside it.
+- **To look at in Nova (not changed):** the switch-on noise reaches Nova's microphone too, and enrolment may depend on the order of the takes: on sample audio, 3 of 6 orders failed.
+- **Second real run (fresh recordings, no changes after seeing them):** missed 0 of 16 (Nova + Voice ID: 15), split 2 (Nova with Voice ID off: 4), other voices let in 4.3 of 37.5 s (off: 18.8; on: 1.4). Waits 0.9 s after the user stops (Nova: 0.6).
+- **In Novella now (milestone 4, asked for by Praneet on 1 Dec):** Settings, Nova, Calibrated hearing, or `nova://calibrate`. Off until someone calibrates; see ARCHITECTURE "Calibrated hearing". The pipeline, tuner and scorer moved from `voice-lab/` to `browser/` and the lab imports them; on the real recordings every number is identical before and after the move. Running from source, the page can also use the lab's saved result. **Armaan: this touches `main.js`, `shell.js`, `shell-preload.cjs`, `pages/`, `pack.cjs`, `package.json` and `extension/background.js`. Run `npm run fetch-model` again for the new model (0.6 MB).** `pack.cjs` was edited to copy that model but no build was made.
+- **Checked in the real app** (hidden window, throwaway profile, fake mic, stand-in for ElevenLabs): two voices taking turns, today sends both and calibrated sends only the user's; the wake word, then the user's sentence; the whole calibration page; a poor result isn't switched on; a broken one falls back; spoken commands; the Voice Lab button; normal quit and restart. `hearing.test.mjs` (68), `lab.test.mjs` (117), and the older suites pass, except `platform.test.mjs` (the `agent.js` characters below).
+- **Not checked in the app:** a real microphone, barge-in and Nova's own voice, real Scribe, Windows, macOS.
+- **Found, not fixed: a name of two words kills Novella.** "Call yourself Lovely Child" makes the wake word library end the process (the `@` label in `wake.js` can't hold a space). The name is saved, so it may do it again at every start.
+- **Limits:** it fits one person, room and microphone, so it can't set defaults for every user. The enrolment is in the same sitting as the test, which flatters the numbers.
+- **Next:** Praneet records afresh; check the numbers and the live page. Porting to Nova waits for approval, and Armaan is told first.
+- **Found, not fixed:** `extension/agent.js:687` (from 4a6d422) has two literal backspace characters where `\b` was meant, so "about to give up" never matches and that path to the careful model doesn't run. `browser/platform.test.mjs` fails because of it.
+
 ## Status
 
 | Item | What | State |
@@ -216,6 +254,7 @@ Suspected but not reproduced: a quick panel switch showing the wrong panel. A sm
 
 ## How to check
 - `cd browser && node platform.test.mjs`: keyring choice, safe files, unzip and bookmark paths, page scripts, keys, cookie sites, control characters (new; works on any system)
+- `cd browser && node browsing.test.mjs`: shortcuts and right-click menus (new)
 - `cd browser && node parts.test.mjs`: logins, memories, bookmarks, downloads, microphone, voice (new)
 - `extension/reading.test.html` in a fresh browser profile must say `ALL PASS` (new)
 - `cd extension && node gate.test.mjs`: the safety gate (new)
