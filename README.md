@@ -46,7 +46,7 @@ Other scripts in `browser/package.json`: `npm run fetch-model` downloads the on-
 
 **Also as an extension:** the same brain runs as a Chrome/Edge extension. `chrome://extensions` → Developer mode → Load unpacked → `extension/`, then Alt+Shift+A.
 
-Self-checks: `cd extension && node test.mjs` (and the other `*.test.mjs` files there). Browser tests: `cd browser && node browsing.test.mjs` (and the other `*.test.mjs` files there). Voice lab: `cd voice-lab && node lab.test.mjs`.
+Self-checks: `cd extension && node test.mjs` (and the other `*.test.mjs` files there). Browser tests: `cd browser && node browsing.test.mjs` (and the other `*.test.mjs` files there). Voice lab: `cd voice-lab && node lab.test.mjs`. To record and tune Nova's hearing: `cd voice-lab && node server.mjs`, then open `http://localhost:8799`.
 
 ## Product website
 
@@ -79,7 +79,7 @@ Details: [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md) · Safety: [docs/SAFETY.md
 - **Browser:** Electron 45 with ES modules and the `ws` package. Speech models run through `sherpa-onnx-node`: a keyword-spotting wake word, Silero voice-activity detection, and CAM++ speaker embeddings for Voice ID.
 - **Voice:** ElevenLabs for speech-to-text (Scribe) and voice output, with the browser's own voice as fallback.
 - **Brain:** plain JavaScript in `extension/`, shared by the browser and the Chrome/Edge MV3 extension. Planner and vision calls go to any OpenAI-compatible API.
-- **Website:** React 19, TypeScript, Vite 8, Tailwind CSS 4, React Router and Supabase (auth and Postgres migrations).
+- **Website:** React 19, TypeScript, Vite 8, Tailwind CSS 4, React Router, GSAP and Lenis for motion, and Supabase (auth and Postgres migrations).
 - **Tests:** plain Node scripts (`*.test.mjs`) and Vitest for the website.
 
 ## Repo layout
