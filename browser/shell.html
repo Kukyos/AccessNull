@@ -20,9 +20,10 @@
   <button id="reload" class="icon" aria-label="Reload" title="Reload (F5)"><svg viewBox="0 0 20 20"><path d="M15.5 10a5.5 5.5 0 1 1-1.6-3.9M15.5 3.5v3.2h-3.2"/></svg></button>
   <button id="orb" class="orb" aria-label="Talk to Nova (Alt+Shift+A)" aria-pressed="false" title="Nova is listening when this is lit (Alt+Shift+A)"><i></i></button>
   <form id="addr" class="addr" role="search">
-    <label for="address" class="vh">Address, or ask Nova</label>
+    <label for="address" class="vh">Address, or search the web</label>
     <svg class="lock" viewBox="0 0 20 20" aria-hidden="true"><rect x="5" y="9" width="10" height="7.5" rx="1.6"/><path d="M7.3 9V6.8a2.7 2.7 0 0 1 5.4 0V9"/></svg>
-    <input id="address" autocomplete="off" spellcheck="false" placeholder="Ask Nova, or type an address">
+    <input id="address" autocomplete="off" spellcheck="false" placeholder="Search the web, or type an address" role="combobox" aria-autocomplete="list" aria-expanded="false" aria-controls="drop">
+    <div id="drop" class="vh" role="listbox" aria-label="Suggestions"></div>
     <button type="button" id="star" class="star" aria-label="Bookmark this page (Ctrl+D)" aria-pressed="false" title="Bookmark this page (Ctrl+D)"><svg viewBox="0 0 20 20"><path d="M10 3l2.1 4.4 4.8.6-3.5 3.3.9 4.7L10 13.7 5.7 16l.9-4.7L3.1 8l4.8-.6Z"/></svg></button>
   </form>
   <button id="look" class="icon look" aria-label="How this page looks" title="How this page looks"><span aria-hidden="true">Aa</span></button>
@@ -47,6 +48,7 @@
 </nav>
 <aside id="panel" class="panel" aria-label="Sidebar panel" hidden>
   <header class="panel-h"><h2 id="panel-title"></h2><button class="icon" id="panel-x" aria-label="Close the panel">×</button></header>
+  <form id="ask-nova" class="asknova" hidden><label for="ask-nova-q" class="vh">Type to Nova</label><input id="ask-nova-q" autocomplete="off" placeholder="Type to Nova"><button aria-label="Send to Nova">Ask</button></form>
   <div id="panel-body" class="panel-body"></div>
   <div id="webhole" class="webhole" hidden></div>
 </aside>

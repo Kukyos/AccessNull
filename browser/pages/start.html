@@ -139,7 +139,7 @@ document.addEventListener('theme', () => { drawWall(); });
 get(['userName', 'dial', 'history', 'wallpaper', 'wallImage', 'look']).then(s => { st = s; rig.setLook(s.look); greet(); drawWall(); drawDial(); drawSide(); });
 N.onChange(c => { for (const k in c) st[k] = c[k].newValue; if (c.dial) drawDial(); if (c.wallpaper || c.wallImage) drawWall(); if (c.userName) greet(); if (c.look) rig.setLook(st.look); });
 setInterval(greet, 15000); setInterval(drawSide, 4000);
-$('#q').focus();
+// the cursor is in the address box, as on any browser's new tab (main.js: focusAddress)
 </script>
 </body>
 </html>

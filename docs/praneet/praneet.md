@@ -248,6 +248,14 @@ Suspected but not reproduced: a quick panel switch showing the wrong panel. A sm
 - **Open:** the download page offers v0.3.0-alpha; the current tester build is v0.4.0-alpha.
 - `ws` in `browser/` went from 8.18.0 to ^8.23.1 (Praneet's `82e7f05`, merged). **Armaan: run `npm install` in `browser/`.** Checked: browser and extension suites, a local connection; not checked: live ElevenLabs.
 
+### Behaving like a normal browser (branch `brownie-1`, 1 Dec 2026)
+**Known before this work:** `platform.test.mjs` fails on two stray backspace characters in `agent.js` line 702; `tasks.test.mjs` fails its `plain` and `b9` cases. Neither was touched.
+
+- **Address bar.** An address opens, anything else is searched with the engine in Settings (Google by default). Nothing typed there reaches Nova. Suggestions come from this computer's history and bookmarks only; a private tab shows no history. Esc restores the address, Alt+Enter opens a new tab, Ctrl+Enter adds .com, and unfinished text stays with its tab. New tabs put the cursor there.
+- **Typing to Nova** moved to a box in her sidebar panel (her caption opens it). The start page's box is still hers.
+- Loading a page no longer takes the keyboard (`focusOnNavigation: false`).
+- **Checked:** `omnibox.test.mjs` (new) and 23 checks in the real app. **Not checked:** a Hindi input method, a screen reader.
+
 ### Local only (not in git)
 - `extension/keys.local.json`: `smartModel` set to Haiku 5.5. Sonnet was used by Careful mode and by page cleanup. The backup and vision models are still GPT-4.1 mini.
 - The Voice ID model was downloaded into `browser/models/speaker/`.

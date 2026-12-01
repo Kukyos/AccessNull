@@ -18,6 +18,7 @@ import { createVoiceCal, createLive } from './voicecal.js';
 import { linuxPasswordStore, bookmarkFiles, uaSystem, asPcKey, siteOf } from './platform.js';
 import { shortcut, isLate } from './keys.js';
 import { pageItems, tabItems, linkItems } from './menus.js';
+import { parse, dotCom, suggest } from './omnibox.js';
 import { readSealed, writeSealed } from './safefile.js';
 
 const HERE = path.dirname(fileURLToPath(import.meta.url));
@@ -65,7 +66,8 @@ if (process.env.NOVA_FAKE_MIC) {
   app.commandLine.appendSwitch('use-file-for-fake-audio-capture', process.env.NOVA_FAKE_MIC);
 }
 
-let win, shell, side, ticker, veil, shellH = 150, shellSide = 0, sheetOpen = false, fullTab = null, sideH = 0, sideW = 0, tickerH = 0; // shellSide: width of the tab sidebar (0 = tabs on top); tickerH: the transcript drawer, 0 when hidden
+let win, shell, side, ticker, veil, drop, dropAt = null, // drop: the list under the address box, dropAt: where (null: closed)
+   shellH = 150, shellSide = 0, sheetOpen = false, fullTab = null, sideH = 0, sideW = 0, tickerH = 0; // shellSide: width of the tab sidebar (0 = tabs on top); tickerH: the transcript drawer, 0 when hidden
 const SIDE_W = 340; // the floating task pills, top right over the page // fullTab: a page showing a video full screen
 // the NovellaBuilding launcher also writes its log to <profile>/debug.log, so a failed try at home can be read afterwards
 const LOG_FILE = process.argv.includes('--building') && !process.env.NOVA_PROFILE ? path.join(app.getPath('userData'), 'debug.log') : null;
@@ -106,7 +108,7 @@ function area(name) {
       for (const f of storageListeners) try { f(changes, name); } catch {}
       // pages (saved looks) and the voice line (settings) follow changes too, but not the big transcript
       const light = Object.fromEntries(Object.entries(changes).filter(([k]) => !['transcript', 'trace', 'history', 'openTabs', 'voicePrint', 'voicePrintCal'].includes(k)));
-      if (Object.keys(light).length) for (const wc of [shell?.webContents, veil?.webContents, ...tabs.map(t => t.view.webContents)]) wc && !wc.isDestroyed() && wc.send('storage-changed', light, name);
+      if (Object.keys(light).length) for (const wc of [shell?.webContents, veil?.webContents, drop?.webContents, ...tabs.map(t => t.view.webContents)]) wc && !wc.isDestroyed() && wc.send('storage-changed', light, name);
     },
     async remove(keys) { for (const k of [].concat(keys)) delete data[k]; if (name === 'local') persist(); },
   };
@@ -227,7 +229,7 @@ function newTab(url = START, { activate = true, private: priv = false, opener = 
   // one preload for every tab: it gives Novella's own pages (and only those) their door to main, see page-preload.cjs
   // backgroundThrottling off: a hidden tab doing an errand must run its timers at full speed (typing, waiting)
   const view = new WebContentsView({
-    webPreferences: { preload: path.join(HERE, 'page-preload.cjs'), partition: priv ? 'nova-private' : 'persist:nova', contextIsolation: true, nodeIntegration: false, sandbox: false, backgroundThrottling: false },
+    webPreferences: { preload: path.join(HERE, 'page-preload.cjs'), partition: priv ? 'nova-private' : 'persist:nova', contextIsolation: true, nodeIntegration: false, sandbox: false, backgroundThrottling: false, focusOnNavigation: false }, // a page that loads doesn't pull the keyboard out of the address box
   });
   const t = { id: nextId++, view, seen: activate ? Date.now() : 0, private: priv };
   if (opener && tabs.includes(opener)) {
@@ -308,8 +310,14 @@ function select(id) {
 function focusPage(force = false) {
   const t = active();
   if (!t || !win || win.isDestroyed() || !win.isFocused() || askFocus || sheetOpen || t.view.webContents.isDestroyed()) return;
-  if (!force && [shell, side, ticker].some(v => v?.webContents.isFocused())) return;
+  if (!force && [shell, side, ticker, drop].some(v => v?.webContents.isFocused())) return;
   t.view.webContents.focus();
+}
+// a tab the user just opened: the address box is ready to type in, as in any browser (not while Nova's walkthrough has the window)
+function focusAddress() {
+  if (!areas.local.setupDone || askFocus || sheetOpen) return focusPage(true);
+  shell.webContents.focus();
+  shell.webContents.send('focus-address');
 }
 // ---------- links that want another tab ----------
 // what a page may open in a tab: the web, and its own blobs and images. Never files or Novella's pages, except from Novella's pages.
@@ -399,6 +407,9 @@ function layout() {
     side.setBounds({ x: r.x + r.width - w, y: r.y + 64, width: w, height: Math.min(sideH, Math.max(0, r.height - 80)) });
     win.contentView.addChildView(side);
   }
+  const showDrop = drop && dropAt && !full && !sheetOpen;
+  drop?.setVisible(!!showDrop);
+  if (showDrop) { drop.setBounds(dropAt); win.contentView.addChildView(drop); }
   if (sheetOpen) win.contentView.addChildView(shell); // a sheet or the splash: the shell goes over everything
 }
 function webApp(url) {
@@ -980,19 +991,29 @@ storageListeners.push(c => c.panel && layout());
 ipcMain.on('shell', async (_e, m) => {
   const t = active();
   if (m.type === 'navigate') {
-    const q = m.text.trim();
-    // an address goes straight there; anything else is a request for Nova
-    if (/^nova:\/\//i.test(q)) t.view.webContents.loadURL(resolve(q));
-    else if (/^\?/.test(q)) t.view.webContents.loadURL(searchUrl(q.slice(1).trim())); // "?words" is a plain web search
-    else if (/^(https?:\/\/|www\.)|^[\w-]+(\.[\w-]+)+(\/\S*)?$/i.test(q)) t.view.webContents.loadURL(/^https?:/.test(q) ? q : 'https://' + q);
-    else toBrain({ type: 'heard', text: q, typed: true });
+    // as in any browser: an address opens, anything else is a web search. Requests for Nova have their own box, in her panel.
+    const go = parse(m.com ? dotCom(m.text) : m.text);
+    if (!go) return;
+    const u = go.url ? resolve(go.url) : searchUrl(go.search);
+    if (m.newTab) newTab(u, { private: !!t?.private }); else t?.view.webContents.loadURL(u).catch(() => {});
+    if (m.typed) focusPage(true);
   }
   else if (m.type === 'say') toBrain({ type: 'heard', text: m.text, typed: true });
   else if (m.type === 'back') t?.view.webContents.navigationHistory.goBack();
   else if (m.type === 'forward') t?.view.webContents.navigationHistory.goForward();
   else if (m.type === 'reload') t?.view.webContents.reload();
   else if (m.type === 'home') t?.view.webContents.loadURL(START);
-  else if (m.type === 'newTab') { newTab(); if (m.mouse) focusPage(true); }
+  else if (m.type === 'newTab') { newTab(); focusAddress(); }
+  else if (m.type === 'suggest') {
+    const s = areas.local, items = m.q == null ? [] : suggest(m.q, { history: t?.private ? [] : s.history, bookmarks: s.bookmarks, engine: { duckduckgo: 'DuckDuckGo', bing: 'Bing', brave: 'Brave' }[s.search] || 'Google' }); // a private tab shows no history
+    shell.webContents.send('suggest', { q: m.q, items });
+  }
+  else if (m.type === 'suggest-show') { // the rows as the shell has them, and which is picked
+    dropAt = m.items?.length ? { x: m.x, y: m.y, width: m.w, height: m.items.length * 36 + 26 } : null;
+    if (dropAt) drop?.webContents.send('suggest', { items: m.items, at: m.at });
+    layout();
+  }
+  else if (m.type === 'suggest-pick') shell.webContents.send('suggest', { pick: m.i, newTab: !!m.newTab });
   else if (m.type === 'stopLoad') stopLoading(t);
   else if (m.type === 'link-menu') linkMenu(m);
   else if (m.type === 'dashboard') chrome.nova.openDashboard();
@@ -1130,8 +1151,8 @@ function runKey(action) {
     case 'next-tab': case 'prev-tab': return go(tabs[(tabs.indexOf(t) + (action === 'prev-tab' ? -1 : 1) + tabs.length) % tabs.length]);
     case 'move-left': return moveTab(t, -1);
     case 'move-right': return moveTab(t, 1);
-    case 'new-tab': newTab(); return focusPage(true);
-    case 'private-tab': newTab(START, { private: true }); return focusPage(true);
+    case 'new-tab': newTab(); return focusAddress();
+    case 'private-tab': newTab(START, { private: true }); return focusAddress();
     case 'reopen': return chrome.nova.reopen().then(() => focusPage(true));
     case 'close-tab': closeTab(activeId); return focusPage(true);
     case 'close-window': return win.close();
@@ -1302,7 +1323,7 @@ function tabMenu(id) {
   const all = areas.local.bookmarks || [], shut = list => list.map(x => x.id).forEach(x => closeTab(x));
   popup(tabItems(i, { groups: [...groups.entries()].filter(([g]) => g !== t.group).map(([, g]) => g.name), bookmarked: all.some(b => b.url === i.url), canLeft: near(tabs[at - 1]), canRight: near(tabs[at + 1]),
     left: left.length, right: right.length, others: left.length + right.length, canReopen: closed.length > 0 }, {
-    newBeside: () => { newTab(START, { opener: t, private: t.private }); focusPage(true); }, newPrivate: () => { newTab(START, { private: true }); focusPage(true); },
+    newBeside: () => { newTab(START, { opener: t, private: t.private }); focusAddress(); }, newPrivate: () => { newTab(START, { private: true }); focusAddress(); },
     reload: () => wakeTab(t) || wc.reload(), stop: () => stopLoading(t), duplicate: () => newTab(i.url, { opener: t }), pin: () => groupOp(i.pinned ? 'unpin' : 'pin', null, id),
     mute: () => chrome.nova.mute(id, !i.muted), group: () => groupOp(i.group ? 'ungroup' : 'group', null, id), joinGroup: g => groupOp('group', g, id), move: by => moveTab(t, by), copy: () => clipboard.writeText(i.url),
     bookmark: () => area('local').set({ bookmarks: all.some(b => b.url === i.url) ? all.filter(b => b.url !== i.url) : [...all, { url: i.url, title: i.title || i.url, t: Date.now() }] }),
@@ -1434,6 +1455,11 @@ app.whenReady().then(async () => {
   ticker.setVisible(false);
   win.contentView.addChildView(ticker);
   ticker.webContents.loadFile(path.join(HERE, 'ticker.html'));
+  drop = new WebContentsView({ webPreferences: { preload: path.join(HERE, 'shell-preload.cjs'), contextIsolation: true, sandbox: true } });
+  drop.setBackgroundColor('#00000000');
+  drop.setVisible(false);
+  win.contentView.addChildView(drop);
+  drop.webContents.loadFile(path.join(HERE, 'suggest.html')).catch(e => log('suggest:', e.message));
   win.on('resize', layout);
   win.on('focus', () => { if (!webContents.getFocusedWebContents()) focusPage(); }); // back from another window with the keyboard nowhere: to the page
   win.on('closed', () => app.quit());

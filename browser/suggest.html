@@ -1,0 +1,19 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Suggestions</title>
+<link rel="stylesheet" href="theme.css">
+<style>
+/* what drops down under the address box. Eyes only: screen readers get the same list from the shell, where the keyboard is */
+html, body { margin: 0; background: transparent; overflow: hidden; }
+#list { margin: 0 8px 12px; padding: 5px; background: var(--panel); color: var(--ink); border: 2px solid var(--line); border-radius: 12px; box-shadow: 0 8px 12px rgba(0, 0, 0, .3); font: 15px "Atkinson Hyperlegible", sans-serif; }
+.s { display: flex; gap: 10px; align-items: center; height: 36px; padding: 0 10px; border-radius: 8px; cursor: pointer; }
+.s:hover { background: var(--wash); } .s.on { background: var(--accent); color: var(--on-accent); }
+.s svg { width: 16px; height: 16px; flex: none; fill: none; stroke: currentColor; stroke-width: 1.7; opacity: .75; }
+.s b { font-weight: 400; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; } .s small { color: var(--muted); font-size: 13px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; flex: 1; min-width: 60px; }
+.s.on small { color: inherit; }
+</style>
+</head>
+<body data-theme="mono"><div id="list" aria-hidden="true"></div><script src="suggest.js"></script></body>
+</html>

@@ -120,7 +120,7 @@ const userName = el('input', { class: 'input', placeholder: 'Your name', maxleng
 userName.onchange = () => set({ userName: userName.value.trim() });
 section('start', 'Start and search',
   card('When Novella starts', 'What opens first.', el('div', {}, seg('startup', [['restore', 'Where I left off'], ['start', 'Start page'], ['site', 'A site']], 'restore'), el('div', { class: 'row', style: 'margin-top:10px' }, startUrl))),
-  card('Search engine', 'For “search the web” and right-click searches. Typing in the address box still asks Nova; start with ? to search.', seg('search', [['google', 'Google'], ['duckduckgo', 'DuckDuckGo'], ['bing', 'Bing'], ['brave', 'Brave']], 'google')),
+  card('Search engine', 'For the address box, “search the web” and right-click searches. To type to Nova, use the box in her sidebar panel.', seg('search', [['google', 'Google'], ['duckduckgo', 'DuckDuckGo'], ['bing', 'Bing'], ['brave', 'Brave']], 'google')),
   card('Your name', 'Nova greets you with it on the start page.', userName),
   card('Your sites', 'The tiles on the start page. Hover a tile there to remove it, or add one with “Add a site”.', el('button', { class: 'btn', text: 'Open the start page', onclick: () => N.call('open', { url: 'nova://start' }) })));
 
