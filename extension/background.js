@@ -1,6 +1,6 @@
 // AccessNull — the brain (Nova, the assistant). Lives in the service worker so a task survives page loads with no UI open.
 // Pages show a small glass pill (content.js); voice plays from an offscreen document (offscreen.js).
-import { run, activeTab, send, settle, matchLabel, needsConfirm, isEcho, look, goalLang, remodel, viewCommand, addressed, remember, unspell, STOP, isStop, politeCore, isDashboard, wantsBackground, stripBackground, looksLikeRequest, yesNo } from './agent.js';
+import { run, activeTab, send, settle, matchLabel, needsConfirm, isEcho, look, goalLang, remodel, viewCommand, addressed, remember, unspell, STOP, isStop, politeCore, isDashboard, wantsBackground, stripBackground, looksLikeRequest, yesNo, smallTalk } from './agent.js';
 
 const LANGS = { 'en-IN': 'English', 'hi-IN': 'Hindi', 'ta-IN': 'Tamil', 'kn-IN': 'Kannada', 'te-IN': 'Telugu' };
 // JS \b only knows ASCII letters, so Indian-script words sit outside it
@@ -238,6 +238,9 @@ const SETTING_CMDS = [
   [/^(reset|normal|default|go back to your (normal|usual))( your)? personality\b|^be (normal|yourself)( again)?$/, 'personality', ''],
   [/^(listen to everything|always listen|you don'?t need (your|my) name|stop waiting for your name)\b/, 'wake', 'off'],
   [/^(only (listen|respond|answer) when i say (your name|nova)|wait for your name|use your name)\b/, 'wake', 'on'],
+  // any phrasing of "only when I say your name": "respond only when I call your name", "switch to name mode", "only answer if I say Nova"
+  [/^(?!.*\b(don'?t|stop|no longer|not)\b)(?=.*\b(respond|listen|answer|react|reply|talk|wake up)\b)(?=.*\b(only|just)\b).*\b(when|if)\b.*\b(call|say|use|hear)\b.*\b(name|you|nova)\b|\bname[- ](mode|only|gate)\b|\bonly (listen|respond|answer|react) to (your|my|the) name\b/, 'wake', 'on'],
+  [/\b(stop|don'?t) (waiting for|need(ing)?) (your|my|the) name\b|\b(respond|listen|answer) to everything\b|\bturn off (the )?name[- ]?(mode|gate)\b/, 'wake', 'off'],
   [/^(speak|talk) (slower|more slowly)\b/, 'rate', 'slower'],
   [/^(stop|don'?t) (reading|announcing|telling me)( out| me)? (the )?notifications\b|^(mute|silence) (the )?notifications\b/, 'notes', 'off'],
   [/^(read|announce|tell me)( out| me)? (the |my )?notifications\b/, 'notes', 'on'],
@@ -344,6 +347,8 @@ async function heard(text, typed = false) {
   }
   if (pending?.kind === 'ask' && pending.job && looksLikeRequest(t) && t.split(/\s+/).length > 3) answer('(the user moved on to something else without answering: finish now with done, briefly)');
   else if (pending?.kind === 'ask') return show('working', text), answer(text);
+  const chat = smallTalk(t);
+  if (chat) return show('done', chat), speak(chat);
   // the user switched to a background task's tab: what they say now is about that task
   const watched = bgJobs.get((await activeTab())?.id);
   if (watched && !watched.ended && !running && !isStop(t) && !(await quick(t, true))) {
@@ -376,7 +381,7 @@ async function heard(text, typed = false) {
   if (await quick(t)) return /^(clear|hide|dismiss|remove)\b.*\b(tasks|list|pills)\b/.test(t) || addTask(text, 'done', ui.text); // "clear the tasks" leaves no pill of its own
   // watching or listening to something: the errand runs in a tab of its own, and the video keeps playing
   const last = tasks.filter(x => x.ended && !x.repeat && x.state !== 'queued').at(-1);
-  if (!looksLikeRequest(t) && last && Date.now() - last.ended < 90000) return startTask(`${text} (said right after my request "${last.goal}", which you answered: "${String(last.step).slice(0, 240)}")`);
+  if (!looksLikeRequest(t) && last && Date.now() - last.ended < 90000) return startTask(`${text} (said right after my request "${String(last.goal).replace(/\s+\(said right after[\s\S]*$/, '')}", which you answered: "${String(last.step).slice(0, 240)}")`);
   const here = await activeTab();
   if (wantsBackground(t, { audible: here?.audible, url: here?.url })) return show('done', 'Doing that in the background. Say “switch to it” to see it.'), startBackground(text);
   startTask(text);

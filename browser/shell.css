@@ -41,6 +41,11 @@ body[data-tabs=side][data-theme=classic] .tab { border-radius: 10px; }
 .tab .x { all: unset; -webkit-app-region: no-drag; width: 22px; height: 22px; display: grid; place-items: center; border-radius: 6px; font-size: 16px; opacity: .7; }
 .tab .x:hover { background: color-mix(in srgb, currentColor 18%, transparent); opacity: 1; }
 .tab.loading .t { opacity: .6; }
+/* many tabs: they keep shrinking like Chrome's (title, then ×, goes), so "+" and Nova's spot never get pushed off the strip */
+body:not([data-tabs=side]) .tab { min-width: 0; overflow: hidden; container-type: inline-size; }
+@container (max-width: 80px) { .tab .t { display: none; } }
+@container (max-width: 52px) { .tab:not([aria-selected=true]) .x, .tab .snd { display: none; }
+  .tab:not([aria-selected=true]) :is(img, .dot) { margin-left: calc(50cqw - 10px); } } /* centred: cqw is the content box, past 12px left / 8px right padding and the border */
 /* a tab Nova is running an errand in: a caution-tape ring turns around its icon */
 .tab.busy::before { content: ""; position: absolute; left: 7px; top: 4px; width: 22px; height: 22px; border-radius: 50%;
   background: repeating-conic-gradient(var(--accent) 0 30deg, var(--strip) 30deg 60deg); animation: turn 1.4s linear infinite;
@@ -258,3 +263,7 @@ body.no-avatar .alook { display: none; }
   font-family: inherit; font-weight: 700; font-size: 13px; line-height: 24px; cursor: pointer; max-width: 140px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .gchip.collapsed { opacity: .75; }
 .gchip:focus-visible { outline: 2px solid var(--focus); outline-offset: 2px; }
+/* first run: just the welcome page. An empty strip stays on top for dragging the window and its buttons */
+body.setup.setup { grid-template-rows: var(--tab-h) 1fr; grid-template-columns: 1fr; grid-template-areas: "tabs" "col"; }
+body.setup .tabs { padding: 0; } body.setup .tabs > *, body.setup .chibi { visibility: hidden; }
+body.setup .brand, body.setup .bar, body.setup .bmbar, body.setup .rail, body.setup .panel, body.setup .line { display: none; }

@@ -17,6 +17,7 @@ function applyTheme(s) {
   const h = document.documentElement;
   h.dataset.theme = THEMES.includes(style.theme) ? style.theme : 'mono';
   if (/^#[0-9a-f]{6}$/i.test(style.accent || '')) { h.style.setProperty('--accent', style.accent); h.style.setProperty('--on-accent', onAccent(style.accent)); }
+  else if (style.accent === 'ink') { h.style.setProperty('--accent', 'var(--ink)'); h.style.setProperty('--on-accent', 'var(--bar)'); } // Plain: the theme's own text colour, black or white
   else { h.style.removeProperty('--accent'); h.style.removeProperty('--on-accent'); }
   h.classList.toggle('calm', style.vibe === 'calm');
   document.dispatchEvent(new CustomEvent('theme'));
@@ -101,8 +102,8 @@ function voiceIdWidget() {
       : s.on ? `On: only your voice reaches Nova. ${s.ignored ? `${s.ignored} other voice${s.ignored === 1 ? '' : 's'} ignored since she started.` : ''}` : 'Your voice is saved, but voice ID is off.';
     acts.replaceChildren(
       el('button', { class: 'btn go', text: s.enrolled ? 'Record my voice again' : 'Set up my voice', onclick: async () => { const r = await N.call('voiceid-start'); if (r.ok) { enrolling = true; draw({ takes: 0 }); } else status.textContent = r.error; } }),
-      s.enrolled ? el('button', { class: 'btn', text: s.on ? 'Turn off' : 'Turn on', onclick: () => set({ voiceIdOn: s.on ? 'off' : 'on' }) }) : null,
-      s.enrolled ? el('button', { class: 'btn danger', text: 'Forget my voice', onclick: () => N.call('voiceid-clear') }) : null);
+      s.enrolled ? el('button', { class: 'btn', text: s.on ? 'Turn off' : 'Turn on', onclick: () => set({ voiceIdOn: s.on ? 'off' : 'on' }) }) : '', // '' adds nothing; null would print "null"
+      s.enrolled ? el('button', { class: 'btn danger', text: 'Forget my voice', onclick: () => N.call('voiceid-clear') }) : '');
     if (s.enrolled) acts.append(el('div', { style: 'margin-top:10px;width:100%' }, el('span', { class: 'muted', text: 'How strict: ' }), seg('voiceIdStrict', [['relaxed', 'Relaxed'], ['normal', 'Normal'], ['strict', 'Strict']], 'normal')));
   }
   N.onChange((c, area) => { if (area === 'session' && c.voiceEnrol) { const e = c.voiceEnrol.newValue || {}; if (e.done) enrolling = false; draw(e); } else if (c.voicePrint || c.voiceIdOn) draw(); });

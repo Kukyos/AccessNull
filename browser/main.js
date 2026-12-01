@@ -1,7 +1,8 @@
 // Novella (formerly AccessNull): a browser built around Nova. Electron main process.
 // Nova's brain is the same code as the extension (extension/background.js + agent.js); this file gives it a
-// `chrome` it can talk to (tabs, storage, messaging, screenshots), her ears (Speko streaming speech-to-text)
+// `chrome` it can talk to (tabs, storage, messaging, screenshots), her ears (ElevenLabs realtime speech-to-text)
 // and her voice (ElevenLabs), and draws the window: Nova's voice line on top, the page below.
+import * as electron from 'electron';
 import { app, BaseWindow, WebContentsView, ipcMain, session, shell as desktop, Notification, safeStorage, screen, systemPreferences, Menu, clipboard, dialog } from 'electron';
 import * as extensions from './extensions.js';
 import * as vault from './vault.js';
@@ -45,11 +46,15 @@ app.userAgentFallback = UA; // sites (WhatsApp, Google) turn away browsers they 
 // the profile keeps its old folder name: cookies, saved logins, extensions and settings live there (renamed to Novella 30 Nov 2026)
 app.setPath('userData', path.join(app.getPath('appData'), 'AccessNull'));
 app.setName('Novella');
-app.setAppUserModelId?.('Novella.Nova');
+const APP_ID = process.argv.includes('--building') ? 'Novella.Building' : 'Novella.Nova'; // the two desktop launchers get separate taskbar buttons
+app.setAppUserModelId?.(APP_ID);
 const keyring = linuxPasswordStore(process.platform, process.env, app.commandLine.getSwitchValue('password-store'));
 if (keyring) app.commandLine.appendSwitch('password-store', keyring); // must be set before the app is ready
 // automated runs get their own profile, so tests never touch the user's logins or settings
-if (process.env.NOVA_QUIET || process.env.NOVA_DEBUG) app.setPath('userData', app.getPath('userData') + '-test'); // its own taskbar entry and icon, not Electron's
+if (process.env.NOVA_PROFILE) app.setPath('userData', process.env.NOVA_PROFILE); // tests: a throwaway profile, e.g. a true first run
+else if (process.env.NOVA_QUIET || process.env.NOVA_DEBUG) app.setPath('userData', app.getPath('userData') + '-test'); // its own taskbar entry and icon, not Electron's
+// the NovellaBuilding launcher (live dev source) keeps its own profile, so testing never touches the stable demo profile
+else if (process.argv.includes('--building')) app.setPath('userData', app.getPath('userData') + '-building');
 // tests: feed a WAV file in as the microphone
 if (process.env.NOVA_FAKE_MIC) {
   app.commandLine.appendSwitch('use-fake-device-for-media-stream');
@@ -58,7 +63,13 @@ if (process.env.NOVA_FAKE_MIC) {
 
 let win, shell, side, ticker, shellH = 150, shellSide = 0, sheetOpen = false, fullTab = null, sideH = 0, sideW = 0, tickerH = 0; // shellSide: width of the tab sidebar (0 = tabs on top); tickerH: the transcript drawer, 0 when hidden
 const SIDE_W = 340; // the floating task pills, top right over the page // fullTab: a page showing a video full screen
-const log = (...a) => process.env.NOVA_DEBUG && console.log('[nova]', ...a);
+// the NovellaBuilding launcher also writes its log to <profile>/debug.log, so a failed try at home can be read afterwards
+const LOG_FILE = process.argv.includes('--building') && !process.env.NOVA_PROFILE ? path.join(app.getPath('userData'), 'debug.log') : null;
+const log = (...a) => {
+  if (process.env.NOVA_DEBUG) console.log('[nova]', ...a);
+  if (LOG_FILE) fs.appendFile(LOG_FILE, `${new Date().toLocaleTimeString('en-IN', { hour12: false })} ${a.map(x => typeof x === 'string' ? x : JSON.stringify(x)).join(' ')}
+`, () => {});
+};
 
 // ---------- storage: chrome.storage.local in a JSON file, session in memory ----------
 // encrypted at rest with the computer's login (safeStorage: DPAPI on Windows, Keychain on macOS, the keyring on Linux): memory, history and settings are unreadable to other accounts
@@ -296,7 +307,7 @@ function layout() {
     if (on) { v.setBounds(appRect); win.contentView.addChildView(v); }
   }
   // the transcript drawer slides over the top of the page (never pushing it down), only while someone is talking
-  const showTicker = ticker && !full && tickerH > 0;
+  const showTicker = ticker && !full && tickerH > 0 && areas.local.setupDone;
   ticker?.setVisible(!!showTicker);
   if (showTicker) { ticker.setBounds({ x: r.x, y: r.y, width: r.width, height: tickerH }); win.contentView.addChildView(ticker); }
   // task pills dock on the right edge of the page; the view is exactly the pills' size, so the rest of the page stays clickable
@@ -422,6 +433,7 @@ globalThis.chrome = {
   action: { onClicked: event(clickListeners) },
   // what only a browser can do for her: real key presses, true full screen, her own dashboard
   nova: {
+    exec: code => runCode(code),
     extensions: { install: extensions.install, check: extensions.check, list: extensions.list, remove: extensions.remove },
     groups: (op, name, tabId) => groupOp(op, name, tabId),
     browser: (op, arg, tabId) => features.run(op, arg, tabs.find(x => x.id === tabId)?.view.webContents),
@@ -519,8 +531,45 @@ ipcMain.handle('to-brain', (e, msg) => toBrain(msg, { tab: tabOf(e.sender) && in
 ipcMain.handle('storage-get', (_e, name, keys) => areas[name] && area(name).get(keys));
 ipcMain.handle('storage-set', (_e, name, obj) => areas[name] && area(name).set(obj));
 
+// ---------- exec: Nova's free hand. The planner writes JavaScript that runs here, in the browser's main process, with the
+// browser's own parts in scope, so anything the user could do (and more) she can work out and do herself, then check it worked.
+// Secrets stay out of reach: her output goes back into the prompt, so keys, the password vault and the encrypted store must never be readable.
+// ponytail: a deny-list, not a sandbox; the security audit decides what she keeps
+const SECRET = /keys\.local\.json|vault\.bin|nova-storage|airouter|elevenlabs|\.env\b|Login Data|Cookies|Local State|safeStorage/i;
+const guard = (obj, name) => new Proxy(obj, { get(t, k) {
+  const v = t[k];
+  if (typeof v !== 'function') return v;
+  return (...a) => { if (a.some(x => SECRET.test(String(x?.href || x)))) throw new Error(`${name}.${String(k)}: that file holds secrets and is off limits`); return v.apply(t, a); };
+} });
+const { safeStorage: _s, ...electronSafe } = electron; // the one part that decrypts the user's secrets
+async function runCode(code = '') {
+  const tabInfo = t => t && { id: t.id, url: t.view.webContents.getURL(), title: t.view.webContents.getTitle(), active: t.id === activeId, private: !!t.private };
+  const ctx = {
+    electron: electronSafe, app, session, webContents: electron.webContents, ses: session.fromPartition('persist:nova'),
+    tabs: () => tabs.map(tabInfo), activeTab: () => tabInfo(active()),
+    wc: (id = activeId) => tabs.find(t => t.id === id)?.view.webContents, // a tab's webContents: wc().executeJavaScript(...) runs code in the page
+    page: (js, id = activeId) => tabs.find(t => t.id === id)?.view.webContents.executeJavaScript(String(js), true),
+    newTab, closeTab, selectTab: select,
+    settings: Object.fromEntries(Object.entries(areas.local).filter(([k]) => !/key|secret|token|password|voicePrint/i.test(k))), setSettings: obj => area('local').set(obj),
+    extensions, features, fetch: (u, o) => /^(https?|data):/i.test(String(u?.url || u)) ? netFetch(u, o) : Promise.reject(new Error('fetch: only http(s) addresses')), // nova-ext: and file: hold the keys
+    fs: guard(fs, 'fs'), fsp: guard(fs.promises, 'fs.promises'), path, userData: app.getPath('userData'), downloads: app.getPath('downloads'),
+    sleep: ms => new Promise(r => setTimeout(r, ms)), log,
+  };
+  if (SECRET.test(code)) return { ok: false, error: 'that code touches secrets (keys, the password vault, cookies), which are off limits' };
+  log('exec', code.slice(0, 300).replace(/\s+/g, ' '));
+  try {
+    const AsyncFunction = (async () => {}).constructor;
+    const v = await Promise.race([new AsyncFunction(...Object.keys(ctx), code)(...Object.values(ctx)), new Promise((_, no) => setTimeout(() => no(new Error('timed out after 60 s')), 60000))]);
+    let out;
+    try { out = typeof v === 'string' ? v : JSON.stringify(v, (k, x) => (typeof x === 'bigint' ? String(x) : x)); } catch { out = String(v); }
+    out = out === undefined ? 'undefined (return a value to see it)' : out;
+    if (SECRET.test(out)) out = out.replace(/\S*(keys\.local\.json|vault\.bin)\S*/gi, '[secret]');
+    return { ok: true, did: `ran code → ${out.slice(0, 160)}`, value: out.length > 4000 ? out.slice(0, 4000) + '… (cut at 4000 characters)' : out };
+  } catch (e) { return { ok: false, error: `${e.name}: ${e.message}` }; }
+}
+
 // ---------- voice out: ElevenLabs (key stays here), played by the voice line so the mic's echo cancelling hears it ----------
-let voiceQueue = Promise.resolve(), playId = 0, hushed = 0;
+let voiceQueue = Promise.resolve(), playId = 0, hushed = 0, saying = ''; // saying: the line playing now, so the user's words can cut it off
 const played = new Map();
 ipcMain.on('played', (_e, id) => { played.get(id)?.(); played.delete(id); ticker?.webContents.send('ticker', { kind: 'nova-end', id }); });
 // ElevenLabs gives a start time per character; the ticker wants one per word
@@ -541,10 +590,11 @@ function speak(text, settings = {}) {
   voiceQueue = voiceQueue.then(async () => {
     if (gen !== hushed || !text) return;
     let audio = null, words = null, align = null;
-    if (settings.elevenKey) {
+    // automated test runs (NOVA_DEBUG / NOVA_QUIET) use the free system voice: ElevenLabs credits are only spent when a person runs Novella
+    if (settings.elevenKey && !process.env.NOVA_DEBUG && !process.env.NOVA_QUIET) {
       try {
         // with-timestamps: the same voice, plus when each character is spoken, so the ticker shows each word as she says it
-        const res = await netFetch(`https://api.elevenlabs.io/v1/text-to-speech/${settings.voiceId || 'EXAVITQu4vr4xnSDxMaL'}/with-timestamps?output_format=mp3_44100_128`, {
+        const res = await netFetch(`https://api.elevenlabs.io/v1/text-to-speech/${settings.voiceId || 'cgSgspJ2msm6clMCkdW9'}/with-timestamps?output_format=mp3_44100_128`, {
           method: 'POST', headers: { 'Content-Type': 'application/json', 'xi-api-key': settings.elevenKey },
           body: JSON.stringify({ text, model_id: 'eleven_flash_v2_5' }),
         });
@@ -558,13 +608,13 @@ function speak(text, settings = {}) {
     if (gen !== hushed) return;
     const id = ++playId;
     ticker?.webContents.send('ticker', { kind: 'nova', id, text, words, rate: settings.rate || 1 });
-    duck(true);
+    duck(true); saying = text;
     await new Promise(resolve => {
       played.set(id, resolve);
       shell.webContents.send('play', { id, audio, text, align, rate: settings.rate || 1, lang: settings.lang || 'en-IN' });
       setTimeout(resolve, Math.max(60000, (text.length * 130) / (settings.rate || 1))); // only a safety net: about twice as long as the text takes to say
     });
-    duck(false);
+    duck(false); saying = '';
   }).catch(() => {});
   return voiceQueue;
 }
@@ -608,11 +658,13 @@ function named(text) {
   return rest == null ? text : `${name}, ${rest}`;
 }
 
-// ---------- ears: Speko streaming speech-to-text, one socket kept open while listening ----------
-const SPEKO_LANG = { 'en-IN': 'en', 'hi-IN': 'hi', 'ta-IN': 'ta', 'kn-IN': 'kn', 'te-IN': 'te' };
+// ---------- ears: ElevenLabs realtime speech-to-text (Scribe), one socket kept open while listening ----------
+const EARS_LANG = { 'en-IN': 'en', 'hi-IN': 'hi', 'ta-IN': 'ta', 'kn-IN': 'kn', 'te-IN': 'te' };
 const ears = {
   on: false, ws: null, ready: false, lang: 'en', backlog: [],
-  async key() { return (await (await globalThis.fetch('nova-ext:keys.local.json')).json()).spekoKey; },
+  async key() { return (await (await globalThis.fetch('nova-ext:keys.local.json')).json()).elevenKey; },
+  // raw 16 kHz PCM from the mic goes out as base64 JSON chunks; we commit ourselves when the voice line hears the user stop
+  send(b) { this.ws.send(JSON.stringify({ message_type: 'input_audio_chunk', audio_base_64: Buffer.from(b).toString('base64'), commit: false, sample_rate: 16000 })); },
   async listen(on) {
     this.on = on;
     // macOS asks the user once, for the whole app; without it the microphone opens but hears only silence
@@ -621,7 +673,7 @@ const ears = {
     if (this.on !== on) return; // switched again while macOS was asking
     shell?.webContents.send('mic', on);
     if (!on) return this.close();
-    this.lang = SPEKO_LANG[(await area('local').get('lang')).lang || 'en-IN'] || 'en';
+    this.lang = EARS_LANG[(await area('local').get('lang')).lang || 'en-IN'] || 'en';
     if (wakeMissing) caption({ kind: 'error', text: 'Her name is being listened for online: the on-device wake word isn\'t installed (run npm run fetch-model in nova).' });
     if (gateOpen()) this.open();
   },
@@ -631,22 +683,21 @@ const ears = {
     const key = await this.key().catch(() => '');
     if (this.opening !== turn) return;
     this.opening = null;
-    if (!key) return caption({ kind: 'error', text: 'Add a Speko key to hear you.' });
-    const ws = (this.ws = new WebSocket('wss://router.speko.dev/v1/stt/stream', { headers: { Authorization: `Bearer ${key}`, 'Idempotency-Key': `nova-${Date.now()}-${Math.random().toString(36).slice(2)}` } }));
+    if (!key) return caption({ kind: 'error', text: 'Add an ElevenLabs key to hear you.' });
+    const ws = (this.ws = new WebSocket(`wss://api.elevenlabs.io/v1/speech-to-text/realtime?model_id=scribe_v3_live&audio_format=pcm_16000&language_code=${this.lang}&keyterms=${encodeURIComponent(areas.local.name || 'Nova')}`, { headers: { 'xi-api-key': key } }));
     this.ready = false;
-    ws.on('open', () => ws.send(JSON.stringify({
-      type: 'session.configure',
-      routing: this.lang === 'en' ? { mode: 'explicit', model: 'soniox/stt-rt-v6' } : { mode: 'auto', objective: 'latency' },
-      audio: { encoding: 'pcm_s16le', sample_rate_hz: 16000, channels: 1 }, language: this.lang,
-    })));
+    // a session that never says it's started would hold every word in the backlog forever
+    clearTimeout(this.readyTimer);
+    this.readyTimer = setTimeout(() => this.ws === ws && !this.ready && this.recycle('no session_started after 8 s'), 8000);
     ws.on('message', (d, bin) => {
       if (bin) return;
       const m = JSON.parse(d);
-      if (m.type !== 'usage.updated') log('ears <-', m.type, (m.text || '').slice(0, 80));
-      if (m.type === 'session.ready' && this.ws === ws) { this.ready = true; log('ears ready', JSON.stringify(m.route)); for (const b of this.backlog.splice(0)) ws.send(b); }
-      else if (m.type === 'transcript.delta') { this.partial = (this.partial || '') + ' ' + m.text; caption({ kind: 'partial', text: this.heardSoFar(m.text) }); }
-      else if (m.type === 'transcript.final') this.final(m.text);
-      else if (m.type === 'error') log('ears error', JSON.stringify(m).slice(0, 200));
+      const t = m.message_type;
+      if (t !== 'partial_transcript' || m.text) log('ears <-', t, (m.text || '').slice(0, 80));
+      if (t === 'session_started' && this.ws === ws) { this.ready = true; log('ears ready', m.session_id || ''); for (const b of this.backlog.splice(0)) this.send(b); }
+      else if (t === 'partial_transcript') { if (m.text) { this.partial = m.text; caption({ kind: 'partial', text: this.heardSoFar(m.text) }); bargeIn(m.text); } } // later partials replace earlier ones
+      else if (t === 'committed_transcript') this.final(m.text);
+      else if (/error/.test(t || '')) log('ears error', JSON.stringify(m).slice(0, 200));
     });
     ws.on('close', () => { if (this.ws !== ws) return; this.ws = null; this.ready = false; if (this.on && gateOpen()) setTimeout(() => this.on && gateOpen() && this.open(), 400); }); // leases expire: reconnect
     ws.on('error', e => log('ears socket', e.message));
@@ -654,6 +705,9 @@ const ears = {
   // providers send finals in pieces; one utterance = everything final until the voice line says the user stopped
   utter: '', heardSoFar(delta) { return named((this.utter + ' ' + delta).trim()); },
   final(text) {
+    // our commit can beat the recogniser to the last words: an empty final while the preview has words means those words
+    if (!text?.trim()) text = this.partial;
+    this.partial = '';
     if (text?.trim()) this.utter = (this.utter + ' ' + text.trim()).trim();
     caption({ kind: 'partial', text: named(this.utter) });
     if (this.committed && this.utter) this.flush();
@@ -664,16 +718,47 @@ const ears = {
     clearTimeout(this.flushTimer);
     if (!text) return;
     caption({ kind: 'heard', text: named(text) });
+    if (setupLive()) return area('session').set({ setupHeard: { text, t: Date.now() } });
     toBrain({ type: 'heard', text });
   },
-  close() { const ws = this.ws; this.ws = this.opening = null; this.ready = false; try { ws?.send(JSON.stringify({ type: 'session.close' })); } catch {} try { ws?.close(); } catch {} },
+  // what the user used to do by hand with the mic button: a new microphone stream and a new session
+  recycle(why) {
+    log('ears stuck, starting fresh:', why);
+    this.close();
+    shell?.webContents.send('mic', false);
+    setTimeout(() => { if (!this.on) return; shell?.webContents.send('mic', true); if (gateOpen()) this.open(); }, 300);
+  },
+  close() { clearTimeout(this.readyTimer); const ws = this.ws; this.ws = this.opening = null; this.ready = false; try { ws?.close(); } catch {} },
 };
+// Barge-in: the user talking over her cuts her off, like talking over a person. Her own voice leaking into the mic
+// comes back in her words, so it never counts; her name or three words of the user's own do.
+// ponytail: a TV talking over her while the gate is open can cut her off too; voice ID (if on) already filters it
+function bargeIn(heard) {
+  if (!saying) return;
+  const words = x => String(x).toLowerCase().split(/[^\p{L}\p{M}\p{N}']+/u).filter(w => w.length > 1);
+  const own = new Set(words(saying)), mine = words(heard).filter(w => !own.has(w));
+  if (addressedFn?.(heard, areas.local.name || 'Nova') == null && mine.length < 3) return;
+  log('barge-in: the user talked over her', JSON.stringify(heard.slice(0, 60)));
+  hush();
+}
 // ---------- the mic gate: with the name gate on, audio stays on this computer until the local wake word hears her name ----------
 // It stays open while she talks, works, waits for a yes/no, and for 10 s after (follow-ups need no name), then hangs up.
 // ponytail: if the wake model fails to load she streams as before (logged); fail-closed would leave a blind user with no assistant
 let wake = null;
 const gate = { until: 0, ring: [] };
+// ---------- first-run setup: the welcome page holds her ears, no name needed, and gets what was heard (it matches answers to its own buttons) ----------
+const setupVoice = { wc: null, was: false };
+const setupLive = () => setupVoice.wc && !setupVoice.wc.isDestroyed() && /welcome\.html/.test(setupVoice.wc.getURL());
+function setupListen(wc, on) {
+  if (on) {
+    if (!setupLive()) { setupVoice.was = ears.on; wc.once('destroyed', () => setupVoice.wc === wc && setupListen(wc, false)); wc.on('did-navigate', () => setupVoice.wc === wc && setupListen(wc, false)); }
+    setupVoice.wc = wc;
+    if (ears.on) ears.open(); else ears.listen(true);
+  } else if (setupVoice.wc) { setupVoice.wc = null; if (!setupVoice.was) ears.listen(false); }
+  return true;
+}
 function gateOpen() {
+  if (setupLive()) return true;
   if (!wake || (areas.local.wake || 'on') !== 'on') return true;
   const a = globalThis.__accessnull, s = a?.state();
   if (a?.busy() || s?.running || s?.pending) { if (process.env.NOVA_DEBUG && Date.now() >= gate.until) log('gate held open', JSON.stringify({ busy: a.busy(), running: s.running, pending: s.pending })); gate.until = Math.max(gate.until, Date.now() + 10000); }
@@ -700,14 +785,14 @@ function hear(b) {
     return wake.feed(new Int16Array(b.buffer.slice(b.byteOffset, b.byteOffset + b.length)));
   }
   gate.wasOpen = true;
-  if (ears.ready && ears.ws?.readyState === 1) ears.ws.send(b);
+  if (ears.ready && ears.ws?.readyState === 1) ears.send(b);
   else { ears.backlog.push(b); ears.backlog.splice(0, ears.backlog.length - 40); if (!ears.ws) ears.open(); }
 }
 function endUtterance() {
-  log('utterance end');
+  log('utterance end', gateOpen() ? '' : '(her name was not heard, so nothing was sent)');
   if (!ears.ws || ears.ws.readyState !== 1) return;
   ears.committed = true;
-  ears.ws.send(JSON.stringify({ type: 'input.commit' }));
+  ears.ws.send(JSON.stringify({ message_type: 'input_audio_chunk', audio_base_64: '', commit: true, sample_rate: 16000 }));
   clearTimeout(ears.flushTimer);
   ears.flushTimer = setTimeout(() => ears.flush(), 1200); // a commit always gets a final; this is only a safety net
 }
@@ -884,7 +969,7 @@ async function dashOp(m) {
     return true;
   }
   if (m.op === 'transcripts') return desktop.openPath(path.join(app.getPath('userData'), 'transcripts'));
-  if (m.op === 'models') { const k = keysFile(); return { quick: k.model, careful: k.smartModel, vision: k.visionModel, voice: 'ElevenLabs Sarah', ears: 'Speko streaming (Soniox)' }; }
+  if (m.op === 'models') { const k = keysFile(); return { quick: k.model, careful: k.smartModel, vision: k.visionModel, voice: 'ElevenLabs Jessica', ears: 'ElevenLabs Scribe realtime' }; }
 }
 function openSheet(which) { shell?.webContents.send('open-sheet', which); }
 
@@ -1053,7 +1138,9 @@ ipcMain.handle('internal', async (e, m) => {
     case 'ext-list': return session.fromPartition('persist:nova').extensions.getAllExtensions().map(e => ({ id: e.name, name: e.name, version: e.version }));
     case 'ext-remove': return extensions.remove(m.id);
     case 'import': return importBookmarks(m.from);
-    case 'setup-done': { await area('local').set({ setupDone: true }); if (t) t.view.webContents.loadURL(START); return true; }
+    case 'setup-voice': return setupListen(e.sender, !!m.on);
+    case 'speak': return speakAs(String(m.text || '').slice(0, 300));
+    case 'setup-done': { const first = !areas.local.setupDone; setupListen(e.sender, false); await area('local').set({ setupDone: true }); if (first) { shell.webContents.send('setup', false); if (!process.env.NOVA_QUIET) commandListeners.forEach(f => f('toggle-listen')); } if (t) t.view.webContents.loadURL(START); return true; }
     case 'dash': return dashOp(m.data || {});
     case 'version': return app.getVersion();
     case 'voiceid-start': return enrolStart();
@@ -1106,6 +1193,8 @@ app.whenReady().then(async () => {
   await extensions.loadAll(); // before the first tab, so content scripts reach it
   win = new BaseWindow({ width: 1440, height: 900, minWidth: 720, minHeight: 480, title: 'Novella', icon: path.join(HERE, process.platform === 'win32' ? 'icon.ico' : 'icon.png'), ...(process.platform === 'darwin' && { trafficLightPosition: { x: 16, y: 19 } }),
     titleBarStyle: 'hidden', titleBarOverlay: { color: '#0B0B0D', symbolColor: '#F4F4EF', height: 52 }, backgroundColor: '#141418' }); // Street colours until the shell sends the theme's
+  // an app ID no shortcut carries leaves Windows guessing the taskbar icon (a blank page): name it here
+  if (process.platform === 'win32') win.setAppDetails?.({ appId: APP_ID, appIconPath: path.join(HERE, 'icon.ico'), relaunchDisplayName: process.argv.includes('--building') ? 'NovellaBuilding' : 'Novella' });
   shell = new WebContentsView({ webPreferences: { preload: path.join(HERE, 'shell-preload.cjs'), contextIsolation: true, sandbox: true } });
   shell.setBackgroundColor('#00000000');
   shell.webContents.on('before-input-event', (e, input) => keys(e, input));
@@ -1148,7 +1237,8 @@ app.whenReady().then(async () => {
   else if (restore.length && startup === 'restore') { restore.forEach((u, k) => newTab(u, { activate: k === 0 })); select(tabs[0].id); }
   else newTab(asked || (startup === 'site' && /^https?:/.test(areas.local.startupUrl || '') ? areas.local.startupUrl : START));
   shell.webContents.send('boot', { splash: !quiet && areas.local.vibe !== 'calm' });
-  if (!process.env.NOVA_QUIET) setTimeout(() => commandListeners.forEach(f => f('toggle-listen')), 600);
+  if (!process.env.NOVA_QUIET && areas.local.setupDone) setTimeout(() => commandListeners.forEach(f => f('toggle-listen')), 600); // first run: the welcome page does the talking
+  if (!areas.local.setupDone) shell.webContents.send('setup', true); // first run: only the welcome page, no browser around it until setup ends
 });
 app.on('window-all-closed', () => app.quit());
 app.on('will-quit', () => { if (persistTimer) { clearTimeout(persistTimer); saveStore(); } }); // the last change before quitting isn't lost

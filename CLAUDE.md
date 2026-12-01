@@ -5,9 +5,16 @@ Repo layout (since 1 Dec 2026), one folder per job:
 - `site/` product website (static). Owner: Praneet.
 - `extension/` Nova's brain, shared by the browser and the Chrome extension.
 - `docs/` every doc. Keep them all; `docs/team/BUGS.md` is the bug log for the alpha build.
-- `dist/` (git-ignored) dev build. Double-click `build.cmd` at the root, then run **`dist\Novella\Novella.exe`**.
+- `dist/` (git-ignored) packaged build. Double-click `build.cmd` at the root to make **`dist\Novella\Novella.exe`**. Day-to-day, Armaan tests through the NovellaBuilding launcher (below), not this.
 
-Releases: cut a GitHub release **only from a build Armaan has approved in chat**. Tag `vX.Y.Z-alpha` or `-beta` as a pre-release and attach the zipped `dist/Novella`. Day-to-day testing uses the dev build, never a release. Current tester build: `v0.3.0-alpha`.
+## Two launchers on Armaan's desktop (since 1 Dec 2026)
+Both are shortcuts with the winking chibi icon (`browser/icon.ico`), on the Desktop and in the Start menu.
+- **Novella** = the stable build, the one to show a judge who turns up unannounced. Minimal errors. Runs `%LOCALAPPDATA%\Programs\Novella\Novella.exe`, profile `%APPDATA%\AccessNull`. Only changes when Armaan says the dev build is good enough.
+- **NovellaBuilding** = the live dev source, for testing fixes and iterating. Runs `browser\node_modules\electron\dist\electron.exe "<repo>\browser" --building`, so every saved edit shows on its next launch. `--building` gives it its own profile, `%APPDATA%\AccessNull-building`, so testing never touches the stable profile. Delete that folder to see the first-run walkthrough again.
+- **Testing without spending Armaan's credits:** run test instances with `NOVA_DEBUG=1` (or `NOVA_QUIET=1`). Nova then speaks with the free system voice, never ElevenLabs. `NOVA_PROFILE=<folder>` gives a throwaway profile, e.g. for a true first run. Never test on his open NovellaBuilding window or its profile.
+- **Promote** (only when Armaan approves the dev build as stable): close Novella, run `build.cmd`, then `robocopy dist\Novella "%LOCALAPPDATA%\Programs\Novella" /MIR`. The shortcut takes its icon from inside the build, so it survives the copy.
+
+Releases: cut a GitHub release **only from a build Armaan has approved in chat**. Tag `vX.Y.Z-alpha` or `-beta` as a pre-release and attach the zipped `dist/Novella`. Day-to-day testing uses the dev build, never a release. Current tester build: `v0.4.0-alpha`.
 
 - `extension/`: **AccessNull**, the browser agent. wHACKiest 2026 Track 2 entry (Team null: A M Armaan). Chrome/Edge MV3, plain JS ES modules, **no build step, no dependencies**. Load unpacked.
 - `browser/`: **Novella** (the browser, renamed from AccessNull on 30 Nov 2026; Nova is its assistant), Electron 45 shell built around Nova. `main.js` gives the extension's `background.js`/`agent.js` a `chrome` shim (tabs, storage, messaging, capture), Speko streaming speech-to-text (ears) and ElevenLabs (voice). `page-preload.cjs` loads `content.js` into every page, and gives Novella's own pages (`browser/pages/`, addressed `nova://settings|history|downloads|bookmarks|welcome|start`) their `window.novella` door. `shell.*` = the whole frame: tabs, toolbar, bookmarks bar, sidebar (rail + panels + web apps), find bar, splash, sheets; it reports `#hole` and main puts the page view there. `theme.css` = the themes (Mono default, Neon = `street`, Day, Classic), shared by the shell and the pages. `chibi.*` = Nova's full-body rig. Run `npm start` in `browser/`.
@@ -20,14 +27,14 @@ Releases: cut a GitHub release **only from a build Armaan has approved in chat**
 - `extension/agent.js`: loop, planner + vision calls (Groq), safety gate (`IRREVERSIBLE`, `needsConfirm`), offline matcher (`matchLabel`), snapshot compaction, tab plumbing
 - `extension/background.js`: the brain in the service worker: routing what was heard, quick commands, confirm/ask, pill state, `trace` in storage.session. `self.__accessnull` exposes hooks for DevTools / the demo recorder.
 - `extension/content.js`: glass pill (shadow DOM), speech recognition, snapshot, marks, actions (incl. batch `fill`), React-safe `setValue`, `isSecret`. Must stay stateless (asks the brain with `hello` on load).
-- `extension/offscreen.js` + `voice.js`: voice out (ElevenLabs → browser fallback)
+- `extension/offscreen.js` + `voice.js`: voice out (ElevenLabs â†’ browser fallback)
 - `extension/options.*`: settings page. `extension/keys.local.json` (git-ignored) holds default keys.
 - `docs/ARCHITECTURE.md`: how it works. Update it when behaviour changes.
 - `docs/ROADMAP.md`: done / hack day / later. Tick items as they land.
 
 ## Checks (run before committing)
 - `cd extension && node test.mjs`: matcher, gate, parser, compact format
-- `cd extension && python -m http.server 8765` → open `http://localhost:8765/test.html`, title must be `ALL PASS`
+- `cd extension && python -m http.server 8765` â†’ open `http://localhost:8765/test.html`, title must be `ALL PASS`
 - `node --check extension/*.js`
 - Loading the real extension headed: playwright-core + Edge with `--load-extension` (Chrome stable no longer honours that flag)
 

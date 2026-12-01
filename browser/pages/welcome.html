@@ -38,13 +38,25 @@ html, body { height: 100%; overflow: hidden; }
 .btn { padding: 12px 22px; font-size: 17px; }
 .ghost { border: 0; background: none; color: var(--muted); text-decoration: underline; cursor: pointer; font-size: 16px; }
 .mini { margin-top: 14px; color: var(--muted); }
+.say { margin: 18px 0 0; font-size: 20px; font-weight: 700; } .say q { background: var(--wash); border-radius: 8px; padding: 1px 8px; quotes: "“" "”"; }
+/* moving between steps: the old question slides out, the next one slides in (direction follows Next or Back) */
+.q { --dir: 1; } .q.leave { opacity: 0; transform: translateX(calc(var(--dir) * -40px)); transition: opacity .18s ease-in, transform .18s ease-in; }
+.q.enter { animation: step-in .42s cubic-bezier(.2, .9, .3, 1.15); } .q.enter #body > * { animation: step-in .5s .08s cubic-bezier(.2, .9, .3, 1.1) backwards; }
+@keyframes step-in { from { opacity: 0; transform: translateX(calc(var(--dir) * 48px)); } }
+.calm .q.leave, .calm .q.enter, .calm .q.enter #body > * { transition-duration: .12s; animation: fade .2s; transform: none; } @keyframes fade { from { opacity: 0; } }
+@media (prefers-reduced-motion: reduce) { .q.leave, .q.enter, .q.enter #body > * { transition: none; animation: none; transform: none; } }
+.viz { margin-top: 26px; max-width: 900px; display: grid; gap: 12px; }
+.viz canvas { width: 100%; height: 120px; display: block; }
+.viz .row { display: flex; flex-wrap: wrap; align-items: center; gap: 12px; }
+.viz select { height: 44px; font-size: 16px; max-width: 100%; }
+.viz .heard { font-size: 20px; font-weight: 700; }
 </style>
 </head>
 <body>
 <div class="walk">
   <div class="left"><div class="steps" id="steps"></div><div class="nova" id="nova" aria-hidden="true"></div></div>
   <div class="right">
-    <div class="q" aria-live="polite"><div class="bubble"><h1 class="display" id="h"></h1><p id="p"></p></div><div id="body"></div></div>
+    <div class="q" aria-live="polite"><div class="bubble"><h1 class="display" id="h"></h1><p id="p"></p></div><p class="say" id="hint"></p><p class="mini" id="you" role="status"></p><div id="body"></div></div>
     <div class="foot">
       <button class="ghost" id="skip">Skip setup and use the plain default</button><span class="grow"></span>
       <button class="btn" id="back">Back</button><button class="btn go" id="next">Next</button>
@@ -54,7 +66,7 @@ html, body { height: 100%; overflow: hidden; }
 <script src="common.js"></script>
 <script src="../chibi.js"></script>
 <script>
-const ACCENTS = [['', 'Plain', '#FFFFFF'], ['#D4FF2A', 'Neon lime'], ['#FFD400', 'Yellow'], ['#FF7A1A', 'Orange'], ['#FF3B8D', 'Pink'], ['#A66BFF', 'Purple'], ['#4D8BFF', 'Blue'], ['#2AD4FF', 'Cyan'], ['#3DFF8B', 'Green']];
+const ACCENTS = [['ink', 'Plain', 'var(--ink)'], ['#D4FF2A', 'Neon lime'], ['#FFD400', 'Yellow'], ['#FF7A1A', 'Orange'], ['#FF3B8D', 'Pink'], ['#A66BFF', 'Purple'], ['#4D8BFF', 'Blue'], ['#2AD4FF', 'Cyan'], ['#3DFF8B', 'Green']];
 const rig = Chibi.mount($('#nova'), { mode: 'preview' });
 let st = {}, step = 0;
 // a choice that writes a setting the moment you click it: the browser around this page changes straight away
@@ -89,25 +101,166 @@ const STEPS = [
     body: () => voiceIdWidget() },
   { name: 'Done', h: 'All set!', p: keyName('Press Alt+Shift+A') + ' or the round button to talk. Try: “Nova, play lofi on YouTube”, “book a bus to Chennai”, “make the text bigger”.', body: () => null },
 ];
-function go(d) { step = Math.max(0, Math.min(STEPS.length - 1, step + d)); draw(); }
+// ---------- the voice intro: a live mic visualizer, a mic picker until it hears something, then your name by voice ----------
+const ASK = 'Welcome to Nova. Could you begin by saying, my name is, and then your name?';
+const VOICE_STEP = { h: 'Welcome to Nova.', p: 'Could you begin by saying your name?' };
+const STOP = new Set(['the', 'and', 'you', 'your', 'my', 'me', 'on', 'off', 'from', 'like', 'with', 'nothing', 'extra']);
+let voice = true, asking = true, herLine = ''; // asking: she's talking (or just stopped), so the mic may be hearing her own voice
+const pm = { stream: null, ctx: null, an: null, raf: 0, loud: 0, heard: false };
+const canvas = el('canvas', { 'aria-hidden': 'true' }), pick = el('select', { 'aria-label': 'Microphone' }), heardLine = el('p', { class: 'heard', role: 'status', text: 'Listening…' });
+const pickRow = el('div', { class: 'row' }, el('span', { class: 'mini', text: "Can't see the bars move? Pick your microphone:" }), pick);
+const voiceBox = el('div', { class: 'viz' }, canvas, heardLine, pickRow, el('div', { class: 'row' }, el('button', { class: 'btn', text: 'No voice for now', onclick: noVoice })));
+async function listMics() {
+  const mics = (await navigator.mediaDevices.enumerateDevices()).filter(d => d.kind === 'audioinput');
+  const cur = pm.stream?.getAudioTracks()[0]?.getSettings().deviceId;
+  pick.replaceChildren(...mics.map((d, i) => el('option', { value: d.deviceId, text: d.label || `Microphone ${i + 1}` })));
+  if (cur) pick.value = cur;
+}
+async function startPageMic() {
+  stopPageMic();
+  try {
+    pm.stream = await navigator.mediaDevices.getUserMedia({ audio: { deviceId: st.micDevice ? { ideal: st.micDevice } : undefined } });
+  } catch { heardLine.textContent = "I can't open a microphone. Pick another one, or use “No voice for now”."; pickRow.hidden = false; return listMics(); }
+  pm.ctx = new AudioContext(); pm.an = pm.ctx.createAnalyser(); pm.an.fftSize = 1024;
+  pm.ctx.createMediaStreamSource(pm.stream).connect(pm.an);
+  pm.heard = false; pm.loud = 0; pickRow.hidden = false; heardLine.textContent = 'Listening…';
+  listMics();
+  const wave = new Uint8Array(pm.an.fftSize), bars = 48;
+  const frame = () => {
+    pm.an.getByteTimeDomainData(wave);
+    let sum = 0; for (const v of wave) sum += ((v - 128) / 128) ** 2;
+    const rms = Math.sqrt(sum / wave.length);
+    // ~0.2 s of real sound: the mic works, so the picker can go
+    if (!asking && !pm.heard && (pm.loud = rms > 0.03 ? pm.loud + 1 : 0) > 12) { pm.heard = true; pickRow.hidden = true; if (!st.userName) heardLine.textContent = 'I can hear you.'; }
+    const w = canvas.width = canvas.clientWidth * devicePixelRatio, h = canvas.height = canvas.clientHeight * devicePixelRatio, g = canvas.getContext('2d');
+    g.fillStyle = getComputedStyle(document.body).getPropertyValue('--ink').trim() || '#fff';
+    const bw = w / bars;
+    for (let i = 0; i < bars; i++) {
+      let peak = 0; for (let j = i * (wave.length / bars); j < (i + 1) * (wave.length / bars); j++) peak = Math.max(peak, Math.abs(wave[j | 0] - 128) / 128);
+      const bh = Math.max(4 * devicePixelRatio, Math.min(1, peak * 3) * h);
+      g.fillRect(i * bw + bw * .2, (h - bh) / 2, bw * .6, bh);
+    }
+    pm.raf = requestAnimationFrame(frame);
+  };
+  frame();
+}
+function stopPageMic() { cancelAnimationFrame(pm.raf); pm.stream?.getTracks().forEach(t => t.stop()); pm.ctx?.close(); pm.stream = pm.ctx = null; }
+pick.onchange = () => { st.micDevice = pick.value; set({ micDevice: pick.value }); startPageMic(); };
+navigator.mediaDevices.addEventListener('devicechange', () => pm.stream && listMics());
+// her words take ~2 s to come back from speech-to-text after she stops: ignore the mic until then
+function hush(spoken, line) { asking = true; herLine = line.toLowerCase(); return spoken.catch(() => {}).then(() => new Promise(r => setTimeout(r, 2500))).then(() => { asking = false; }); }
+function noVoice() { voice = false; stopPageMic(); N.call('setup-voice', { on: false }); draw(); }
+// "my name is Armaan" → Armaan. Her own question leaking back through the speakers is ignored
+const nameFrom = t => t.replace(/[.,!?"]/g, ' ').trim()
+  .replace(/^(hi|hello|hey)\b\s*/i, '').replace(/^(my name is|my name's|i am|i'm|im|it's|it is|call me|this is|name's)\s+/i, '')
+  .split(/\s+/).filter(Boolean).slice(0, 3).map(w => w[0].toUpperCase() + w.slice(1)).join(' ');
+// Every step answers to voice. The page matches what you said against the buttons on screen, so "neon", "on the left" or "no sidebar" just work.
+function onHeard(text) {
+  if (!voice) return;
+  const you = $('#you');
+  // while she talks, drop only what sounds like her own line coming back through the speakers; you can answer over her
+  const words = text.toLowerCase().match(/[a-z']+/g) || [];
+  if (asking && words.every(w => new RegExp(`\\b${w}\\b`).test(herLine))) return; // "my name is Armaan" has a word she never said, so it's yours
+  const t = text.toLowerCase().replace(/[.,!?"“”]/g, ' ').replace(/\s+/g, ' ').trim();
+  if (!t) return;
+  you.textContent = `I heard: “${text.trim()}”`;
+  const naming = /\b(my name is|my name's|call me)\b/.test(t);
+  if (asking && step === 0 && !naming) return; // over her question, only a clear "my name is …" counts: a stray word from the room isn't your name
+  if (step === 0 && /^(next|skip)$/.test(t)) return go(1);
+  if (step === 0 || naming) return takeName(text);
+  if (/^(go )?back\b|\bprevious\b/.test(t)) return go(-1);
+  if (/\bskip (the )?setup\b|plain default/.test(t)) return finish();
+  const at = step, opt = matchOption(t);
+  if (opt) { opt.click(); you.textContent = `Got it: ${label(opt)}.`; if (opt.classList.contains('opt')) setTimeout(() => step === at && $('#next').click(), 1200); return; } // a choice moves on; an action ("Set up my voice") stays
+  if (/\b(next|skip|continue|done|finish|start browsing|no|nope|none|nothing|fresh|ok|okay|yes|sure|fine)\b/.test(t)) return $('#next').click();
+  you.textContent += " — that's not one of the choices. " + hintFor();
+}
+// the button whose words you said most of; a tie (or nothing) is no answer.
+// "not loud" rules Loud out instead of picking it, and on a two-way choice it picks the other one (unless the label itself says "no …", like "No sidebar")
+const NEG = "(?:not|no|don't|dont|never|nothing|less)\\s+(?:[a-z']+\\s+){0,3}"; // "don't want it too loud"
+function matchOption(t) {
+  let best = null, bestN = 0, tie = false;
+  const opts = answers(), ruled = new Set();
+  for (const o of opts) {
+    const l = label(o).toLowerCase(), words = l.split(/\s+/).filter(w => w.length > 2 && !STOP.has(w));
+    if (words.some(w => new RegExp(`\\b${NEG}${w}\\b`).test(t) && !new RegExp(`\\b${NEG}${w}\\b`).test(l))) { ruled.add(o); continue; }
+    const n = words.filter(w => new RegExp(`\\b${w}\\b`).test(t)).length;
+    if (n > bestN) { best = o; bestN = n; tie = false; } else if (n && n === bestN) tie = true;
+  }
+  if (!best && ruled.size === 1 && opts.length === 2) return opts.find(o => !ruled.has(o));
+  return tie ? null : best;
+}
+const quote = s => `“${s}”`;
+// what can be said on this step: the choice cards and any plain buttons in it ("Set up my voice")
+const answers = () => [...$('#body').querySelectorAll('.opt, .btn')].filter(b => !b.disabled && b.offsetParent);
+const label = b => (b.querySelector('b')?.textContent || b.textContent).trim();
+function hintFor() {
+  if (step === 0) return 'Say “My name is …”, for example “My name is Armaan”.';
+  if (step === STEPS.length - 1) return 'Say “start browsing”.';
+  const labels = answers().map(label);
+  return labels.length ? `Say ${labels.slice(0, 5).map(quote).join(', ')}${labels.length > 5 ? '…' : ''}, or “next”.` : "Say “next” when you're ready, or “back”.";
+}
+function showHint() { $('#hint').textContent = hintFor() + (step === 1 && st.userName ? ` Not ${st.userName}? Say “My name is …” again.` : ''); }
+new MutationObserver(showHint).observe($('#body'), { childList: true, subtree: true }); // some steps draw their buttons a moment later
+function takeName(text) {
+  const name = nameFrom(text);
+  if (!name) return;
+  st.userName = name; set({ userName: name });
+  heardLine.textContent = `Nice to meet you, ${name}.`;
+  if (step !== 0) { draw(); $('#you').textContent = `Okay, ${name} it is.`; return; }
+  setTimeout(() => step === 0 && go(1), 1800);
+  const hi = `Nice to meet you, ${name}.`; hush(N.call('speak', { text: hi }), hi); // she doesn't take her own greeting as an answer
+}
+
+function go(d) { goTo(step + d); }
+let moving = 0;
+function goTo(i) {
+  i = Math.max(0, Math.min(STEPS.length - 1, i));
+  if (i === step) return;
+  const q = $('.q'), turn = ++moving;
+  q.style.setProperty('--dir', i > step ? 1 : -1);
+  q.classList.remove('enter'); q.classList.add('leave');
+  setTimeout(() => { if (turn !== moving) return; step = i; draw(); q.classList.remove('leave'); void q.offsetWidth; q.classList.add('enter'); }, 180);
+}
 function draw() {
-  const s = STEPS[step];
-  $('#steps').replaceChildren(...STEPS.map((x, i) => el('button', { class: i < step ? 'done' : i === step ? 'on' : '', text: x.name, onclick: () => { step = i; draw(); } })));
+  const s = step === 0 && voice ? { ...STEPS[0], ...VOICE_STEP, body: () => voiceBox } : STEPS[step];
+  if (step === 0 && voice) { if (!pm.stream) startPageMic(); } else stopPageMic();
+  $('#steps').replaceChildren(...STEPS.map((x, i) => el('button', { class: i < step ? 'done' : i === step ? 'on' : '', text: x.name, onclick: () => goTo(i) })));
   const name = st.userName && step === 1 ? `Nice to meet you, ${st.userName}. ` : '';
   $('#h').textContent = s.h; $('#p').textContent = name + s.p;
   $('#body').replaceChildren(s.body() || '');
+  $('#hint').hidden = !voice; $('#you').textContent = '';
+  showHint();
   $('#back').disabled = step === 0;
   $('#next').textContent = step === STEPS.length - 1 ? 'Start browsing' : 'Next';
   if (step === STEPS.length - 1) rig.play?.('intro');
+  if (voice && step > 0 && said !== step) { said = step; setTimeout(sayStep, 300, step); } // once per step: picking a card redraws too
+}
+// she reads the question and the choices, so you never have to look at the screen
+let said = 0;
+function sayStep(at) {
+  if (step !== at || !voice) return;
+  const line = `${STEPS[at].h} ${hintFor().replace(/[“”]/g, '')}`;
+  hush(N.call('speak', { text: line }), line);
 }
 $('#next').onclick = () => step === STEPS.length - 1 ? finish() : go(1);
 $('#back').onclick = () => go(-1);
 $('#skip').onclick = finish;
+// Enter = Next, except on a focused button, where Enter already clicks that button
+addEventListener('keydown', e => {
+  if (e.key !== 'Enter' || e.repeat || e.isComposing || e.target.closest?.('button')) return;
+  if (e.target.matches?.('input[aria-label="Your name"]')) { st.userName = e.target.value.trim(); set({ userName: st.userName }); }
+  e.preventDefault(); $('#next').click();
+});
 async function finish() { if (st.wake) await set({ wakeChosen: true }); N.call('setup-done'); }
-get(['userName', 'theme', 'accent', 'tabLayout', 'sidebar', 'bmbar', 'startup', 'wallpaper', 'vibe', 'look', 'wake']).then(s => { st = s; rig.setLook(s.look); draw(); });
+get(['userName', 'theme', 'accent', 'tabLayout', 'sidebar', 'bmbar', 'startup', 'wallpaper', 'vibe', 'look', 'wake', 'micDevice']).then(s => {
+  st = s; rig.setLook(s.look); draw();
+  N.call('setup-voice', { on: true }); hush(N.call('speak', { text: ASK }), ASK); // she asks out loud, and listens from the first second
+});
 // only a choice shown on these steps redraws: anything else (a tab opening, a voice take) would wipe a half-typed name or restart enrolment
 const DRAWN = ['theme', 'accent', 'tabLayout', 'sidebar', 'bmbar', 'startup', 'wallpaper', 'vibe', 'wake'];
-N.onChange(c => { for (const k in c) st[k] = c[k].newValue; if (c.look) rig.setLook(st.look); if (DRAWN.some(k => k in c)) draw(); });
+N.onChange(c => { if (c.setupHeard?.newValue) return onHeard(c.setupHeard.newValue.text);
+  for (const k in c) st[k] = c[k].newValue; if (c.look) rig.setLook(st.look); if (DRAWN.some(k => k in c)) draw(); });
 </script>
 </body>
 </html>

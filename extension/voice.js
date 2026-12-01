@@ -37,7 +37,7 @@ async function say(text, settings, turn) {
 }
 
 async function eleven(text, settings, turn) {
-  const voice = settings.voiceId || 'EXAVITQu4vr4xnSDxMaL';
+  const voice = settings.voiceId || 'cgSgspJ2msm6clMCkdW9';
   const res = await fetch(`https://api.elevenlabs.io/v1/text-to-speech/${voice}?output_format=mp3_44100_128`, {
     method: 'POST',
     headers: { 'Content-Type': 'application/json', 'xi-api-key': settings.elevenKey },

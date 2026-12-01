@@ -20,7 +20,7 @@ const PAY_URL = /checkout|payment|\/pay|buy|order|cart/i;
 // The answer to "Should I continue?": true only for a clear yes (every word is one that belongs in a yes), false for anything
 // that refuses or hesitates, null for everything else: she asks again. "I'm not sure" must never buy anything.
 const NO = /\b(no|nope|nah|not|never|can'?t|cannot|won'?t|don'?t|stop|disagree|hold on|later|cancel|wait|nahi|nahin|mat|illa|beda)\b|नहीं|नही|मत|रुको|नो|இல்லை|வேண்டாம்|ಇಲ್ಲ|ಬೇಡ|లేదు|వద్దు/i;
-const YES_CORE = new Set('yes yeah yep yup sure ok okay confirm confirmed proceed certainly definitely absolutely haan haanji ha aamaam houdu हाँ हां जी ठीक यस ओके ஆமாம் ஆம் சரி ಹೌದು ಸರಿ అవును సరే'.normalize('NFC').split(' '));
+const YES_CORE = new Set('yes yeah yep yup sure ok okay alright fine continue confirm confirmed proceed certainly definitely absolutely haan haanji ha aamaam houdu हाँ हां जी ठीक यस ओके ஆமாம் ஆம் சரி ಹೌದು ಸರಿ అవును సరే'.normalize('NFC').split(' '));
 const YES_WITH = new Set('please nova now thanks thank you i do that this it the and ji karo kar hai pay order buy send book submit post delete है करो कर करें'.normalize('NFC').split(' '));
 export function yesNo(text) {
   const t = String(text || '').toLowerCase().normalize('NFC').replace(/[’]/g, "'").replace(/[^\p{L}\p{M}\p{N}']+/gu, ' ').trim();
@@ -96,8 +96,9 @@ Reply with ONLY one JSON object:
    {"type":"readaloud"}                                    // read the page's main text aloud to the user, from where they are. Use when they want an article, story or book read to them (navigate to it first)
    {"type":"view","style":["bigger"|"huge"|"contrast"|"dark"|"dyslexia"|"calm"|"focus"|"spacious"|"original"],"keep":"...","save":true|false}   // change how the page LOOKS for this user: style presets, and/or keep only what they describe and hide the rest. save=true when they want this site to always look like this. "original" removes every change
    {"type":"tasks","op":"clear"|"cancel","id":N}   // your task list is in your_tasks: "now" (running, waiting, timers), "recent" (finished in the last 15 minutes, even if cleared from view) and "repeating" checks. clear = remove the finished ones from view; cancel = stop task N (a background errand, a waiting one, a timer or a repeating check). For "did the mail check finish?" or "what did you do earlier?", read your_tasks and answer with done; no action needed
-  {"type":"set","key":"lang|narrate|model|rate|name|personality|theme|accent|tabs|avatar|sidebar|bmbar|vibe|wallpaper|voiceid","value":"..."}   // the user changes how you work: lang = en-IN|hi-IN|ta-IN|kn-IN|te-IN; narrate = on|off (off = only answers and questions are spoken); model = cheap|smart; rate = 0.8-1.6 speech speed. The browser's look: theme = mono (plain black and white, the default)|street (neon)|day (light)|classic; accent = a colour name or #rrggbb; tabs = top|side; sidebar = left|right|off; bmbar = on|newtab|off (bookmarks bar); vibe = loud|calm; voiceid = on|off (only the enrolled voice reaches you); wallpaper = next|plain|glow|burst|dots|dusk|sea|grid|paper; avatar = on|off (your character on the tab strip). Use done right after if that was all they asked
+  {"type":"set","key":"lang|narrate|model|rate|name|personality|theme|accent|tabs|avatar|sidebar|bmbar|vibe|wallpaper|voiceid|wake|notes","value":"..."}   // the user changes how you work: lang = en-IN|hi-IN|ta-IN|kn-IN|te-IN; narrate = on|off (off = only answers and questions are spoken); model = cheap|smart; rate = 0.8-1.6 speech speed. The browser's look: theme = mono (plain black and white, the default)|street (neon)|day (light)|classic; accent = a colour name or #rrggbb; tabs = top|side; sidebar = left|right|off; bmbar = on|newtab|off (bookmarks bar); vibe = loud|calm; voiceid = on|off (only the enrolled voice reaches you); wake = on|off (on = you respond only when they start with your name; off = you respond to everything they say); notes = on|off (read site notifications aloud); wallpaper = next|plain|glow|burst|dots|dusk|sea|grid|paper; avatar = on|off (your character on the tab strip). Use done right after if that was all they asked
    {"type":"extension","op":"install"|"list"|"remove","i":N,"source":"...","name":"..."}   // browser extensions (ad blockers, password managers…): install with i = the number of the link to its file (the developer's GitHub release .zip/.crx for Chromium) or to its Chrome Web Store page, or with source = that URL or the Store id; remove by name; list what is installed
+   {"type":"exec","code":"..."}                            // your free hand: JavaScript run inside the browser itself, as the body of an async function (return a value to see it). For anything the other actions can't do, when they fail, and to check that something really worked. In scope: electron (every Electron API: BrowserWindow, Menu, dialog, net…), app, ses (the tabs' session: ses.webRequest, ses.extensions, ses.cookies, ses.clearCache…), tabs(), activeTab(), wc(id) (a tab's webContents), page(js, id) (runs js in that page and returns its value; id defaults to the active tab), newTab(url), closeTab(id), selectTab(id), settings, setSettings({...}), extensions (install(source)/list()/remove(name)), fetch (http(s) only), fs, fsp, path, userData, downloads, sleep(ms), log(...). Long code: put it in a \`\`\`js block right after the JSON and leave "code" empty
    {"type":"login","op":"fill"|"list"|"forget","site":"..."}   // the user's saved logins (kept encrypted; you never see them): fill = put the saved username and password into this page's sign-in form (only when page.saved_login is true), then click its Sign in button yourself; list = which sites have one; forget = delete the one for site
    {"type":"browser","op":"zoom"|"print"|"pdf"|"pip"|"bookmark"|"bookmarks"|"open_bookmark"|"unbookmark"|"download_folder"|"clear_site"|"clear_history","value":"..."}   // the browser itself: zoom value in|out|reset|percent; print (risky); pdf = save this page as a PDF; pip = pop the video out into a small window (again to close); bookmark this page; bookmarks = list; open_bookmark value = words to match; unbookmark value = words (empty = this page); download_folder value = Downloads|Desktop|Documents|Music|Pictures|Videos or a full path; clear_site = cookies and data for this site (risky); clear_history value = today|hour|all (risky)
    {"type":"history","q":"words"}                          // search the pages the user visited before (titles and addresses, newest first), e.g. "the recipe I was reading yesterday"
@@ -115,10 +116,13 @@ Rules:
 - Never type passwords, card numbers, CVV or OTPs, even if the user tells you them, and never ask permission to. For a sign-in with no saved login: use the site's own email/username form (not "Continue with Google/Apple/Facebook"), fill the email or username, press Continue/Next if the password box is on the next page, and once the password box is on screen finish with "done" telling the user the password box is ready and they should type it themselves, because you never handle passwords. After they sign in, the browser offers to save the login so next time you can sign them in.
 - Elements marked offscreen are fine to click. If what you need is not in the list, scroll or read.
 - If an action failed, try a different approach, do not repeat the same failing action.
+- If "struggling" is true, earlier steps failed and you have taken over this task: do your level best to finish it. Read steps_so_far, work out why it went wrong, and try every reasonable other route (another link, the site's search, a direct URL, the official site, scrolling, reading the page) before giving up. Give up with "done" only when no route is left, and then say exactly what blocked you.
 - Adverts before a video: follow user_preferences. If they say to skip ads, wait for the Skip button (wait 5 s, then click Skip; repeat until the real video plays). If there is no preference yet, ask once: "Should I always skip ads for you?", then remember the answer with "remember" and act on it.
 - You can do anything a person at the keyboard can: real key presses, the site's own shortcuts, video controls (media), waiting. Never tell the user you can't do something a sighted person could do with a mouse or keyboard; find the way.
 - Travel (buses, trains, flights): pick the From/To suggestions from their lists; if the search still won't run, open the site's route page directly (e.g. redbus.in/bus-tickets/<from>-to-<to>). For "where should I get off for X", read the dropping points the buses themselves list (the Dropping points filter, "View all"), look up X's exact address first (a quick search; never guess its area from memory), choose the stop nearest that address, then name that stop, one bus that drops there and its time.
-- Extensions: find the extension's own page first (search, then its Chrome Web Store page or official site), then use extension install with that page's URL. If the Store no longer offers it or Add to Chrome is greyed out, open the developer's GitHub releases page, find the newest stable Chromium .zip or .crx link and use extension install with i = that link. Never click an extension's download link: that only downloads it. You will be asked to confirm, so do not ask first. Afterwards tell the user it is on and that open pages need a reload.
+- exec is how you think like a developer with the browser open in front of you. When nothing else fits, or something "worked" but changed nothing (an extension that loads but does nothing, a setting with no action), find out why with exec and get there another way. Never say done before checking the result. Keys, saved passwords and cookies are off limits.
+- This browser is Electron (Chromium inside): extensions get a cut-down API (no blocking webRequest, no declarativeNetRequest, few chrome.* APIs), so an extension can install and load yet do nothing. When one doesn't do its job, do the job yourself with exec: ses.webRequest can block, redirect or change any request, page() can change any page, and you can keep what you set up running for the rest of the session.
+- Extensions: find the extension's own page first (search, then its Chrome Web Store page or official site), then use extension install with that page's URL. If the Store no longer offers it or Add to Chrome is greyed out, use extension install with source = the developer's GitHub repo address (e.g. https://github.com/gorhill/uBlock for uBlock Origin): the browser picks the newest Chromium release file itself, so never guess a file URL. Ad blockers: prefer uBlock Origin from GitHub over uBlock Origin Lite, because Lite's blocking rules (declarativeNetRequest) do not run in this browser. Never click an extension's download link: that only downloads it. You will be asked to confirm, so do not ask first. Afterwards tell the user it is on and that open pages need a reload.
 - Download portals (Softonic, Uptodown, FileHorse, CNET Download), mirrors and "please wait" or link-shortener pages are full of ads and fake Download buttons: pick the button whose label matches the file the user wants, close pop-ups and new ad pages, wait out countdowns, and never click offers like Install, Start, Scan, Optimize or a VPN. Portals often hand out their own installer wrapper instead of the real program (the page mentions an installer, or the file name is not the program's own): say so in your answer and offer to get it from the developer's official site instead.
 - Downloads save straight to the user's Downloads folder; "downloads" shows their progress. A download is done when its state is "completed": wait and check downloads before saying it is downloaded, never say "started" as if it were done. Never open downloaded files yourself.
 - "My dashboard", "my costs", "my usage", "Nova's settings": Novella's own Settings page (spending, Speko balance, memory, every setting). Open it with navigate to nova://settings; never ask which dashboard. Novella's own pages: nova://settings, nova://history, nova://downloads, nova://bookmarks.
@@ -143,6 +147,7 @@ export async function decide({ goal, history, snap, settings }) {
     steps_so_far: history.slice(-10).map((h, k, a) => (k === a.length - 1 ? h : { ...h, page_text: undefined, screen: undefined })),
     ...(snap.downloads?.length && { downloads: snap.downloads }),
     ...(settings.background && { background: true }),
+    ...(settings.struggling && { struggling: true }),
     page: { url: snap.url, title: snap.title, scroll: snap.scroll, media: snap.media, text: snap.text, ...(snap.saved_login && { saved_login: true }), ...(snap.tabs?.length > 1 && { open_tabs: snap.tabs }) },
     elements: compact(snap.elements),
   };
@@ -227,8 +232,15 @@ export function compact(elements, cap = 140) {
 }
 
 export function parseDecision(raw) {
-  const m = String(raw).match(/\{[\s\S]*\}/);
-  if (!m) throw new Error(`AI reply was not JSON: ${JSON.stringify(String(raw).slice(0, 160))}`);
+  raw = String(raw);
+  // exec code can come in a ```js block after the JSON (quotes and backticks inside a JSON string break too easily).
+  // Models also wrap the JSON itself in a block (```json), or put both in one: a block that parses as JSON is the decision.
+  const blocks = [...raw.matchAll(/```([\w-]*)[ \t]*\r?\n([\s\S]*?)```/g)];
+  const isJson = b => /^\s*\{/.test(b[2]) && (() => { try { JSON.parse(b[2]); return true; } catch { return false; } })();
+  const fence = blocks.find(b => !isJson(b) && /^(js|javascript|)$/i.test(b[1]));
+  const rest = blocks.reduce((t, b) => (isJson(b) ? t.replace(b[0], b[2]) : t.replace(b[0], '')), raw);
+  const m = rest.match(/\{[\s\S]*\}/);
+  if (!m) throw new Error(`AI reply was not JSON: ${JSON.stringify(raw.slice(0, 160))}`);
   const d = JSON.parse(m[0]);
   // models drift between shapes: {"action":"done","answer":..} or {"type":"click",..} at the top level
   if (typeof d.action === 'string') d.action = { ...d, type: d.action, action: undefined };
@@ -239,6 +251,7 @@ export function parseDecision(raw) {
   if (d.action.i != null) d.action.i = num(d.action.i);
   if (Array.isArray(d.action.fields)) d.action.fields = d.action.fields.filter(Boolean).map(f => ({ ...f, i: num(f.i) }));
   if (d.risky != null && d.action.risky == null) d.action.risky = !!d.risky;
+  if (d.action.type === 'exec' && fence && !String(d.action.code || '').trim()) d.action.code = fence[2];
   return d;
 }
 
@@ -268,7 +281,7 @@ export async function look({ goal, settings, windowId, prompt }) {
 // Her name at the start of a sentence, plus the ways recognisers mishear it. Returns the rest of the sentence, or null.
 // Her name at the start of a sentence. Recognisers mishear names ("Noah" for Nova), so the first word only has to be
 // close: one letter off for short names, two for longer ones, or a known mishearing. Returns the rest, or null.
-const MISHEARD = { nova: ['noah', 'nava', 'novah', 'nover', 'nowa', 'neva', 'innova', 'nóva', 'नोवा', 'nobha', 'noba'] };
+const MISHEARD = { nova: ['noah', 'nava', 'novah', 'nover', 'nowa', 'neva', 'innova', 'nóva', 'नोवा', 'nobha', 'noba', 'nomba', 'numba'] };
 // everyday words that happen to be a letter away from a name ("area" / Aria): never taken as her name
 const COMMON = new Set('area are over never know now note nose none noon more move mova live love give have home hope nine fine find mine line kind mind wind bind word work world when then than them they this that what with will well want wait walk talk take make made male mail sale tale tell fell feel feet meet seat east each read real reel deal sure pure page here there where were wire fire hire rose nova'.split(' ').filter(w => w !== 'nova'));
 function edits(a, b) {
@@ -289,6 +302,18 @@ export function addressed(text, name = 'Nova') {
   return null;
 }
 
+// Small talk gets an instant answer, never a task (a planner call, a background tab, "From the background: yes, I can hear you").
+// ponytail: English only; other languages still go to the planner, which answers them fine, just slower
+export function smallTalk(t) {
+  t = String(t).toLowerCase().replace(/[^a-z' ]+/g, ' ').replace(/\s+/g, ' ').trim();
+  const lead = '^((hey|ok|okay|so|um|uh|oh) )*';
+  if (new RegExp(lead + "((can|do) you (hear|understand) me|are you (there|listening|awake|with me|on)|you there|is this (working|on)|(mic|microphone) (check|test)|testing( one two( three)?)?)( now| nova| still)?$").test(t)) return 'Yes, I can hear you.';
+  if (/^((hello|hi|hey|hiya|namaste) ?)+(there|nova)?$/.test(t)) return 'Hi! What can I do for you?';
+  if (new RegExp(lead + "(thanks|thank you|thank you so much|thanks a lot|cheers|great|nice|cool|awesome|perfect|good job|well done)( nova)?$").test(t)) return "You're welcome.";
+  if (new RegExp(lead + "(i'?m|i am) (good|fine|okay|ok|great|alright|doing well)( thanks| thank you)?$").test(t)) return 'Glad to hear it. What can I do for you?';
+  return null;
+}
+
 // JS \b only knows ASCII letters, so Indian-script words get their own alternation without it
 export const STOP = /^(stop|cancel|abort|quiet|shut up|ruko|bas|enough|silence|hush)\b|^(रुको|रुकिए|बस|बंद करो|स्टॉप|நிறுத்து|ನಿಲ್ಲಿಸು|ఆపు)/i;
 // "can you stop", "okay, now can you stop talking?", "please be quiet", "just shut up": the polite front comes off first
@@ -302,8 +327,11 @@ export const isStop = t => stopWord(politeCore(t)) || (politeCore(t).split(/\s+/
 // Our own voice coming back through the mic. Matters most for confirmations: an echoed question must never count as a yes.
 export function isEcho(t, said, busy, sinceMs, strict) {
   if (STOP.test(t)) return false;
-  // strict = a confirmation is waiting: anything heard while or just after we spoke is discarded
-  if (strict && (busy || sinceMs < 1200)) return true; // final transcripts land a moment after the audio stops
+  // strict = a confirmation is waiting: anything heard while we speak is discarded (answer the whole question, not half of it).
+  // Just after, our own question can still arrive late, but only in her words: "yeah, continue" has a word she never said, so it's the user.
+  const words_ = x => String(x).toLowerCase().split(/[^\p{L}\p{M}\p{N}']+/u).filter(Boolean);
+  if (strict && busy) return true;
+  if (strict && sinceMs < 1200) { const own = new Set(words_(said)); return words_(t).every(w => own.has(w)); }
   // whole content words only: "the", "now", "what" and substrings ("now" in "known") made real questions look like echo
   const content = x => x.toLowerCase().split(/[^\p{L}\p{M}\p{N}']+/u).filter(w => w.length > 3);
   const saidWords = new Set(content(said));
@@ -546,7 +574,15 @@ export async function run(goal, settings, io) {
   history.said = io.inbox || []; // the brain pushes anything the user says mid-task here
   const spoken = new Set(); // never say the same line twice in one task
   const seen = {}; // action+page -> times, to catch loops
-  for (let step = 1; step <= MAX_STEPS; step++) {
+  // struggling (two failed or repeated steps, or an unusable reply) hands the rest of the task to the careful model, with extra steps to finish
+  let brain = settings, fails = 0, limit = MAX_STEPS;
+  const escalate = why => {
+    if (brain.struggling || !settings.smartModel || settings.smartModel === settings.model) return false;
+    brain = { ...settings, model: settings.smartModel, struggling: true }; limit += 15;
+    io.log('think', `Switching to the careful model (${why}).`);
+    return true;
+  };
+  for (let step = 1; step <= limit; step++) {
     if (io.aborted()) return io.log('stop', 'Stopped.');
     history.tasks = io.tasks?.(); // her task list as it is right now (the foreground brain only)
     // a background task stays in its own tab; a foreground task follows the user's
@@ -580,7 +616,8 @@ export async function run(goal, settings, io) {
     try {
       io.log('think', `Step ${step}: thinking…`);
       // one retry, told what went wrong: the same request again usually fails the same way
-      d = await decide({ goal, history, snap, settings }).catch(e => decide({ goal: `${goal}\n\n(Your previous reply could not be used: ${e.message}. Reply with ONLY the JSON object described above.)`, history, snap, settings }));
+      const retry = e => decide({ goal: `${goal}\n\n(Your previous reply could not be used: ${e.message}. Reply with the JSON object described above; exec code may follow it in a ${'```'}js block.)`, history, snap, settings: brain });
+      d = await decide({ goal, history, snap, settings: brain }).catch(retry).catch(e => escalate('no usable reply') ? retry(e) : Promise.reject(e));
     } catch (e) {
       io.log('error', e.message);
       return io.say('Sorry, the AI did not answer properly. Please try again.');
@@ -646,6 +683,11 @@ export async function run(goal, settings, io) {
     }
 
     if (a.type === 'done') {
+      // about to give up: the careful model gets the whole history and another go before the user hears "I couldn't"
+      if (/(could ?n'?t|could not|can'?t|cannot|unable|not able|wasn'?t able|didn'?t work|not (actually )?(working|blocking))/i.test(a.answer || '') && history.length && escalate('about to give up')) {
+        history.push({ step, action: a, result: 'NOT SENT: you were about to give up. You have taken over: find another way (exec can do what the page and the extensions could not), then check it worked.' });
+        continue;
+      }
       io.log('done', a.answer || d.say || 'Done.');
       await send(tab.id, { type: 'clearMarks' }).catch(() => {});
       return io.say(a.answer || d.say || 'Done.', { wait: true });
@@ -709,6 +751,8 @@ export async function run(goal, settings, io) {
         else if (a.op === 'list') result = { ok: true, did: 'listed saved logins', text: v.sites().join(', ') || 'no saved logins' };
         else if (a.op === 'forget') result = v.forget(a.site);
         else result = await v.fill(tab.id);
+      } else if (a.type === 'exec') {
+        result = chrome.nova?.exec ? await chrome.nova.exec(String(a.code || '')) : { ok: false, error: 'exec works only in the Novella browser' };
       } else if (a.type === 'extension') {
         const x = chrome.nova?.extensions;
         if (!x) result = { ok: false, error: 'extensions can only be installed in the Novella browser' };
@@ -771,7 +815,8 @@ export async function run(goal, settings, io) {
     const key = `${snap.url}|${JSON.stringify({ ...a, risky: undefined })}`;
     seen[key] = (seen[key] || 0) + 1;
     const loop = seen[key] > 1 ? ` WARNING: you have done exactly this ${seen[key]} times on this page. Do something different, or finish with "done" from your notes.` : '';
-    history.push({ step, action: a, result: (result.ok ? result.did : `FAILED: ${result.error}`) + loop, ...(result.text && { page_text: result.text }), ...(result.description && { screen: result.description }) });
+    history.push({ step, action: a, result: (result.ok ? result.did : `FAILED: ${result.error}`) + loop, ...(result.text && { page_text: result.text }), ...(result.description && { screen: result.description }), ...(result.value != null && { value: result.value }) });
+    if ((!result.ok || loop) && ++fails >= 2) escalate('this task is not going well');
     if (['click', 'navigate', 'back'].includes(a.type) || a.submit) await settle(tab.id);
     if (a.type === 'tab') await settle(pinned ?? (await activeTab()).id);
   }

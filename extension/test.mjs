@@ -41,7 +41,8 @@ const q = 'everything is filled in. should i continue?';
 assert.equal(isEcho('should i continue', q, false, 5000, true), true, 'our own question is echo');
 assert.equal(isEcho('yes go for it', q, false, 5000, true), false, 'a real yes is not echo');
 assert.equal(isEcho('yes', q, true, 0, true), true, 'while confirming, anything during our speech is echo');
-assert.equal(isEcho('yes', q, false, 600, true), true, 'late transcript right after the question is echo');
+assert.equal(isEcho('should i', q, false, 600, true), true, 'late transcript right after the question is echo');
+assert.equal(isEcho('yeah continue', 'closing all the tabs now. should i continue?', false, 900, true), false, 'a yes just after the question has words she never said: the user');
 assert.equal(isEcho('stop', q, true, 0, true), false, 'stop always gets through');
 assert.equal(isEcho('order a large pizza for armaan', "i'm listening.", true, 0, false), false, 'a command right after the greeting is heard');
 console.log('echo guard ok');
@@ -179,3 +180,12 @@ for (const [s, want] of [['plan a for today', 'plan a for today'], ['double a ba
 for (const [q, labels, want] of [['close', ['Close account', '×'], '×'], ['close', ['Close account', '✕'], '✕'], ['close', ['Close account'], 'Close account'], ['sign in', ['Sign in with Google', 'Sign in'], 'Sign in']]) D(`click ${q}`, matchLabel(q, labels.map((label, i) => ({ i, label })))?.label, want);
 if (dbad) { console.log(`${dbad} failed`); process.exit(1); }
 console.log('everyday sentences ok');
+
+// 1 Dec: ElevenLabs session, small talk became tasks ("From the background: yes, I can hear you")
+import { smallTalk, yesNo as yn } from './agent.js';
+assert.equal(smallTalk('can you hear me'), 'Yes, I can hear you.');
+assert.equal(smallTalk('hello, hello, hello'), 'Hi! What can I do for you?');
+assert.equal(smallTalk("i'm good"), 'Glad to hear it. What can I do for you?');
+for (const s of ['oh, what can you tell me', 'open two tabs', 'hello can you open youtube', 'can you hear the video']) assert.equal(smallTalk(s), null, s);
+assert.equal(yn('Yeah, continue.'), true);
+console.log('small talk ok');

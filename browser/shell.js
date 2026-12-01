@@ -197,6 +197,7 @@ function applyStyle(s) {
   body.classList.toggle('calm', style.vibe === 'calm');
   body.dataset.tabs = style.tabLayout === 'side' ? 'side' : 'top';
   if (/^#[0-9a-f]{6}$/i.test(style.accent || '')) { body.style.setProperty('--accent', style.accent); body.style.setProperty('--on-accent', onAccent(style.accent)); }
+  else if (style.accent === 'ink') { body.style.setProperty('--accent', 'var(--ink)'); body.style.setProperty('--on-accent', 'var(--bar)'); } // Plain: the theme's own text colour, black or white
   else { body.style.removeProperty('--accent'); body.style.removeProperty('--on-accent'); }
   body.classList.toggle('no-avatar', style.avatar !== 'on'); // off by default until the real (Rive) art exists
   for (const seg of document.querySelectorAll('#sheet-style .seg')) for (const b of seg.children) b.setAttribute('aria-checked', String(b.dataset.v === body.dataset[seg.dataset.key === 'theme' ? 'theme' : 'tabs']));
@@ -306,7 +307,8 @@ async function startMic() {
   micWanted = true;
   const turn = (micStarting = {});
   try {
-    const stream = await navigator.mediaDevices.getUserMedia({ audio: { echoCancellation: true, noiseSuppression: true, autoGainControl: true, channelCount: 1 } });
+    const { micDevice } = await nova.get('local', ['micDevice']); // picked on the welcome page; 'ideal' falls back to the default if it's unplugged
+    const stream = await navigator.mediaDevices.getUserMedia({ audio: { deviceId: micDevice ? { ideal: micDevice } : undefined, echoCancellation: true, noiseSuppression: true, autoGainControl: true, channelCount: 1 } });
     const off = () => stream.getTracks().forEach(t => t.stop());
     if (!micWanted || micStarting !== turn) return off(); // turned off, or started again, while the microphone was opening
     const ctx = new AudioContext({ sampleRate: 16000 });
@@ -346,6 +348,7 @@ async function startMic() {
     novaLine.textContent = "I can't reach the microphone. Check that one is plugged in and allowed.";
   }
 }
+nova.on('storage-changed', c => { if (c.micDevice && mic) { stopMic(); startMic(); } });
 function stopMic() {
   micWanted = false;
   if (!mic) return;
@@ -487,6 +490,7 @@ $('find-x').onclick = closeFind;
 nova.on('find', m => { if (m.open) openFind(); if (m.result) $('find-n').textContent = m.result.matches ? `${m.result.active} of ${m.result.matches}` : $('find-q').value ? 'No matches' : ''; });
 
 // ---------- the startup splash (not for tests, not in Calm, not with reduced motion) ----------
+nova.on('setup', on => { body.classList.toggle('setup', on); }); // first run: the browser frame stays hidden until the walkthrough ends
 nova.on('boot', ({ splash }) => {
   if (!splash || matchMedia('(prefers-reduced-motion: reduce)').matches) return;
   $('splash').hidden = false; nova.send('sheet', { open: true });

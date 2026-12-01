@@ -54,7 +54,7 @@ await part('B5 and C3 microphone', async () => {
   const src = cut(R('browser/shell.js'), 'async function startMic() {', '// ---------- bookmarks: the bar'), head = 'var mic = null, micWanted = false, micStarting = null, playingId = null, userTalking = false, audio = null;';
   const make = () => { const s = { stopped: 0, opened: 0, ended: 0, pcm: 0, port: {} }; const el = { style: { setProperty() {} } };
     const c = vm.createContext({ navigator: { mediaDevices: { getUserMedia: async () => { s.opened++; await z(20); return { getTracks: () => [{ stop: () => s.stopped++ }] }; } } }, AudioContext: class { constructor() { this.audioWorklet = { addModule: () => z(5) }; } createMediaStreamSource() { return { connect() {} }; } close() {} }, AudioWorkletNode: class { constructor() { this.port = s.port; } },
-      document: { documentElement: el }, console: { log() {} }, nova: { pcm: () => s.pcm++, utteranceEnd: () => s.ended++ }, novaLine: {}, Math }); vm.runInContext(head + src, c); return { s, c }; };
+      document: { documentElement: el }, console: { log() {} }, nova: { pcm: () => s.pcm++, utteranceEnd: () => s.ended++, on() {}, get: async () => ({}) }, novaLine: {}, Math }); vm.runInContext(head + src, c); return { s, c }; };
   let m = make(); m.c.startMic(); m.c.stopMic(); await z(60); check('off while starting: microphone closed', [m.s.opened - m.s.stopped, !!m.c.mic], [0, false]);
   m = make(); m.c.startMic(); m.c.startMic(); await z(60); check('started twice: one microphone', m.s.opened - m.s.stopped, 1);
   m = make(); m.c.startMic(); m.c.stopMic(); m.c.startMic(); await z(80); check('off and on while starting: one microphone, on', [m.s.opened - m.s.stopped, !!m.c.mic], [1, true]);
@@ -66,13 +66,16 @@ await part('B5 and C3 microphone', async () => {
 });
 await part('C1 ears', async () => {
   const src = cut(R('browser/main.js'), 'const ears = {', '// ---------- the mic gate:').replace('const ears', 'var ears');
+  const sent = [];
   const make = () => { const socks = []; class WS { constructor() { this.h = {}; this.readyState = 0; socks.push(this); setTimeout(() => { if (this.readyState) return; this.readyState = 1; this.h.open?.(); }, 5); } on(e, f) { this.h[e] = f; } send(d) { if (this.readyState !== 1) throw new Error('not open'); } close() { this.readyState = 2; setTimeout(() => { this.readyState = 3; this.h.close?.(); }, 15); } }
-    const f = async () => ({ json: async () => ({ spekoKey: 'k' }) }); const c = vm.createContext({ WebSocket: WS, SPEKO_LANG: {}, area: () => ({ get: async () => ({}) }), shell: null, caption() {}, log() {}, gateOpen: () => true, wakeMissing: false, named: x => x, toBrain() {}, setTimeout, clearTimeout, process: { platform: 'linux' }, globalThis: { fetch: f }, systemPreferences: {} }); vm.runInContext(src, c); return { e: c.ears, live: () => socks.filter(s => s.readyState < 2).length, socks }; };
+    const f = async () => ({ json: async () => ({ elevenKey: 'k' }) }); const c = vm.createContext({ WebSocket: WS, EARS_LANG: {}, area: () => ({ get: async () => ({}) }), shell: null, caption() {}, log() {}, gateOpen: () => true, wakeMissing: false, named: x => x, toBrain: b => sent.push(b.text), sent, saying: '', addressedFn: null, areas: { local: {} }, hush() {}, setupLive: () => false, Buffer, setTimeout, clearTimeout, process: { platform: 'linux' }, globalThis: { fetch: f }, systemPreferences: {} }); vm.runInContext(src, c); return { e: c.ears, live: () => socks.filter(s => s.readyState < 2).length, socks }; };
   let m = make(); await m.e.listen(true); await z(30); m.e.close(); await m.e.listen(true); await z(700); check('language change: one connection', m.live(), 1);
   m = make(); m.e.on = true; await Promise.all([m.e.open(), m.e.open(), m.e.open()]); await z(30); check('three quick opens: one connection', m.socks.length, 1);
   m = make(); m.e.on = true; const p = m.e.open(); m.e.close(); await p; await z(40); check('closed while opening: none', m.live(), 0);
   m = make(); await m.e.listen(true); await z(30); m.socks[0].close(); await z(700); check('a dropped connection comes back, once', m.live(), 1);
   m = make(); await m.e.listen(true); await z(30); await m.e.listen(false); await z(700); check('off: none', m.live(), 0);
+  // 1 Dec: our commit can beat ElevenLabs to the last words; the empty final must not lose what the preview showed
+  m = make(); m.e.partial = 'No.'; m.e.committed = true; m.e.final(''); check('empty final keeps the previewed words', sent.at(-1), 'No.');
 });
 await part('C2 the extension voice', async () => {
   const said = []; globalThis.speechSynthesis = { speak(u) { this.u = u; said.push(u); this.t = setTimeout(() => u.onend?.(), 30); }, cancel() { clearTimeout(this.t); this.u?.onend?.(); } }; globalThis.SpeechSynthesisUtterance = class { constructor(t) { this.text = t; } };
