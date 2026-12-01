@@ -89,7 +89,11 @@ jobs:
           # no tools: it can read this text and nothing else
           timeout 600 claude -p --model haiku --effort high --safe-mode --tools "" --no-session-persistence \
             --system-prompt "$(cat prompt.txt)" "Return the README for the repository given on standard input." \
-            < input.txt > new.md
+            < input.txt > new.md || {
+              code=$? # Claude prints its errors as the answer, so without this the log never shows them
+              echo "::error::Claude failed with exit code $code: $(head -c 500 new.md | tr '\r\n' '  ')"
+              exit 1
+            }
           # drop a code fence wrapped around the whole answer
           if head -n 1 new.md | grep -qE '^```(markdown|md)?$' && tail -n 1 new.md | grep -qE '^```$'; then sed -i '1d;$d' new.md; fi
           echo "ready=true" >> "$GITHUB_OUTPUT"

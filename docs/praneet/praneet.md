@@ -281,7 +281,7 @@ Praneet's decisions: `exec` stays but always asks; "just do what I say" quietens
 
 ### README by hand (branch `safety`, 1 Dec 2026)
 - **`readme.sh` (new):** on main after pulling, `./readme.sh` gives Haiku the README and everything committed since it was last changed, and edits only `README.md`, for you to review. No secret: it uses your own Claude login. `./readme.sh <commit>` goes further back. It refuses made-up links and warns about removed headings, commands and links.
-- The README action is untouched. It still skips, because its secret isn't set.
+- The README action (`readme.yml`) now has its secret. Its first run with it failed, most likely a wrong token; the log hid the reason, so the step now prints Claude's error. Checked by running that step here with fake tokens, not yet on GitHub.
 - **Checked** in throwaway clones: a real update after merging `safety` into main, a trivial fix (no change), nothing new, uncommitted README, bad commit, Claude failing or answering rubbish, a dropped section, key masking, running from a subfolder.
 - **Not checked:** Windows (Git Bash), macOS. Its wording isn't fact-checked: one large run dropped `spekoKey`, which the code still uses.
 
