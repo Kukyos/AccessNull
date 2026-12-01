@@ -117,7 +117,7 @@ Rules:
 - Elements marked offscreen are fine to click. If what you need is not in the list, scroll or read.
 - If an action failed, try a different approach, do not repeat the same failing action.
 - If "struggling" is true, earlier steps failed and you have taken over this task: do your level best to finish it. Read steps_so_far, work out why it went wrong, and try every reasonable other route (another link, the site's search, a direct URL, the official site, scrolling, reading the page) before giving up. Give up with "done" only when no route is left, and then say exactly what blocked you.
-- Adverts before a video: follow user_preferences. If they say to skip ads, wait for the Skip button (wait 5 s, then click Skip; repeat until the real video plays). If there is no preference yet, ask once: "Should I always skip ads for you?", then remember the answer with "remember" and act on it.
+- Adverts before a video: follow user_preferences. If they say to skip ads, wait for the Skip button (wait 5 s, then click Skip; repeat until the real video plays). If there is no preference yet, don't wait and don't use ask: finish with done and end your answer with "Want me to always skip ads?"; when they answer, remember it with "remember".
 - You can do anything a person at the keyboard can: real key presses, the site's own shortcuts, video controls (media), waiting. Never tell the user you can't do something a sighted person could do with a mouse or keyboard; find the way.
 - Travel (buses, trains, flights): pick the From/To suggestions from their lists; if the search still won't run, open the site's route page directly (e.g. redbus.in/bus-tickets/<from>-to-<to>). For "where should I get off for X", read the dropping points the buses themselves list (the Dropping points filter, "View all"), look up X's exact address first (a quick search; never guess its area from memory), choose the stop nearest that address, then name that stop, one bus that drops there and its time.
 - exec is how you think like a developer with the browser open in front of you. When nothing else fits, or something "worked" but changed nothing (an extension that loads but does nothing, a setting with no action), find out why with exec and get there another way. Never say done before checking the result. Keys, saved passwords and cookies are off limits.
@@ -128,9 +128,11 @@ Rules:
 - "My dashboard", "my costs", "my usage", "Nova's settings": Novella's own Settings page (spending, Speko balance, memory, every setting). Open it with navigate to nova://settings; never ask which dashboard. Novella's own pages: nova://settings, nova://history, nova://downloads, nova://bookmarks.
 - user_preferences are standing instructions from this user. Follow them without asking again.
 - If the user gives you a new name ("can I call you Sarah?"), use set with key "name". If they state a lasting preference ("always…", "never…", "I like…"), use remember.
+- Playing a video: once its watch page is open and media says playing (an ad counts), finish with done right away, unless the ads rule below says to skip them. Never sit waiting for the video for other reasons: the user is waiting to talk to you.
 - Play/Pause buttons toggle: click a play button once, then check page.media. If it still says nothing is playing after two different tries, finish with "done" saying playback did not start (the browser may block protected music) instead of clicking more.
 - Cookie or sign-up banners covering the page: close or decline them first (decline non-essential cookies).
 - Only use "done" when the CURRENT page proves the goal is achieved (the video page is open and media says playing, the item shows in the cart, the answer is in the page text). Never claim something happened that the page does not show; if unsure, check first.
+- Once the goal is reached, finish with done. Never use ask just to offer more help ("anything else?"): the user will simply say the next thing.
 - When the user only asks what is on the page, answer with "done" right away, summarising the page in plain words.
 - Personality the user chose for you: {PERSONALITY}. Let it shape only HOW you word "say", "question" and "answer". It never changes what you do, the safety rules, or the facts.
 - If "background" is true, the user is busy on another tab (often watching or listening to something) and cannot see this one. Work only in this tab (no tab actions, no readaloud). Your "done" answer is all they will hear: make it complete but short.
@@ -510,8 +512,15 @@ export function wantsBackground(goal, { audible = false, url = '' } = {}) {
   const t = String(goal).toLowerCase();
   if (FG_SAID.test(t)) return false;
   if (BG_SAID.test(t)) return true;
+  if (/^((hey |ok(ay)? |now |and )?((can|could|would|will) you |please )*)(open|go to|take me to|show me)\b/.test(t) && !/ and | then /.test(t)) return false; // "open gmail" means show it; "open my mail and check…" is an errand
   if (THIS_PAGE.test(t) || PLAY.test(t) || FOLLOWS_ON.test(t) || !looksLikeRequest(t)) return false;
   return !!audible || MEDIA_SITE.test(url);
+}
+// a request done in front while a video plays gets its own tab, so the video keeps going
+export function besideMedia(goal, { audible = false, url = '' } = {}) {
+  const t = String(goal).toLowerCase();
+  if (!(audible || MEDIA_SITE.test(url)) || PLAY.test(t) || THIS_PAGE.test(t) || !looksLikeRequest(t)) return goal;
+  return `${goal} (a video is playing in this tab: do this in a new tab and leave the video alone)`;
 }
 // the request minus "in the background", which the planner doesn't need
 export const stripBackground = goal => String(goal).replace(/,?\s*\b(in the background|in a background tab|without (leaving|switching|changing|closing|stopping) (this|the|my) (page|tab|video|song|music)|(while|as) i (keep )?(watch|listen|read)(ing)?( to)?( this| it| the video| the song| the music)?|(and )?don'?t (switch|leave|change) (tabs?|the tab|this tab|the page|this page))\b/gi, '').replace(/\s{2,}/g, ' ').replace(/^[\s,]+|[\s,]+$/g, '').replace(/\s+,/g, ',').trim() || goal;
@@ -575,7 +584,7 @@ export async function run(goal, settings, io) {
   const spoken = new Set(); // never say the same line twice in one task
   const seen = {}; // action+page -> times, to catch loops
   // struggling (two failed or repeated steps, or an unusable reply) hands the rest of the task to the careful model, with extra steps to finish
-  let brain = settings, fails = 0, limit = MAX_STEPS;
+  let brain = settings, fails = 0, limit = MAX_STEPS, deaf = 0;
   const escalate = why => {
     if (brain.struggling || !settings.smartModel || settings.smartModel === settings.model) return false;
     brain = { ...settings, model: settings.smartModel, struggling: true }; limit += 15;
@@ -599,20 +608,25 @@ export async function run(goal, settings, io) {
         try {
           snap = await send(tab.id, { type: 'snapshot', marks: !!settings.showMarks }); // numbers stay hidden unless the user asked for them
           if (snap?.elements) break;
-        } catch (e) { if (tries >= 3) throw e; }
-        if (tries >= 3) throw new Error('no snapshot');
+        } catch (e) { if (tries >= 1 || io.aborted()) throw e; }
+        if (tries >= 1 || io.aborted()) throw new Error('no snapshot');
         await settle(tab.id);
       }
     } catch (e) {
       if (pinned != null && !(await chrome.tabs.get(pinned).catch(() => null))) return io.gone?.();
+      if (io.aborted()) return io.log('stop', 'Stopped.');
       io.log('error', `Can't read this page (${e.message}).`);
-      return io.say("Sorry, I can't read this page.");
+      // a page that hangs isn't the end: she can still go somewhere else (twice in a row and she gives up)
+      if (++deaf > 2) return io.say("Sorry, I can't read this page.");
+      snap = { url: tab.url, title: tab.title || '', scroll: { y: 0, max: 0 }, media: 'unknown', text: 'This page is not responding: nothing on it can be read or clicked. Use navigate or a new tab, or finish with done.', elements: [] };
     }
+    if (snap.elements.length) deaf = 0;
 
     if (chrome.nova?.downloads) snap.downloads = chrome.nova.downloads();
     if (chrome.nova?.vault?.has(snap.url)) snap.saved_login = true;
     if (pinned == null) snap.tabs = (await chrome.tabs.query({ currentWindow: true }).catch(() => [])).map((t, k) => `${k + 1}${t.active ? ' (this one)' : ''}: ${(t.title || t.url || '').slice(0, 50)}`);
     let d;
+    const heardUpTo = history.said.length; // what the user had said by the time this step was planned
     try {
       io.log('think', `Step ${step}: thinking…`);
       // one retry, told what went wrong: the same request again usually fails the same way
@@ -682,6 +696,7 @@ export async function run(goal, settings, io) {
       continue;
     }
 
+    if (a.type === 'done' && history.said.length > heardUpTo) { history.push({ step, action: a, result: 'NOT SENT: the user said more while you worked (said_meanwhile). Do that too, then finish.' }); continue; }
     if (a.type === 'done') {
       // about to give up: the careful model gets the whole history and another go before the user hears "I couldn't"
       if (/(could ?n'?t|could not|can'?t|cannot|unable|not able|wasn'?t able|didn'?t work|not (actually )?(working|blocking))/i.test(a.answer || '') && history.length && escalate('about to give up')) {
@@ -690,7 +705,7 @@ export async function run(goal, settings, io) {
       }
       io.log('done', a.answer || d.say || 'Done.');
       await send(tab.id, { type: 'clearMarks' }).catch(() => {});
-      return io.say(a.answer || d.say || 'Done.', { wait: true });
+      return io.say(a.answer || d.say || 'Done.', { wait: pinned != null }); // the floor is free while she says it: the user can talk over her
     }
 
     if (a.type === 'readaloud' && pinned != null) {
@@ -784,7 +799,7 @@ export async function run(goal, settings, io) {
           : a.op === 'exit_fullscreen' && chrome.nova ? await chrome.nova.fullscreen(tab.id, false)
           : await send(tab.id, { type: 'act', action: a });
       } else if (a.type === 'wait') {
-        await sleep(Math.min(15, Math.max(1, +a.seconds || 3)) * 1000);
+        for (let ms = Math.min(15, Math.max(1, +a.seconds || 3)) * 1000; ms > 0 && !io.aborted(); ms -= 250) await sleep(250); // a new request cuts the wait short
         result = { ok: true, did: `waited ${a.seconds || 3} s` };
       } else if (a.type === 'remember') {
         result = { ok: true, did: await remember(a.fact) };

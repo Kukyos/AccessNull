@@ -1,6 +1,6 @@
 // AccessNull — the brain (Nova, the assistant). Lives in the service worker so a task survives page loads with no UI open.
 // Pages show a small glass pill (content.js); voice plays from an offscreen document (offscreen.js).
-import { run, activeTab, send, settle, matchLabel, needsConfirm, isEcho, look, goalLang, remodel, viewCommand, addressed, remember, unspell, STOP, isStop, politeCore, isDashboard, wantsBackground, stripBackground, looksLikeRequest, yesNo, smallTalk } from './agent.js';
+import { run, activeTab, send, settle, matchLabel, needsConfirm, isEcho, look, goalLang, remodel, viewCommand, addressed, remember, unspell, STOP, isStop, politeCore, isDashboard, wantsBackground, besideMedia, stripBackground, looksLikeRequest, yesNo, smallTalk } from './agent.js';
 
 const LANGS = { 'en-IN': 'English', 'hi-IN': 'Hindi', 'ta-IN': 'Tamil', 'kn-IN': 'Kannada', 'te-IN': 'Telugu' };
 // JS \b only knows ASCII letters, so Indian-script words sit outside it
@@ -394,6 +394,20 @@ function answer(value) {
 const FOLLOW_UP = /^((and|also|now|then|okay|ok|alright|all right|actually|like|so|no|wait|oh|hey)\s+)*(can you|could you|would you|will you|please|play|open|search|find|show|go|read|tell|what|who|where|when|how|why|is |are |add|buy|book|send|scroll|click|press|tap|make|keep|hide|close|switch|take|create|reply|type|check|look|describe|bigger|smaller|zoom|start|stop|pause|resume|skip|next|previous|put|turn|set|mute|unmute|increase|decrease|raise|lower|volume|full ?screen|exit|back|forward|refresh|reload|remember|forget|give|get|bring|move|select|choose|pick|download|save|share|copy|paste|delete|remove|sign|log|i want|i need|i'?d like|let'?s|try|do )/;
 const FILLERS = /\b(uh+|um+|erm|hmm+|you know|like,)\s*/gi;
 let engagedUntil = 0;
+const CUT_MS = 8000; // said this soon after the last request started, without her name: the rest of that sentence
+// a new request while one runs takes over: the old one stops at its next step and this one starts
+// (merged: the old one was only the start of this sentence, so its pill goes)
+function takeOver(goal, merged = false) {
+  trace('note', { text: merged ? `heard the rest: ${goal}` : `taking over from: ${current?.goal}` });
+  abort = true;
+  hush();
+  if (reading) reading.token = null;
+  if (pending) answer(pending.kind === 'confirm' ? false : 'stop');
+  if (merged && current) tasks = tasks.filter(x => x !== current);
+  for (const q of queue.splice(0)) (q.state = 'stopped'), (q.step = 'Replaced.');
+  queue.push(Object.assign(addTask(goal, 'queued', 'Up next'), { merged }));
+  show('working', goal);
+}
 async function heard(text, typed = false) {
   // "Nova, …": with the name gate on (the browser's default) she only acts when spoken to, so a presenter
   // or a family member talking nearby never starts a task. Stop, yes/no and answers to her questions need no name.
@@ -405,7 +419,8 @@ async function heard(text, typed = false) {
   // her name on its own ("Nova." then a pause): answer, and listen for the request without the name
   if (!t) { if (rest !== null && !running) { engagedUntil = Date.now() + 12000; trace('heard', { text: myName }); speak('Yes?'); } return; }
   // a conversation: right after she speaks or is called, a follow-up that sounds like a request needs no name
-  const followUp = Date.now() < Math.max(engagedUntil, lastSpokeAt + 10000) && FOLLOW_UP.test(t.replace(FILLERS, '').replace(/[.,!?]/g, '').replace(/\s+/g, ' ').trim());
+  const followUp = (Date.now() < Math.max(engagedUntil, lastSpokeAt + 10000) && FOLLOW_UP.test(t.replace(FILLERS, '').replace(/[.,!?]/g, '').replace(/\s+/g, ' ').trim()))
+    || (running && current && Date.now() - current.started < CUT_MS); // the rest of a sentence a pause cut off
   const named = typed || rest !== null || followUp;
   if (named) engagedUntil = Date.now() + 12000;
   if (named || pending || (await getSettings()).wake !== 'on') trace('heard', { text }); // talk not meant for her is never written down
@@ -445,19 +460,18 @@ async function heard(text, typed = false) {
     if (DESCRIBE.test(t)) return describe();
     if (/^(what are you doing|where are you|what'?s happening|status)/.test(t)) return speak(ui.text || "I'm working on it.");
     if (await quick(t, true)) return; // switch to it, timers, mute, find: browser things, not steering
-    if (/^(actually|instead|no|nope|wait|make it|also|and|but|change|not|only|just|rather|sorry|oh)\b/.test(t) || t.split(/\s+/).length <= 3) {
+    // a pause cut the sentence ("Nova, can you" … "open youtube and play X"): one request, started again whole
+    // once per request, so her own voice coming back can never restart it over and over
+    if (rest === null && current && !current.merged && Date.now() - current.started < CUT_MS) return takeOver(`${current.goal} ${text}`, true);
+    if (/^(actually|instead|no|nope|wait|make it|also|and|but|change|not|only|just|rather|sorry|oh)\b/.test(t) || (t.split(/\s+/).length <= 3 && !looksLikeRequest(t))) {
       io.inbox.push(text);
       if (current) { current.step = `You added: “${text}”`; publish(); }
       return; // the pill shows it; no voice for every remark
     }
-    // a separate errand runs side by side in its own tab; anything about this page waits its turn
-    if (!/\b(this|here|it|that|page)\b/.test(t) && looksLikeRequest(t)) return startBackground(text);
-    // say what it waits on, so a queued request is never a mystery: "Okay, right after I finish opening wikipedia…"
-    const waitOn = String(current?.goal || '').replace(/^(hey |ok |okay )?nova,?\s*/i, '').replace(/\s+\(said right after.*$/, '');
-    const short = waitOn.length > 60 ? waitOn.slice(0, 60).replace(/\s+\S*$/, '') + '…' : waitOn;
-    const ahead = queue.filter(x => x.state === 'queued').length;
-    queue.push(addTask(text, 'queued', short ? `After: ${short}` : 'Up next'));
-    return speak(short ? `Okay, right after I finish “${short}”${ahead ? `, and ${ahead} more before it` : ''}.` : "Okay, I'll do that next.");
+    const here = await activeTab();
+    if (wantsBackground(t, { audible: here?.audible, url: here?.url })) return show('done', 'Doing that in the background. Say “switch to it” to see it.'), startBackground(text);
+    // anything else is a new request: it takes over now, like talking over a person
+    return takeOver(besideMedia(text, { audible: here?.audible, url: here?.url }));
   }
 
   await show('heard', text);
@@ -467,7 +481,7 @@ async function heard(text, typed = false) {
   if (!looksLikeRequest(t) && last && Date.now() - last.ended < 90000) return startTask(`${text} (said right after my request "${String(last.goal).replace(/\s+\(said right after[\s\S]*$/, '')}", which you answered: "${String(last.step).slice(0, 240)}")`);
   const here = await activeTab();
   if (wantsBackground(t, { audible: here?.audible, url: here?.url })) return show('done', 'Doing that in the background. Say “switch to it” to see it.'), startBackground(text);
-  startTask(text);
+  startTask(besideMedia(text, { audible: here?.audible, url: here?.url }));
 }
 
 // ---------- read aloud ----------
@@ -811,6 +825,7 @@ async function startTask(goal, task = null) {
   io.inbox = [];
   current = task || addTask(goal, 'working', 'Thinking…');
   current.state = 'working';
+  current.started = Date.now();
   const settings = await getSettings().catch(() => ({}));
   if (!settings.apiKey) {
     for (const t of [current, ...queue.splice(0)]) Object.assign(t, { state: 'error', step: 'No AI API key yet.', ended: Date.now() });

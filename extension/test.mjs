@@ -107,7 +107,7 @@ assert.equal(unspell('play the latest video'), 'play the latest video');
 assert.equal(unspell('k u k y o s at the rate g m a i l dot com'), 'kukyos@gmail.com');
 console.log('spelling ok');
 
-import { wantsBackground, stripBackground } from './agent.js';
+import { wantsBackground, stripBackground, besideMedia } from './agent.js';
 const yt = { url: 'https://www.youtube.com/watch?v=abc', audible: true };
 assert.equal(wantsBackground('open my mail and check for job applications', yt), true, 'watching a video: errands go to the background');
 assert.equal(wantsBackground('open my mail and check for job applications', { url: 'https://en.wikipedia.org/wiki/X' }), false, 'nothing playing: foreground');
@@ -189,3 +189,11 @@ assert.equal(smallTalk("i'm good"), 'Glad to hear it. What can I do for you?');
 for (const s of ['oh, what can you tell me', 'open two tabs', 'hello can you open youtube', 'can you hear the video']) assert.equal(smallTalk(s), null, s);
 assert.equal(yn('Yeah, continue.'), true);
 console.log('small talk ok');
+{ // turn-taking: "open X" over a video is shown beside it, never hidden; play and page commands stay as said
+  const yt = { url: 'https://www.youtube.com/watch?v=x' };
+  assert.equal(wantsBackground('open gmail', yt), false, '"open gmail" over a video is not a background errand');
+  assert.match(besideMedia('open wikipedia', yt), /new tab/, '"open wikipedia" over a video opens a new tab');
+  assert.equal(besideMedia('play lofi', yt), 'play lofi', 'play replaces the video');
+  assert.equal(besideMedia('open wikipedia', { url: 'https://en.wikipedia.org/wiki/X' }), 'open wikipedia', 'no video: as said');
+  console.log('turn-taking ok');
+}
