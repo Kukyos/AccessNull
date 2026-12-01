@@ -13,7 +13,7 @@ Built for **wHACKiest 2026 · Track 2: Beyond the Browser** by Team null (A M Ar
 | **Goal mode** | One sentence becomes a multi-step task on the live site, with narration as she goes. Corrections ("actually, under 200") steer a running task; new requests queue up. |
 | **Background errands** | While you watch or listen to something, a new request runs in its own hidden tab: your video keeps playing (it ducks while she talks) and you hear only the answer. Say "in the background" to ask for it anywhere, "switch to it" to look, "switch back" to return, "what are you doing" for progress. Two at once; questions from the background wait for a quiet moment and name their task. "Every 15 minutes, check my mail for job replies" repeats and speaks only when something changed. |
 | **A real browser, by voice** | Find on the page ("find refund on this page" reads the sentence), reopen a closed tab, private tabs, which tab is playing and "mute the other tabs", timers and reminders, site notifications read out ("WhatsApp: new message from Ravi"), history search ("the recipe I read yesterday"), tabs restored on restart, sleeping tabs after 30 idle minutes. |
-| **Safety in code** | Pay / order / send / submit / delete need a spoken "yes"; a "no" ends the task. She never types passwords, card numbers or one-time codes. |
+| **Safety in code** | Pay / order / send / submit / delete need a spoken "yes"; a "no" ends the task. Running code, remembering things and some settings always ask, even with "just do what I say". She never types passwords, card numbers or one-time codes, and reads a private tab only after you say yes. |
 | **Reshapes the web** | "Keep only the search box and the products, hide anything sponsored", "bigger text", "dark mode", "easier to read"; "always show Amazon like this" is remembered per site. |
 | **Does what a person can** | Tabs, real key presses and site shortcuts, video controls (volume, full screen, skip ads), downloads straight to Downloads, reading aloud. |
 | **Listens properly** | Speko streaming speech-to-text (words arrive ~0.3 s after you stop). Spell hard words ("K U K Y O S", "K for kite"). Works with or without her name ("stay on"). |
@@ -34,7 +34,7 @@ Other scripts in `browser/package.json`: `npm run fetch-model` downloads the on-
 
 **Also as an extension:** the same brain runs as a Chrome/Edge extension. `chrome://extensions` → Developer mode → Load unpacked → `extension/`, then Alt+Shift+A.
 
-Self-checks: `cd extension && node test.mjs`. Browser tests: `cd browser && node browsing.test.mjs` (and the other `*.test.mjs` files there). Voice lab: `cd voice-lab && node lab.test.mjs`.
+Self-checks: `cd extension && node test.mjs` (and the other `*.test.mjs` files there). Browser tests: `cd browser && node browsing.test.mjs` (and the other `*.test.mjs` files there). Voice lab: `cd voice-lab && node lab.test.mjs`.
 
 ## How it works
 
@@ -48,7 +48,7 @@ Self-checks: `cd extension && node test.mjs`. Browser tests: `cd browser && node
             offscreen document: voice out (ElevenLabs, browser voice fallback)
 ```
 
-Details: [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md) · Roadmap: [docs/ROADMAP.md](docs/ROADMAP.md)
+Details: [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md) · Safety: [docs/SAFETY.md](docs/SAFETY.md) · Roadmap: [docs/ROADMAP.md](docs/ROADMAP.md)
 
 ## Repo layout
 
@@ -58,8 +58,9 @@ product-page/ product website: frontend/ (Vite + React site), backend/ (Supabase
 extension/    Nova's brain (also runs as a Chrome/Edge MV3 extension)
 nova/         on-device wake-word and speaker models
 voice-lab/    measures and tunes Nova's hearing from recordings
-docs/         architecture, roadmap, team notes, bug log
+docs/         architecture, safety policy, roadmap, team notes, bug log
 build.cmd     builds dist\Novella\Novella.exe
+readme.sh     updates this README from recent commits, with your Claude login
 ```
 
 Stable test builds are on [Releases](https://github.com/Kukyos/AccessNull/releases).
