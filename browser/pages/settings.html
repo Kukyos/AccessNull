@@ -115,7 +115,7 @@ section('look', 'Look',
   card('Wallpaper', 'Behind the start page.', walls, 'change my wallpaper'),
   card('Vibe', 'Loud: the splash, Nova\'s antics, moving wallpapers. Calm: everything holds still unless you talk to her.', seg('vibe', [['loud', 'Loud'], ['calm', 'Calm']], 'loud'), 'tone it down'),
   card('Nova on the tab strip', 'She sits behind the tabs, reacts while she listens, works and talks, and naps when you leave.', toggle('avatar', 'Show Nova', 'on', 'off', 'local', 'off'), 'hide your avatar'),
-  card('Nova\'s look', 'Hair, outfit, accessory and colours.', el('div', { class: 'look-wrap' }, lookPrev, lookRows)));
+  card('Nova\'s look', 'Hair, outfit, accessory and colours.', el('div', { class: 'look-wrap' }, lookPrev, lookRows), 'use a softer voice'));
 
 // Layout
 const appsList = list('apps-list');
@@ -124,7 +124,7 @@ section('layout', 'Layout',
   card('Sidebar', 'Nova\'s errands, bookmarks, history, downloads, notes and your web apps.', seg('sidebar', [['left', 'Left'], ['right', 'Right'], ['off', 'Off']], 'left'), 'hide the sidebar'),
   card('Bookmarks bar', 'The row of bookmarks under the address box.', seg('bmbar', [['on', 'Always'], ['newtab', 'On new tabs'], ['off', 'Never']], 'on'), 'show the bookmarks bar'),
   card('Task pills', 'The little cards on the right edge that show what Nova is doing.', toggle('panel', 'Show task pills', 'on', 'off', 'local', 'on'), 'hide the tasks'),
-  card('Web apps in the sidebar', 'They open beside the page and stay signed in. Add the site you are on with the + in the sidebar.', appsList));
+  card('Web apps in the sidebar', 'They open beside the page and stay signed in. Add the site you are on with the + in the sidebar.', appsList, 'add this site to the sidebar'));
 
 // Start
 const startUrl = el('input', { class: 'input', placeholder: 'https://…', style: 'flex:1' });
@@ -132,9 +132,9 @@ startUrl.onchange = () => !startUrl.value.trim() ? set({ startupUrl: '', startup
 const userName = el('input', { class: 'input', placeholder: 'Your name', maxlength: 30 });
 userName.onchange = () => set({ userName: userName.value.trim() });
 section('start', 'Start and search',
-  card('When Novella starts', 'What opens first.', el('div', {}, seg('startup', [['restore', 'Where I left off'], ['start', 'Start page'], ['site', 'A site']], 'restore'), el('div', { class: 'row', style: 'margin-top:10px' }, startUrl))),
-  card('Search engine', 'For “search the web” and right-click searches. Typing in the address box still asks Nova; start with ? to search.', seg('search', [['google', 'Google'], ['duckduckgo', 'DuckDuckGo'], ['bing', 'Bing'], ['brave', 'Brave']], 'google')),
-  card('Your name', 'Nova greets you with it on the start page.', userName),
+  card('When Novella starts', 'What opens first.', el('div', {}, seg('startup', [['restore', 'Where I left off'], ['start', 'Start page'], ['site', 'A site']], 'restore'), el('div', { class: 'row', style: 'margin-top:10px' }, startUrl)), 'open youtube.com when Novella starts'),
+  card('Search engine', 'For “search the web” and right-click searches. Typing in the address box still asks Nova; start with ? to search.', seg('search', [['google', 'Google'], ['duckduckgo', 'DuckDuckGo'], ['bing', 'Bing'], ['brave', 'Brave']], 'google'), 'search with DuckDuckGo'),
+  card('Your name', 'Nova greets you with it on the start page.', userName, 'call me Armaan'),
   card('Your sites', 'The tiles on the start page. Hover a tile there to remove it, or add one with “Add a site”.', el('button', { class: 'btn', text: 'Open the start page', onclick: () => N.call('open', { url: 'nova://start' }) })));
 
 // Nova
@@ -167,7 +167,7 @@ section('privacy', 'Privacy',
   card('Site permissions', 'Microphone, camera, location and notifications, as you answered them.', perms),
   card('Signed in here', 'Sites that keep you signed in. Signing out deletes that site\'s cookies.', sites),
   card('Saved page looks', 'Sites you asked to always show a certain way.', views),
-  card('What she said and heard', 'The conversation log on this computer.', el('div', {}, el('div', { class: 'field' }, el('span', { text: 'Keep it for' }), keep), toggle('debugLogs', 'Also write it to text files (for debugging)', 'on', 'off', 'local', 'off'), el('button', { class: 'btn small', text: 'Open the log folder', onclick: () => N.call('dash', { data: { op: 'transcripts' } }) }))),
+  card('What she said and heard', 'The conversation log on this computer.', el('div', {}, el('div', { class: 'field' }, el('span', { text: 'Keep it for' }), keep), toggle('debugLogs', 'Also write it to text files (for debugging)', 'on', 'off', 'local', 'off'), el('button', { class: 'btn small', text: 'Open the log folder', onclick: () => N.call('dash', { data: { op: 'transcripts' } }) })), 'keep our conversation for a week'),
   card('Clear', 'These can\'t be undone.', el('div', { class: 'row' },
     el('button', { class: 'btn danger', text: 'Clear history', onclick: () => confirm('Delete all browsing history?') && set({ history: [] }) }),
     el('button', { class: 'btn danger', text: 'Forget everything Nova keeps', onclick: () => confirm('Forget your name, memory, saved looks, site permissions, history, the downloads list and the conversation log? Your notes and bookmarks stay.') && N.call('dash', { data: { op: 'forget' } }) }))));
@@ -183,7 +183,7 @@ section('downloads', 'Downloads',
   card('Where downloads go', 'Straight there, no Save dialog. Nova tells you when each one finishes.', el('div', {}, el('div', { class: 'li' }, dlDir), el('div', { class: 'row' },
     el('button', { class: 'btn', text: 'Change folder', onclick: async () => { await N.call('dl-pick'); dlDir.textContent = await N.call('dl-dir'); } }),
     el('button', { class: 'btn', text: 'Open folder', onclick: () => N.call('dl-folder') }))), 'save downloads to my Desktop'),
-  card('All downloads', '', el('button', { class: 'btn', text: 'Open the downloads page', onclick: () => N.call('open', { url: 'nova://downloads' }) })));
+  card('All downloads', '', el('button', { class: 'btn', text: 'Open the downloads page', onclick: () => N.call('open', { url: 'nova://downloads' }) }), 'open my downloads folder'));
 
 // Extensions
 const extList = list('ext');
@@ -195,7 +195,7 @@ const importOut = el('p', { class: 'muted' });
 const imp = from => async () => { const r = await N.call('import', { from }); importOut.textContent = r.ok ? `Brought over ${r.count} bookmark${r.count === 1 ? '' : 's'}.` : r.error; };
 section('import', 'Import',
   card('From another browser', 'Bookmarks only: Chrome and Edge lock saved passwords to themselves, so those have to be added again here (Nova offers to save each one the next time you log in).',
-    el('div', {}, el('div', { class: 'row' }, el('button', { class: 'btn', text: 'Import from Chrome', onclick: imp('chrome') }), el('button', { class: 'btn', text: 'Import from Edge', onclick: imp('edge') })), importOut)));
+    el('div', {}, el('div', { class: 'row' }, el('button', { class: 'btn', text: 'Import from Chrome', onclick: imp('chrome') }), el('button', { class: 'btn', text: 'Import from Edge', onclick: imp('edge') })), importOut), 'import my bookmarks from Chrome'));
 
 // Shortcuts
 const KEYS = [['Alt+Shift+A', 'Talk to Nova'], ['Esc', 'Stop Nova / close find'], ['Ctrl+L', 'Address box'], ['Ctrl+T', 'New tab'], ['Ctrl+W', 'Close tab'], ['Ctrl+Shift+T', 'Reopen closed tab'], ['Ctrl+Shift+N', 'Private tab'],
@@ -212,7 +212,7 @@ section('plan', 'Plan and spending',
 // About
 section('about', 'About',
   card('Novella', 'The browser built around Nova. Formerly AccessNull, by Team null.', el('div', { class: 'row' },
-    el('button', { class: 'btn', text: 'Run the setup again', onclick: () => N.call('open', { url: 'nova://welcome' }) }))));
+    el('button', { class: 'btn', text: 'Run the setup again', onclick: () => N.call('open', { url: 'nova://welcome' }) })), 'run the setup again'));
 
 // ---------- page ----------
 $('#main').append(...S.map(x => x.node));

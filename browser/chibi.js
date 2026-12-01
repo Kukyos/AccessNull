@@ -125,7 +125,7 @@ const HEX = /^#[0-9a-f]{6}$/i;
 
 // a stored look may be partial or stale: fill every slot from the default preset
 function clean(look) {
-  const d = PRESETS.Cyber, l = look && typeof look === 'object' ? look : {}, out = { c: {} };
+  const l = look && typeof look === 'object' ? look : {}, d = PRESETS[l.preset] || PRESETS.Cyber, out = { c: {} }; // Nova sets { preset } by voice
   for (const k in OPTS) out[k] = OPTS[k].includes(l[k]) ? l[k] : d[k];
   for (const k in COLORS) out.c[k] = HEX.test(l.c?.[k] || '') ? l.c[k] : d.c[k];
   return out;
