@@ -223,7 +223,7 @@ nova.on('strip', list => {
   mineList = Array.isArray(list) ? list : [];
   const had = $('mine').contains(document.activeElement) && document.activeElement.dataset.kind;
   $('mine').replaceChildren(...mineList.map(c => {
-    const b = Object.assign(document.createElement('button'), { title: `${c.name}. Press to open your page, Delete to hide`, ariaLabel: c.name, onclick: () => nova.send('me') });
+    const b = Object.assign(document.createElement('button'), { title: `${c.name}. Press to open your page, Delete to hide`, ariaLabel: c.name, onclick: () => nova.send('me', { kind: c.kind }) });
     b.dataset.kind = c.kind; b.dataset.tone = c.tone; b.style.setProperty('--pct', (+c.pct || 0) + '%');
     b.append(Object.assign(document.createElement('small'), { textContent: c.label }), Object.assign(document.createElement('b'), { textContent: c.value }));
     if (c.of) b.append(Object.assign(document.createElement('small'), { textContent: `of ${c.of}` }));

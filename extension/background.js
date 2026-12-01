@@ -1,6 +1,6 @@
 // AccessNull — the brain (Nova, the assistant). Lives in the service worker so a task survives page loads with no UI open.
 // Pages show a small glass pill (content.js); voice plays from an offscreen document (offscreen.js).
-import { run, activeTab, send, settle, matchLabel, needsConfirm, isEcho, look, goalLang, remodel, viewCommand, addressed, remember, unspell, STOP, isStop, politeCore, isDashboard, wantsBackground, besideMedia, stripBackground, looksLikeRequest, yesNo, smallTalk, mayRead, aiMayRead, tabName, splitConcurrent, sealed } from './agent.js';
+import { run, activeTab, send, settle, matchLabel, needsConfirm, isEcho, look, goalLang, remodel, viewCommand, addressed, remember, unspell, STOP, isStop, politeCore, isDashboard, wantsBackground, besideMedia, stripBackground, looksLikeRequest, yesNo, smallTalk, mayRead, aiMayRead, tabName, splitConcurrent, sealed, pick, askQuiz } from './agent.js';
 import { parseMine } from './mine.js';
 
 const LANGS = { 'en-IN': 'English', 'hi-IN': 'Hindi', 'ta-IN': 'Tamil', 'kn-IN': 'Kannada', 'te-IN': 'Telugu' };
@@ -110,10 +110,10 @@ const io = {
     await show('working', ok ? 'On it.' : 'Okay, not doing that.');
     return ok;
   },
-  async ask(question) {
+  async ask(question, choices) { // choices: a quiz question, whose answer may well be words she has just read out
     do await freeSlot(); while (pending);
     if (running && abort) return 'stop';
-    const answered = new Promise(resolve => (pending = { kind: 'ask', resolve }));
+    const answered = new Promise(resolve => (pending = { kind: 'ask', resolve, choices }));
     await show('ask', question);
     await speak(question, { wait: true });
     return answered;
@@ -411,10 +411,22 @@ const FOLLOW_UP = /^((and|also|now|then|okay|ok|alright|all right|actually|like|
 let mineAt = 0, mineKind = 'spend', mineMute = false;
 async function mine(p) {
   const B = chrome.nova.book, kind = p.kind || p.list?.[0]?.kind || mineKind;
+  if (p.op === 'review') return startReview();
   mineAt = Date.now(); mineKind = kind;
   const r = p.op === 'add' ? await B('add', p.list) : p.op === 'undo' ? await B('undo') : p.op === 'goal' ? await B('goal', p.kind, p.n, p.per) : p.op === 'strip' ? await B('strip', p.kind, p.on)
     : p.op === 'page' ? await B('page') : await B('ask', kind, p.period, p.cat);
   return sayMine(r.text);
+}
+// "review my cards": the questions that are due, from before. No AI, so it costs nothing and works offline
+function startReview() {
+  const list = chrome.nova.learn('due');
+  if (!list.length) { show('done', 'Nothing to review today.'); return speak('Nothing to review today.'); }
+  const rec = Object.assign(addTask('Review my cards', 'queued', 'Up next'), { run: async io => {
+    const out = await askQuiz(list, { io, move: chrome.nova.move, review: true });
+    chrome.nova.learn('graded', out);
+    if (!io.aborted() && out.length) await io.say(`${out.filter(x => x.ok).length} of ${out.length}. ${out.length < list.length ? 'The rest will wait.' : "That's all for today."}`);
+  } });
+  return startTask(rec.goal, rec);
 }
 // shown in the browser's own frame only (never sent to a page), and said by the computer's own voice unless the user chose hers
 async function sayMine(text, { wait } = {}) {
@@ -479,7 +491,7 @@ async function heard(text, typed = false) {
   if (!pending && (await voiceSetting(t))) return addTask(text, 'done', ui.text); // "stop narrating" is a setting, not a stop
   // a command that starts with her name is the user, never her own voice coming back (she doesn't say her name);
   // a pending yes/no keeps the strict check, since "yes" alone carries no name
-  if ((rest === null || pending?.kind === 'confirm') && isEcho(t, lastSaid, speaking > 0, Date.now() - lastSpokeAt, pending?.kind === 'confirm')) return trace('echo', { text });
+  if (!(pending?.choices && !speaking && pick(t, pending.choices) != null) && (rest === null || pending?.kind === 'confirm') && isEcho(t, lastSaid, speaking > 0, Date.now() - lastSpokeAt, pending?.kind === 'confirm')) return trace('echo', { text });
 
   if (pending?.kind === 'confirm') {
     const said = yesNo(t);
@@ -881,7 +893,7 @@ async function startTask(goal, task = null) {
   current.state = 'working';
   current.started = Date.now();
   const settings = await getSettings().catch(() => ({}));
-  if (!settings.apiKey) {
+  if (!settings.apiKey && !current.run) {
     for (const t of [current, ...queue.splice(0)]) Object.assign(t, { state: 'error', step: 'No AI API key yet.', ended: Date.now() });
     running = false;
     current = null;
@@ -899,7 +911,7 @@ async function startTask(goal, task = null) {
   const alive = setInterval(() => chrome.runtime.getPlatformInfo(), 20000);
   trace('task', { goal });
   try {
-    await run(goal, settings, io);
+    await (current.run ? current.run(io) : run(goal, settings, io));
   } catch (e) {
     io.log('error', 'Something went wrong. Please try again.');
     speak('Something went wrong. Please try again.');

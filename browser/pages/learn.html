@@ -1,0 +1,51 @@
+<!doctype html>
+<html lang="en" data-theme="mono">
+<head>
+<meta charset="utf-8">
+<title>Your learning</title>
+<link rel="stylesheet" href="../theme.css">
+<link rel="stylesheet" href="common.css">
+<style>
+/* What the user learned with Nova: topics, how solid each is (from real answers only), and what is due. Sealed from the AI like nova://me. */
+h2.display { font-size: 34px; margin: 6px 0 4px; } h2.display + .lead { margin: 0 0 16px; max-width: 70ch; }
+.card .big { font: var(--display-weight) 38px/1 var(--display); } .acts { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 10px; }
+.meter { height: 8px; border-radius: 4px; background: var(--wash); overflow: hidden; margin: 8px 0; } .meter i { display: block; height: 100%; background: var(--accent); }
+.tag { font-size: 12px; font-weight: 700; padding: 2px 8px; border-radius: 999px; border: 1px solid var(--line); color: var(--muted); } .tag.solid { background: var(--accent); color: var(--on-accent); }
+#msg { min-height: 30px; font-weight: 700; }
+</style>
+</head>
+<body>
+<div class="frame">
+  <nav aria-label="Sections"><h1 class="display">Learn</h1><a href="#due" class="on">To review</a><a href="#topics">Skill passport</a><a href="#" id="toskills">Skills</a></nav>
+  <main>
+    <div id="msg" role="status" aria-live="polite"></div>
+    <h2 class="display" id="due">To review</h2>
+    <p class="lead muted">What you were asked comes back after 1, 3, 7, 16 and 35 days. A wrong answer comes back tomorrow.</p>
+    <div class="wide-grid"><section class="card"><div class="big" id="n">0</div><p id="when"></p><div class="acts"><button class="btn go" id="go">Review now</button><button class="btn" id="strip"></button></div></section></div>
+    <h2 class="display" id="topics" style="margin-top:34px">Skill passport</h2>
+    <p class="lead muted">Only what your own answers showed. “Shown” is 3 or more questions at 80%. “Solid” is right again on another day.</p>
+    <div class="wide-grid" id="list"></div>
+    <div class="acts" style="margin-bottom:40px"><button class="btn" id="save">Save my passport</button></div>
+  </main>
+</div>
+<script src="common.js"></script>
+<script>
+const me = (what, o = {}) => N.call('me', { do: what, ...o }), say = r => { if (r?.text) $('#msg').textContent = r.text; return load(); };
+let v = null;
+async function load() {
+  v = await me('learn'); if (!v) return;
+  $('#n').textContent = v.due; $('#when').textContent = v.due ? (v.due === 1 ? 'card is due. It takes a minute.' : 'cards are due.') : v.next ? `Nothing due. The next one is on ${v.next}.` : 'Open something to study and say “Nova, teach me this page”.';
+  $('#go').disabled = !v.due; $('#strip').textContent = v.strip ? 'On the tab bar' : 'Put on the tab bar'; $('#strip').ariaPressed = String(v.strip); $('#save').hidden = !v.topics.length;
+  $('#list').replaceChildren(...(v.topics.length ? v.topics.map(t => el('section', { class: 'card', 'aria-label': t.topic }, el('h3', {}, t.topic + ' ', el('span', { class: 'tag ' + t.level, text: { solid: 'Solid', shown: 'Shown', learning: 'Learning' }[t.level] })),
+    el('div', { class: 'meter' }, el('i', { style: `width:${t.score}%` })), el('p', { text: `${t.right} of ${t.asked} answers right, ${t.questions} ${t.questions === 1 ? 'question' : 'questions'}, last on ${t.last}` }),
+    el('button', { class: 'btn small danger', text: 'Remove', 'aria-label': `Remove ${t.topic}`, onclick: () => me('forget-topic', { topic: t.topic }).then(say) }))) : [el('p', { class: 'empty', text: 'Nothing yet. Every quiz you take shows up here.' })]));
+}
+$('#go').onclick = () => N.call('say', { text: 'review my cards' });
+$('#strip').onclick = () => me('strip', { kind: 'cards', on: !v.strip }).then(say);
+$('#save').onclick = () => me('passport').then(say);
+$('#toskills').onclick = e => { e.preventDefault(); N.call('open', { url: 'nova://skills' }); };
+N.onChange((c, area) => { if (c.me && area === 'me') load(); });
+load();
+</script>
+</body>
+</html>

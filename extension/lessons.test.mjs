@@ -1,0 +1,26 @@
+// node lessons.test.mjs: tours and quizzes, marked by code
+import { pick, cleanQuiz, grounded, tour, ask } from './lessons.js';
+let bad = 0; const check = (n, got, want) => { if (JSON.stringify(got) !== JSON.stringify(want)) { bad++; console.log(`FAIL ${n}: got ${JSON.stringify(got)}, want ${JSON.stringify(want)}`); } };
+const C = ['Oxygen', 'Carbon dioxide', 'Nitrogen gas'];
+for (const [s, n] of [['A', 0], ['b.', 1], ['option C', 2], ['the second one', 1], ['carbon dioxide', 1], ["I think it's oxygen", 0], ['it is b', 1], ['bee', 1], ['2', 1], ['carbon', 1], ['nitrogen', 2], ['d', null], ['', null], ['water', null], ['oxygen or nitrogen gas', null], ['the fourth one', null], ['c, nitrogen gas', 2], ['gas', 2]]) check(`"${s}"`, pick(s, C), n);
+check('numbers as choices', [pick('4', ['2', '4', '8']), pick('2', ['2', '4', '8']), pick('the second', ['2', '4'])], [1, 0, 1]);
+const page = 'Plants take in carbon dioxide and give out oxygen. Light is needed.';
+check('grounded', [grounded('take in carbon dioxide', page), grounded('Plants eat soil and rocks', page), grounded('Light', page), grounded('', page)], [true, false, false, false]);
+const Q = { q: 'What do plants take in?', choices: C, answer: 'carbon dioxide', why: 'Leaves do it.', quote: 'Plants take in carbon dioxide' };
+check('only questions the page proves', cleanQuiz({ questions: [Q, { ...Q, quote: 'made up by the AI today' }, { ...Q, answer: 'x' }, { ...Q, choices: ['a'] }, null, 5] }, page).map(x => x.answer), [1]);
+const io = (replies, stopAt = 99) => { const L = []; let n = 0; return { L, aborted: () => n > stopAt, say: async t => { n++; L.push(t); }, ask: async q => { n++; L.push(q); return replies.shift() ?? 'stop'; } }; };
+const list = cleanQuiz({ questions: [Q, { ...Q, q: 'Again?' }] }, page), pts = [], moves = [], o = { point: async t => (pts.push(t), { ok: true }), move: m => moves.push(m) };
+let i = io(['b', 'oxygen']); check('marks', (await ask(list, { io: i, ...o })).map(x => x.ok), [true, false]); check('cheers, then shows where it says so', [moves, pts], [['cheer', 'worried'], ['Plants take in carbon dioxide']]);
+i = io(['what?', 'huh', 'b']); check('asks again when unsure', [(await ask(list.slice(0, 1), { io: i, ...o })).map(x => x.ok), i.L.filter(x => /^Say A, B or C/.test(x)).length], [[true], 2]);
+check('skip is not a right answer', (await ask(list.slice(0, 1), { io: io(["I don't know"]), ...o })).map(x => x.ok), [false]);
+check('stop ends it', [(await ask(list, { io: io(['stop']), ...o })).length, (await ask(list, { io: io(['b', 'b'], 1), ...o })).length], [0, 1]);
+const S = [{ text: 'Plants take in carbon', say: 'one' }, { text: 'not on the page', say: 'lie' }, { text: 'Light is needed', say: 'two' }];
+const go = async (saids = [], stopAt) => { const x = io([], stopAt), said = [], at = []; x.say = async t => { x.L.push(t); const w = saids.shift(); if (w) said.push(w); }; const n = { v: 0 }; if (stopAt != null) x.aborted = () => x.L.length > stopAt; const r = await tour({ stops: S }, { io: x, point: async t => (at.push(t), { ok: true }), said, text: page }); return [r, x.L, said.length]; };
+check('tour: real words only', await go(), ['showed 2 of 3 stops', ['one', 'two'], 0]);
+check('again, back', (await go(['again', null, 'back', null, null]))[1], ['one', 'one', 'two', 'two']);
+check('next', (await go(['next']))[1], ['one', 'two']);
+check('a question ends it and reaches the planner', /the user spoke after stop 1 of 3: "why is that"/.test((await go(['why is that']))[0]), true);
+check('stop', await go([], 0), ['stopped', ['one'], 0]);
+check('nothing real: says so', /^FAILED/.test(await tour({ stops: [S[1]] }, { io: io([]), point: async () => ({ ok: true }), said: [], text: page })), true);
+for (const a of [{}, { stops: 'x' }, { stops: [null, {}] }]) check('bad tour', /^FAILED/.test(await tour(a, { io: io([]), point: async () => ({}), said: [], text: page })), true);
+console.log(bad ? `${bad} failed` : 'lessons ok'); process.exit(bad ? 1 : 0);

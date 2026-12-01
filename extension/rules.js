@@ -140,7 +140,7 @@ export const EXEC_ASK = 'I want to run my own code in the browser. It can reach 
 export const PRIVATE_ASK = "This is a private tab. Can I read it? What's on it goes to the AI service.";
 // the AI sees a private tab only once the user has said yes for that tab
 // Novella's own pages about the user (spending, health, connected apps) are never shown to the AI: no yes opens them
-export const sealed = url => /^file:.*\/pages\/(me|apps)\.html/i.test(url || '') || /^nova:\/\/(me|apps)\b/i.test(url || '');
+export const sealed = url => /^file:.*\/pages\/(me|learn|apps)\.html/i.test(url || '') || /^nova:\/\/(me|learn|apps)\b/i.test(url || '');
 export const aiMayRead = tab => !sealed(tab?.url) && (!tab?.private || tab.aiOk === true);
 export const tabName = t => (sealed(t?.url) ? "the user's own page" : aiMayRead(t) ? t?.title || t?.url || '' : 'private tab');
 

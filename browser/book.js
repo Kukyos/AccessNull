@@ -22,7 +22,7 @@ export const dayOf = t => { const d = new Date(t); return `${d.getFullYear()}-${
 export const shift = (day, n) => { const [y, m, d] = day.split('-').map(Number); return dayOf(new Date(y, m - 1, d + n, 12)); };
 const MAX = 60000;
 const clean = s => String(s ?? '').replace(/[\x00-\x1f<>]+/g, ' ').replace(/\s+/g, ' ').trim().slice(0, 60);
-const EMPTY = () => ({ v: 1, next: 1, entries: [], goals: {}, strip: [], lastBatch: 0 });
+const EMPTY = () => ({ v: 1, next: 1, entries: [], goals: {}, strip: [], lastBatch: 0, cards: [], sent: [] });
 
 export function make({ file, seal, open, canSeal = () => true, now = () => Date.now(), changed = () => {} }) {
   let data = null, unreadable = false;
@@ -156,14 +156,15 @@ export function make({ file, seal, open, canSeal = () => true, now = () => Date.
   function strip(kind, show) {
     const d = load();
     if (kind == null) { commit({ ...d, strip: [] }); return { ok: true, text: 'Okay, off the tab bar.' }; }
-    if (!Object.hasOwn(KINDS, kind)) return { ok: false, text: "I can't put that on the tab bar." };
+    if (!Object.hasOwn(KINDS, kind) && kind !== 'cards') return { ok: false, text: "I can't put that on the tab bar." };
     commit({ ...d, strip: show ? [...d.strip.filter(k => k !== kind), kind].slice(-3) : d.strip.filter(k => k !== kind) });
     const c = chips().find(c => c.kind === kind);
     return { ok: true, text: show ? `It's on your tab bar. ${c?.name || ''}.` : 'Okay, off the tab bar.' };
   }
   // what the strip shows. Worked out here each time, so it is always the truth, whatever the AI says
   function chips() {
-    return load().strip.filter(k => Object.hasOwn(KINDS, k)).map(kind => {
+    return load().strip.filter(k => k === 'cards' || Object.hasOwn(KINDS, k)).map(kind => {
+      if (kind === 'cards') { const n = load().cards.filter(c => c.due <= today()).length; return { kind, label: 'To review', value: String(n), of: '', pct: 0, tone: n ? 'ok' : 'done', name: `${n} ${n === 1 ? 'card' : 'cards'} to review` }; }
       const K = KINDS[kind], v = value(kind, today()), g = goal(kind), month = kind === 'spend' && !g ? goal('spendMonth') : 0;
       const of = g || month, have = month ? monthSpent() : v || 0, pct = of ? Math.min(1, have / of) : 0;
       const tone = kind === 'spend' ? (of && have > of ? 'over' : of && pct >= .8 ? 'warn' : 'ok') : of && K.agg === 'sum' && have >= of ? 'done' : 'ok';
@@ -173,6 +174,29 @@ export function make({ file, seal, open, canSeal = () => true, now = () => Date.
     });
   }
 
+  // ---------- what the user learned (teacher skill): questions they were asked, brought back after 1, 3, 7, 16 and 35 days ----------
+  const GAPS = [1, 3, 7, 16, 35], str = (x, n) => String(x ?? '').replace(/\s+/g, ' ').trim().slice(0, n);
+  const card = (c, ok) => ({ ...c, box: ok ? Math.min((c.box ?? -1) + 1, GAPS.length - 1) : 0, due: shift(today(), ok ? GAPS[Math.min((c.box ?? -1) + 1, GAPS.length - 1)] : 1), asked: (c.asked || 0) + 1, right: (c.right || 0) + (ok ? 1 : 0), last: today(), days: [...new Set([...(c.days || []), ...(ok ? [today()] : [])])].slice(-8) });
+  function record({ topic, url, title, results }) {
+    const d = load(), cards = [...d.cards], name = str(topic || title, 60) || 'Something you read';
+    for (const x of [].concat(results || [])) {
+      const i = cards.findIndex(c => c.q === x.q && c.topic === name);
+      const c = card(i >= 0 ? cards[i] : { id: now() + cards.length, topic: name, q: str(x.q, 240), choices: x.choices.map(c => str(c, 80)), answer: x.answer, why: str(x.why, 240), quote: str(x.quote, 240), url: /^https?:/.test(url || '') ? str(url, 500) : '' }, !!x.ok);
+      if (i >= 0) cards[i] = c; else cards.push(c);
+    }
+    if (results?.length) commit({ ...d, cards: cards.slice(-2000) });
+  }
+  const due = () => load().cards.filter(c => c.due <= today()).sort((a, b) => a.due.localeCompare(b.due)).slice(0, 10);
+  function graded(list) { const d = load(); if (list?.length) commit({ ...d, cards: d.cards.map(c => { const x = list.find(y => y.id === c.id); return x ? card(c, !!x.ok) : c; }) }); }
+  // a skill counts as shown only by answers that were right, and as solid once they were right on different days
+  function passport() {
+    const by = {};
+    for (const c of load().cards) { const t = (by[c.topic] ||= { topic: c.topic, questions: 0, asked: 0, right: 0, solid: 0, last: '' }); t.questions++; t.asked += c.asked; t.right += c.right; t.solid += (c.days || []).length >= 2 ? 1 : 0; if (c.last > t.last) t.last = c.last; }
+    return Object.values(by).map(t => ({ ...t, score: Math.round(t.right / t.asked * 100), level: t.questions >= 3 && t.right / t.asked >= .8 ? (t.solid >= t.questions / 2 ? 'solid' : 'shown') : 'learning' })).sort((a, b) => b.last.localeCompare(a.last));
+  }
+  const learnView = () => ({ today: today(), topics: passport(), due: load().cards.filter(c => c.due <= today()).length, next: load().cards.map(c => c.due).filter(x => x > today()).sort()[0] || null, count: load().cards.length, strip: load().strip.includes('cards') });
+  function forgetTopic(topic) { const d = load(); commit({ ...d, cards: d.cards.filter(c => c.topic !== topic) }); return { ok: true, text: `Removed ${topic}.` }; }
+
   // ---------- for nova://me (its own page only: main.js checks who asks) ----------
   function view() {
     const d = load(), t = today();
@@ -180,7 +204,7 @@ export function make({ file, seal, open, canSeal = () => true, now = () => Date.
       now: Object.keys(KINDS).map(k => ({ kind: k, label: KINDS[k].label, value: value(k, t), text: value(k, t) == null ? '–' : KINDS[k].short(value(k, t)), goal: goal(k) })),
       month: monthSpent(), cats: Object.entries(d.entries.filter(e => e.kind === 'spend' && e.day.slice(0, 7) === t.slice(0, 7)).reduce((o, e) => ((o[e.cat || 'other'] = (o[e.cat || 'other'] || 0) + e.n), o), {})).sort((a, b) => b[1] - a[1]) };
   }
-  return { add, undo, remove, bulk, goal: setGoal, ask, strip, chips, view, value, total, days, today,
+  return { add, undo, remove, bulk, goal: setGoal, ask, strip, chips, view, record, due, graded, passport, learnView, forgetTopic, value, total, days, today,
     has: () => load().entries.length > 0, raw: load, commit,
     export: () => JSON.stringify({ app: 'Novella', exported: new Date(now()).toISOString(), ...load() }, null, 2),
     erase() { commit(EMPTY()); return { ok: true, text: 'Everything on your page is erased.' }; } };

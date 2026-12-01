@@ -6,6 +6,8 @@ export const MAX_STEPS = 25;
 // the safety rules live in rules.js; everything that used to import them from here still can
 import { level, stops, facts, safeUrl, carries, newTrail, saw, wrote, aiMayRead, sealed, ownWords, tabName, siteName, EXEC_ASK, PRIVATE_ASK } from './rules.js';
 export * from './rules.js';
+import { tour, ask as askQuiz, cleanQuiz, pick } from './lessons.js';
+export { pick, askQuiz };
 
 const SYSTEM = `You are {NAME}, the voice assistant inside the Novella browser: a web agent for blind, low-vision and motor-impaired people. The user cannot see or use a mouse. You act on the real web page on their behalf and keep them informed by voice.
 
@@ -41,6 +43,8 @@ Reply with ONLY one JSON object:
    {"type":"browser","op":"zoom"|"print"|"pdf"|"pip"|"bookmark"|"bookmarks"|"open_bookmark"|"unbookmark"|"download_folder"|"open_downloads_folder"|"clear_site"|"clear_history"|"forward"|"reload"|"duplicate"|"panel"|"add_app"|"remove_app"|"note"|"import"|"setup","value":"..."}   // the browser itself: zoom value in|out|reset|percent; print (risky); pdf = save this page as a PDF; pip = pop the video out into a small window (again to close); bookmark this page; bookmarks = list; open_bookmark value = words to match; unbookmark value = words (empty = this page); download_folder value = Downloads|Desktop|Documents|Music|Pictures|Videos or a full path; clear_site = cookies and data for this site (risky); clear_history value = today|hour|all (risky); forward / reload / duplicate this tab; panel value = tasks|bookmarks|history|downloads|notes or a sidebar web app's name (opens it in the sidebar); add_app = put this site in the sidebar as a web app; remove_app value = its name; note value = a line to add to the user's sidebar notes (empty = read the notes); import value = chrome|edge (their bookmarks); open_downloads_folder = show the folder on the computer; setup = run the first-run walkthrough again
    {"type":"skill","name":"..."}                           // load one of your_skills: its instructions arrive in skills_loaded for the rest of the task. op "save" (with name, description, body, examples [phrases the user might say], triggers [when it should run by itself]) writes or updates a skill of your own; op "remove" with name deletes one. The user is asked to confirm saves and removals
    {"type":"book","op":"add"|"goal"|"strip"|"speak"|"page",...}   // the user's own spending and health, kept on this computer where you can't see it. Load the my-spending skill first: it has the fields
+   {"type":"tour","stops":[{"text":"exact words copied from the page","say":"..."}]}   // walk the user through this page: you go to each of those words in turn and say the line (up to 8 stops). For a demo of a website or a lesson: load website-demo or teacher first
+   {"type":"quiz",...}   // ask the user questions about this page. Load the teacher skill first: it has the fields
    {"type":"trigger","op":"add"|"remove","when":"every 15m"|"every 2h"|"daily 08:00"|"startup"|"download"|"site example.com","goal":"...","id":N}   // automations: run goal by yourself, as a background errand, on a schedule (every N minutes/hours, daily at a 24-hour time) or on an event (the browser starts, a download finishes, a site is opened). The user confirms adding one. your_triggers lists them with their ids; remove with id
    {"type":"history","q":"words"}                          // search the pages the user visited before (titles and addresses, newest first), e.g. "the recipe I was reading yesterday"
    {"type":"ask","question":"..."}                         // ask the user when the goal is ambiguous or you need their choice
@@ -685,7 +689,7 @@ export async function run(goal, settings, io) {
       if (!to) { const r = 'FAILED: only website addresses (https://...) can be opened'; io.log('error', r); history.push({ step, action: a, result: r }); continue; }
       a.url = to;
     }
-    if (shut && /^(read|look|view|point|key|scroll|fill|readaloud|media|exec)$/.test(a.type)) { const r = "FAILED: this is the user's private page. Nothing on it can be read or changed by you"; io.log('error', r); history.push({ step, action: { type: a.type }, result: r }); continue; }
+    if (shut && /^(read|look|view|point|key|scroll|fill|readaloud|media|exec|tour|quiz)$/.test(a.type)) { const r = "FAILED: this is the user's private page. Nothing on it can be read or changed by you"; io.log('error', r); history.push({ step, action: { type: a.type }, result: r }); continue; }
     if (d.note) history.notes = [...history.notes, d.note].slice(-12);
     const sayKey = (d.say || '').toLowerCase().replace(/[^\p{L}\p{N} ]/gu, '').trim();
     // how far this step may go without a yes: rules.js. confirm=off is the user's own spoken choice ("just do what I say") and
@@ -698,7 +702,7 @@ export async function run(goal, settings, io) {
       && siteName(prev.url) === siteName(snap.url)) lvl = 'free';
     // words from one site on their way to another: once per site
     const toSite = carries(a, { url: snap.url, trail, mine: `${mine} ${history.said.join(' ')}` });
-    const ownAsk = /^(skill|trigger|tasks|done|ask|readaloud|book)$/.test(a.type); // skills and triggers ask in their own words, always; the rest change nothing
+    const ownAsk = /^(skill|trigger|tasks|done|ask|readaloud|book|tour|quiz)$/.test(a.type); // skills and triggers ask in their own words, always; the rest change nothing
     const gated = !ownAsk && (stops(lvl, settings.confirm) || (!!toSite && stops('ask', settings.confirm)));
     // a gated step speaks its line once, inside the question
     // narration only on steps that move things forward; reading, scrolling and looking happen quietly
@@ -751,6 +755,26 @@ export async function run(goal, settings, io) {
       }
       io.log('plan', `skill ${a.op || 'use'} ${a.name}: ${r}`);
       history.push({ step, action: { type: 'skill', op: a.op || 'use', name: a.name }, result: r });
+      continue;
+    }
+    if (a.type === 'tour' || a.type === 'quiz') {
+      let r;
+      const text = pinned != null ? '' : `${snap.title} ${snap.text} ${snap.elements.map(e => e.label).join(' . ')} ${(await send(tab.id, { type: 'act', action: { type: 'read' } }).catch(() => null))?.text || ''}`;
+      const point = t => send(tab.id, { type: 'act', action: { type: 'point', text: t } });
+      if (pinned != null) r = 'FAILED: the user cannot see this tab. Only from the main task';
+      else if (a.type === 'tour') r = await tour(a, { io, point, said: history.said, text });
+      else {
+        const list = cleanQuiz(a, text);
+        if (!list.length) r = 'FAILED: no usable question. Each needs q, 2 to 4 choices, answer (one of the choices), why, and quote: a sentence copied word for word from the page that the answer rests on';
+        else {
+          const out = await askQuiz(list, { io, point, move: chrome.nova?.move });
+          chrome.nova?.learn?.('record', { topic: a.topic, url: snap.url, title: snap.title, results: out });
+          r = out.length ? `the user got ${out.filter(x => x.ok).length} of ${out.length} right.${out.some(x => !x.ok) ? ` Missed: ${out.filter(x => !x.ok).map(x => x.q).join(' | ')}` : ''} It is saved for review. Tell them the score, then finish with done` : 'the user stopped the quiz: finish with done';
+        }
+      }
+      if (io.aborted()) return io.log('stop', 'Stopped.');
+      io.log('plan', `${a.type}: ${r}`);
+      history.push({ step, action: { type: a.type }, result: r });
       continue;
     }
     if (a.type === 'book') {

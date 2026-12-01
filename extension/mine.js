@@ -83,6 +83,8 @@ export function parseMine(text, { recent = false } = {}) {
   if (recent && R(`(?:hide|remove) (?:it|that|this)(?: ${BAR.replace('(?:on|in|at|to|up on|up in|into)', '(?:from|off|on)')})?|take (?:it|that) off(?: the)?(?: tabs?)?(?: bar| strip)?`)) return { op: 'strip', kind: null, on: false };
   if (R('(?:open|show|show me|take me to|go to) (?:my )?(?:me page|own page|health page|health|spending page|spendings page|money page|data page|personal page|habits|health and spending)')) return { op: 'page' };
 
+  if (R('(?:review|revise|practi[cs]e|go over|test me on|quiz me on) (?:my |the )?(?:cards|flashcards|flash cards|reviews|due cards|what i (?:learned|learnt|studied))|(?:start|do) (?:my |a )?reviews?|what do i need to review')) return { op: 'review' };
+
   // ---- putting something in
   if ((m = t.match(/^(today |yesterday )?(?:i |i've |i have |we )?(?:just )?(?:spent|paid|shelled out|blew) (.+)$/))) { const list = spends(m[2], m[1]); if (list) return { op: 'add', list }; }
   if ((m = t.match(/^(?:log|add|note|record|put down|track)(?: down)?(?: an?| my)?(?: new)? ?(?:expense|spending|spend|purchase)?(?: of)? (.+)$/)) && new RegExp(`^${CUR}(?:${NUM})${RS}(?: (?:on|for|at) |$)`).test(m[1]) && /expense|spending|spend|purchase|₹|rs|rupee|bucks| on | for | at /.test(t)

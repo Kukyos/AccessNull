@@ -38,7 +38,7 @@ function resolve(url = START) {
   const name = m[1].toLowerCase();
   if (name === 'dashboard') return page('settings') + '#nova';
   if (name === 'newtab' || name === 'start') return START;
-  return ['settings', 'history', 'downloads', 'bookmarks', 'welcome', 'calibrate', 'skills', 'me'].includes(name) ? page(name) + (m[2] || '') : START;
+  return ['settings', 'history', 'downloads', 'bookmarks', 'welcome', 'calibrate', 'skills', 'me', 'learn'].includes(name) ? page(name) + (m[2] || '') : START;
 }
 const isOurs = u => String(u || '').startsWith(PAGES);
 const failedUrl = u => String(u || '').startsWith(page('error')) ? new URL(u).searchParams.get('u') : null; // the address an error page stands for
@@ -828,7 +828,7 @@ globalThis.chrome = {
     },
     downloads: () => downloads.filter(d => !d.priv).slice(-3).map(({ name, state, percent }) => ({ name, state, percent })),
     skills,
-    book: bookOp, sysVoice: () => sysVoices !== 0, // false only once the shell has said there is no voice at all
+    book: bookOp, learn: learnOp, move, sysVoice: () => sysVoices !== 0, // false only once the shell has said there is no voice at all
     openDownloads: () => desktop.openPath(features.downloadDir()),
     async openDashboard(hash = 'nova') { openPage('settings', hash); },
   },
@@ -862,7 +862,7 @@ function pushStrip() {
   if (shell && !shell.webContents.isDestroyed()) shell.webContents.send('strip', list);
 }
 setInterval(() => { if (shell && stripDay && stripDay !== bookLib.dayOf(Date.now())) { pushStrip(); tellMe(); } }, 20000); // midnight
-const isMe = wc => wc && !wc.isDestroyed() && wc.getURL().split(/[?#]/)[0] === page('me');
+const isMe = wc => wc && !wc.isDestroyed() && [page('me'), page('learn')].includes(wc.getURL().split(/[?#]/)[0]);
 const tellMe = () => { for (const t of tabs) if (isMe(t.view.webContents)) t.view.webContents.send('storage-changed', { me: { newValue: Date.now() } }, 'me'); }; // "look again": no values in it
 async function bookOp(op, ...a) {
   try {
@@ -872,6 +872,7 @@ async function bookOp(op, ...a) {
     return r;
   } catch (e) { log('book:', e.name); return { ok: false, text: /can't encrypt/.test(e.message) ? e.message : "I couldn't save that just now." }; }
 }
+function learnOp(op, x) { try { return op === 'due' ? book.due() : op === 'record' ? book.record(x) : op === 'graded' ? book.graded(x) : []; } catch (e) { log('learn:', e.name); return []; } }
 // nova://me asks for things. Only that page: every call checks who is asking
 async function meOp(m) {
   try {
@@ -897,6 +898,14 @@ async function meOp(m) {
         return { ok: true, text: `Saved as ${path.basename(r.filePath)}. That copy isn't encrypted: keep it somewhere safe.` };
       }
       case 'erase': return book.erase();
+      case 'learn': return book.learnView();
+      case 'forget-topic': return book.forgetTopic(String(m.topic));
+      case 'passport': {
+        const r = await dialog.showSaveDialog(win, { defaultPath: path.join(features.downloadDir(), 'skill-passport.txt') });
+        if (r.canceled || !r.filePath) return null;
+        fs.writeFileSync(r.filePath, `Skill passport, ${book.today()}\nEach line comes from questions answered in Novella.\n\n${book.passport().map(t => `${t.topic}: ${t.level}, ${t.right} of ${t.asked} answers right over ${t.questions} questions, last on ${t.last}`).join('\n')}\n`);
+        return { ok: true, text: `Saved as ${path.basename(r.filePath)}.` };
+      }
     }
   } catch (e) { log('me:', e.name); return { ok: false, text: /can't encrypt/.test(e.message) ? e.message : "That didn't work. Nothing was changed." }; }
   return { ok: false, text: "I can't do that." };
@@ -1361,7 +1370,7 @@ ipcMain.on('shell', async (_e, m) => {
   else if (m.type === 'hole') { pageRect = m.page?.width ? m.page : null; appRect = m.app; layout(); }
   else if (m.type === 'webapp') webApp(m.url);
   else if (m.type === 'open') newTab(m.url, { activate: !m.background });
-  else if (m.type === 'me') _e.sender === shell.webContents && openPage('me');
+  else if (m.type === 'me') _e.sender === shell.webContents && openPage(m.kind === 'cards' ? 'learn' : 'me');
   else if (m.type === 'strip-off') _e.sender === shell.webContents && bookOp('strip', m.kind, false);
   else if (m.type === 'voices') { if (_e.sender === shell.webContents) sysVoices = m.n; }
   else if (m.type === 'bookmark') toggleBookmark();

@@ -49,6 +49,15 @@ const p0 = pushes; B.ask('spend', 'today'); B.chips(); B.view(); check('looking 
 clock = new Date(2026, 11, 3, 0, 5).getTime(); B.strip('spend', true); check('a new day starts at 0', [B.chips()[0].value, B.ask('spend', 'yesterday').text.startsWith('425')], ['₹0', true]);
 check('days', [shift('2026-03-01', -1), shift('2024-03-01', -1), shift('2026-12-31', 1)], ['2026-02-28', '2024-02-29', '2027-01-01']);
 B.goal('spend', 0); B.goal('spend', 10000, 'month'); check('monthly budget on the strip', [B.chips()[0].pct > 0, B.chips()[0].of], [true, '']);
+// cards: spaced out, marked by what really happened
+const q = (n, ok) => ({ q: 'Q' + n, choices: ['a', 'b'], answer: 0, why: '', quote: '', ok });
+B.record({ topic: 'Plants', url: 'javascript:alert(1)', results: [q(1, true), q(2, false), q(3, true)] }); B.strip('cards', true);
+check('nothing due today, no script address kept', [B.due().length, B.raw().cards[0].url, B.chips().at(-1).value], [0, '', '0']);
+clock += 864e5; check('due tomorrow', [B.due().map(c => c.q), B.chips().at(-1).name], [['Q1', 'Q2', 'Q3'], '3 cards to review']);
+B.graded(B.due().map(c => ({ ...c, ok: c.q !== 'Q3' }))); check('right moves a card on, wrong sends it back to tomorrow', B.raw().cards.map(c => c.box), [1, 1, 0]);
+check('passport', B.passport().map(t => [t.topic, t.level, t.right, t.asked]), [['Plants', 'learning', 4, 6]]);
+B.record({ topic: 'Maths', results: [q(1, true), q(2, true), q(3, true)] }); check('shown, not yet solid', B.passport().find(t => t.topic === 'Maths').level, 'shown');
+clock += 864e5; B.graded(B.raw().cards.filter(c => c.topic === 'Maths').map(c => ({ ...c, ok: true }))); check('solid on another day', B.passport().find(t => t.topic === 'Maths').level, 'solid');
 B.erase(); check('erased, on disk too', [B.view().count, mk().view().count, B.chips()], [0, 0, []]);
 const big = Array.from({ length: 20000 }, (_, i) => ({ kind: 'spend', n: 1 + i % 900, what: 'w' + i, date: shift('2026-12-02', -(i % 700)) })), t0 = Date.now(); B.bulk(big, 'bank'); B.strip('spend', true); for (let i = 0; i < 50; i++) B.chips(); check('20,000 entries stay quick', Date.now() - t0 < 4000, true);
 fs.rmSync(dir, { recursive: true, force: true });
