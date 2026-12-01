@@ -6,6 +6,7 @@ import { release, REPO } from '../data/release';
 import { useAuth } from '../lib/auth';
 import { gsap, useMotion, useScene } from '../lib/motion';
 
+const onPhone = /Android|iPhone|iPad|Mobile/.test(navigator.userAgent) || (/Macintosh/.test(navigator.userAgent) && navigator.maxTouchPoints > 1);
 const onWindows = /Windows NT/.test(navigator.userAgent);
 
 const steps = [
@@ -22,6 +23,13 @@ function Copy({ text, label }: { text: string; label: string }) {
       <span role="status">{said}</span>
     </span>
   );
+}
+
+function Share() {
+  const [said, setSaid] = useState('');
+  const link = `${location.origin}/download`;
+  const go = () => (navigator.share ? navigator.share({ title: 'Novella', url: link }).catch(() => {}) : navigator.clipboard.writeText(link).then(() => setSaid('Link copied'), () => setSaid(link)));
+  return <><button type="button" onClick={go} className="btn btn-primary relative min-h-16! w-full text-xl">Send to my computer</button><span role="status" className="mt-2 block break-all">{said}</span><a className="link inline-flex min-h-11 items-center" href={release.url}>Download the zip anyway</a></>;
 }
 
 export default function Download() {
@@ -41,17 +49,17 @@ export default function Download() {
         <div className="mt-8 grid gap-x-16 gap-y-28 lg:grid-cols-[1fr_24rem] lg:items-end">
           <div>
             <p data-in className="max-w-[44ch] text-xl">{release.version} for 64-bit Windows. This is an early alpha: expect rough edges, and check anything important.</p>
-            {!onWindows && <p data-in className="mt-4 max-w-[44ch] font-bold">This computer doesn’t look like a Windows one, and the download won’t run on anything else.</p>}
+            {!onWindows && <p data-in className="mt-4 max-w-[44ch] font-bold">{onPhone ? 'Novella runs on Windows computers, not phones or tablets. Send yourself this page and open it on one.' : 'This computer doesn’t look like a Windows one, and the download won’t run on anything else.'}</p>}
           </div>
           <div data-in className="relative">
             <Nova delay={700} className="absolute bottom-full left-1/2 w-56 -translate-x-1/2" />
-            <a className="btn btn-primary relative min-h-16! w-full text-xl" href={release.url}>Download for Windows</a>
+            {onPhone ? <Share /> : <a className="btn btn-primary relative min-h-16! w-full text-xl" href={release.url}>Download for Windows</a>}
             <p className="mt-3 text-muted">{release.size}. Free, no account needed. <a className="link" href={release.page}>Release details</a></p>
           </div>
         </div>
       </div>
 
-      <section className="border-y border-line bg-bar py-24">
+      <section className="overflow-x-clip border-y border-line bg-bar py-24">
         <div className="wrap">
           <Goo as="h2" hue="sun" text="Three steps." className="display" />
           <ol className="mt-12 grid gap-5 md:grid-cols-3">

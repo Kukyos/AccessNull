@@ -1,7 +1,8 @@
 import { Fragment, useId, useRef } from 'react';
-import { gsap, useMotion, useScene } from '../lib/motion';
+import { gsap, touch, useMotion, useScene } from '../lib/motion';
 
 export type Hue = 'sun' | 'amber' | 'rose' | 'violet' | 'sky' | 'mint';
+const liquid = !touch && !/^((?!chrome|android).)*safari/i.test(navigator.userAgent);
 const all = ['violet', 'rose', 'amber', 'sun', 'mint', 'sky'].map(h => `var(--color-${h})`);
 
 /**
@@ -18,7 +19,7 @@ export function Goo({ as = 'h2', text, hue, className = '', delay = 0 }: { as?: 
   useScene(ref, on, el => {
     const q = gsap.utils.selector(el), body = q('[data-goo]')[0], letters = q('.goo-l') as HTMLElement[], blur = q('feGaussianBlur')[0];
     const em = Number.parseFloat(getComputedStyle(el).fontSize), soft = { v: em * 0.085 }, n = letters.length;
-    const set = () => blur.setAttribute('stdDeviation', soft.v.toFixed(2));
+    const set = () => blur?.setAttribute('stdDeviation', soft.v.toFixed(2));
     // like a voice: several waves at once, so no two letters match
     const loud = (i: number, t: number) => 0.2 + 0.16 * Math.abs(Math.sin(i * 1.9 + t * 9)) + 0.12 * Math.abs(Math.sin(i * 0.7 - t * 6));
     const wave = { t: 0, up: 0 };
@@ -34,7 +35,8 @@ export function Goo({ as = 'h2', text, hue, className = '', delay = 0 }: { as?: 
       .to(soft, { v: 0.01, duration: 0.75, ease: 'power2.in', onUpdate: set }, 0.55)
       .add(() => { body.style.filter = 'none'; gsap.set(letters, { clearProps: 'transform' }); });
     gsap.set(letters, { transformOrigin: '50% 62%' });
-    gsap.set(body, { opacity: 0, filter: `url(#${id})` });
+    // phones get the wave without the liquid: the filter is slow there, and Safari redraws it unreliably
+    gsap.set(body, { opacity: 0, ...(liquid && { filter: `url(#${id})` }) });
     set(); draw();
     // runs once: a long headline shouldn't melt every time you scroll past
     const seen = new IntersectionObserver(([e]) => { if (e.isIntersecting) { t.play(); seen.disconnect(); } }, { rootMargin: '0px 0px -8% 0px' });
@@ -54,7 +56,7 @@ export function Goo({ as = 'h2', text, hue, className = '', delay = 0 }: { as?: 
     <T ref={ref} className={`${hue ? `hue-${hue}` : ''} ${className}`}>
       <span className="sr-only">{text.replace(/\n/g, ' ')}</span>
       <span aria-hidden="true">
-        {on && <svg className="absolute size-0"><filter id={id} x="-10%" y="-25%" width="120%" height="150%" colorInterpolationFilters="sRGB"><feGaussianBlur in="SourceGraphic" stdDeviation="8" /><feColorMatrix values="1 0 0 0 0  0 1 0 0 0  0 0 1 0 0  0 0 0 20 -8" /></filter></svg>}
+        {on && liquid && <svg className="absolute size-0"><filter id={id} x="-10%" y="-25%" width="120%" height="150%" colorInterpolationFilters="sRGB"><feGaussianBlur in="SourceGraphic" stdDeviation="8" /><feColorMatrix values="1 0 0 0 0  0 1 0 0 0  0 0 1 0 0  0 0 0 20 -8" /></filter></svg>}
         <span data-goo className="block">
           {text.split('\n').map((line, n) => (
             <Fragment key={line}>

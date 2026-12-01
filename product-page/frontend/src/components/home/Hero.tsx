@@ -45,7 +45,7 @@ export function Hero() {
   return (
     <section ref={ref} id="top" data-sec="Start" className="relative -mt-[4.6rem] flex min-h-svh flex-col overflow-clip pt-[4.6rem]">
       <div className="pointer-events-none absolute inset-0 z-10" aria-hidden="true">
-        {tiles.map((t, i) => <div key={i} data-tile data-d={t.d} className={`tile [@media(max-height:619px)]:hidden ${parseInt(t.y) > 70 ? '[@media(max-height:779px)]:hidden' : ''} ${t.small ? 'max-sm:scale-75' : 'max-md:hidden'}`} style={{ '--x': t.x, '--y': t.y } as CSSProperties}><div>{t.el}</div></div>)}
+        {tiles.map((t, i) => <div key={i} data-tile data-d={t.d} className={`tile [@media(max-height:619px)]:hidden ${parseInt(t.y) > 70 ? 'max-lg:hidden [@media(max-height:779px)]:hidden' : ''} ${t.small ? 'max-sm:scale-75' : 'max-md:hidden'}`} style={{ '--x': t.x, '--y': t.y } as CSSProperties}><div>{t.el}</div></div>)}
       </div>
       <div className="m-auto flex w-fit flex-col pt-24 pb-6 text-[min(14.6vw,27svh)]">
         <div className="relative">

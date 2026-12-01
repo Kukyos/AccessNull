@@ -60,13 +60,29 @@ export function SideBySide({ yours }: { yours: BrowserId | null }) {
     <div ref={track} style={stage ? { height: `calc(100vh + ${order.length * 45}vh)` } : undefined}>
       <div className={stage ? 'sticky top-0 flex min-h-svh flex-col justify-center pt-4' : 'pb-24'} data-stage>
         <div className="wrap">
-          <div className="mb-3 flex flex-wrap gap-2" role="group" aria-label="Compare Novella with">
+          <div className="mb-3 flex flex-wrap gap-2 max-md:sticky max-md:top-0 max-md:z-10 max-md:-mx-5 max-md:bg-night max-md:px-5 max-md:py-2 max-md:gap-0" role="group" aria-label="Compare Novella with">
             {order.map((b, n) => (
               <button key={b.id} type="button" aria-pressed={n === i} onClick={() => go(n)}
-                className="min-h-11 rounded-full border-2 border-transparent px-4 transition-colors duration-300 hover:border-mint aria-pressed:bg-mint aria-pressed:font-bold aria-pressed:text-mint-deep">{b.name}</button>
+                className="min-h-11 rounded-full border-2 border-transparent px-3 md:px-4 transition-colors duration-300 hover:border-mint aria-pressed:bg-mint aria-pressed:font-bold aria-pressed:text-mint-deep">{b.name}</button>
             ))}
           </div>
-          <div className="grid gap-5 md:grid-cols-2">
+          <dl className="md:hidden" data-paired>
+            {rows.map(r => {
+              const c = order[i].cells[r.id];
+              return (
+                <div key={r.id} className="border-t border-line py-4">
+                  <dt className="font-bold">{r.label}</dt>
+                  <dd className="mt-2 grid grid-cols-2 gap-3 leading-snug">
+                    <span className="flat hue-mint rounded-xl p-3"><b className="block text-sm">Novella</b>{r.novella}</span>
+                    <span className="rounded-xl bg-panel p-3"><b className="block text-sm">{order[i].name}</b>{c
+                      ? <a href={c.source} target="_blank" rel="noreferrer" className="underline decoration-dim underline-offset-4">{c.text}<span className="sr-only"> (source, opens in a new tab)</span></a>
+                      : <span className="text-muted">Not compared</span>}</span>
+                  </dd>
+                </div>
+              );
+            })}
+          </dl>
+          <div className="grid gap-5 max-md:hidden md:grid-cols-2">
             <NovellaCard />
             <div key={order[i].id} className="swap" data-rival={order[i].id}><RivalCard rival={order[i]} yours={yours} /></div>
           </div>

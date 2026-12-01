@@ -47,7 +47,7 @@ function OneInSix() {
 }
 
 const pane = 'flex flex-col items-center gap-6 px-5 py-16 sm:px-10';
-const staged = 'absolute inset-0 h-full justify-end pt-24 pb-10 sm:pb-12';
+const staged = 'absolute inset-0 h-full justify-end pt-24 pb-[calc(2.5rem+100lvh-100svh)]';
 
 /** Three figures. Staged: a small window opens to fill the screen, then each figure slides over the last. */
 export function Figures() {
@@ -60,7 +60,7 @@ export function Figures() {
     show();
     const t = gsap.timeline({ defaults: { ease: 'none' }, scrollTrigger: { trigger: el, start: 'top top', end: 'bottom bottom', scrub: 0.4 } });
     t.fromTo(q('[data-screen]'), { clipPath: 'inset(28% 33% 28% 33% round 28px)' }, { clipPath: 'inset(0% 0% 0% 0% round 0px)', duration: 1, ease: 'power1.inOut' })
-      .fromTo(q('[data-dial]'), { scale: 0.36, x: () => (innerWidth >= 640 ? -innerWidth * 0.11 : 0) }, { scale: 1, x: 0, duration: 1, ease: 'power1.inOut' }, 0)
+      .fromTo(q('[data-dial]'), { scale: 0.36, x: () => (innerWidth >= 1024 ? -innerWidth * 0.11 : 0) }, { scale: 1, x: 0, duration: 1, ease: 'power1.inOut' }, 0)
       .fromTo(n, { v: 0 }, { v: failures.value, duration: 1.3, onUpdate: show, ease: 'power1.out' }, 0.7)
       .from(q('[data-pane="1"] [data-cap]'), { y: 60, opacity: 0, duration: 0.5 }, 0.9)
       .fromTo(q('[data-pane="2"]'), { yPercent: 100 }, { yPercent: 0, duration: 1, ease: 'power1.inOut' }, 2.6)
@@ -77,9 +77,9 @@ export function Figures() {
   return (
     <section ref={ref} id="figures" data-sec="The problem" className={stage ? 'h-[560vh]' : ''}>
       <h2 className="sr-only">Why the web is hard to use, in three figures</h2>
-      <div data-screen className={`overflow-hidden ${stage ? 'sticky top-0 h-svh' : ''}`}>
+      <div data-screen className={`overflow-hidden ${stage ? 'sticky top-0 h-lvh' : ''}`}>
         <div data-pane="1" className={`${pane} ${stage ? staged : 'relative'} flat hue-sky sm:items-start`}>
-          <div className={`grid place-items-center ${stage ? 'absolute inset-0 pb-[14svh] sm:pb-0 sm:pl-[22vw]' : 'self-center'}`}>
+          <div className={`grid place-items-center ${stage ? 'absolute inset-0 pb-[14svh] lg:pb-0 lg:pl-[22vw]' : 'self-center'}`}>
             <div data-dial className="relative grid size-[min(84vw,68svh)] place-items-center">
               <span aria-hidden="true" data-ring className="absolute inset-0 rounded-full" style={{ '--p': `${failures.value}%`, background: 'var(--deep)', mask: 'conic-gradient(#000 var(--p), rgb(0 0 0 / .16) calc(var(--p) + .1%)), radial-gradient(circle, transparent 57%, #000 57.4%)', maskComposite: 'intersect' } as React.CSSProperties} />
               <Big data-count>{failures.figure}</Big>
@@ -88,7 +88,7 @@ export function Figures() {
           <div data-cap><Caption {...failures} /></div>
         </div>
         <div data-pane="2" className={`${pane} ${stage ? staged : 'relative'} flat hue-sun sm:items-start`}>
-          <div className={`grid place-items-center ${stage ? 'absolute inset-0 pb-[16svh] sm:pb-0 sm:pl-[24vw]' : 'self-center'}`}>
+          <div className={`grid place-items-center ${stage ? 'absolute inset-0 pb-[16svh] lg:pb-0 lg:pl-[24vw]' : 'self-center'}`}>
             <div className="relative h-[min(58svh,64vw)] w-[min(70svh,78vw)]"><ErrorPage />
               <span data-big2 className="absolute inset-0 grid place-items-center"><span className="rounded-full bg-sun-deep px-8 pb-3 text-sun ring-[14px] ring-sun"><Big>{errors.figure}</Big></span></span>
             </div>
@@ -96,7 +96,7 @@ export function Figures() {
           <Caption {...errors} />
         </div>
         <div data-pane="3" className={`${pane} ${stage ? staged : 'relative'} flat hue-violet sm:items-start`} style={{ '--fact': 'var(--color-violet)' } as React.CSSProperties}>
-          <div className={`grid place-items-center ${stage ? 'absolute inset-0 pb-[14svh] sm:pb-0 sm:pl-[22vw]' : 'self-center'}`}>
+          <div className={`grid place-items-center ${stage ? 'absolute inset-0 pb-[14svh] lg:pb-0 lg:pl-[22vw]' : 'self-center'}`}>
             <div className="relative grid size-[min(88vw,72svh)] place-items-center"><OneInSix />
               <span className="absolute rounded-full bg-violet-deep px-6 pb-2 text-violet [&>span]:text-[clamp(2.2rem,min(6.5vw,10svh),5.6rem)]"><Big>{people.figure}</Big></span>
             </div>

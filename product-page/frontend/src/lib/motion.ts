@@ -22,14 +22,24 @@ const subs = new Set<() => void>();
 
 const isOn = () => (choice ? choice === 'on' : !reduced.matches);
 function changed() { document.documentElement.dataset.motion = isOn() ? 'on' : 'off'; subs.forEach(f => f()); }
-for (const q of [reduced, roomy, wide]) q.addEventListener('change', changed);
+// A phone's address bar changes the height as you scroll. Only a new width (turning the phone) may rebuild the scenes.
+export const touch = matchMedia('(pointer: coarse)').matches;
+let room = { width: innerWidth, roomy: roomy.matches, wide: wide.matches };
+function measure() {
+  if (touch && innerWidth === room.width) return;
+  room = { width: innerWidth, roomy: roomy.matches, wide: wide.matches };
+  changed();
+}
+reduced.addEventListener('change', changed);
+for (const q of [roomy, wide]) q.addEventListener('change', measure);
+addEventListener('resize', () => { if (innerWidth !== room.width) measure(); });
 document.documentElement.dataset.motion = isOn() ? 'on' : 'off';
 
 const subscribe = (f: () => void) => { subs.add(f); return () => { subs.delete(f); }; };
 export const motionOn = isOn;
 export const useMotion = () => useSyncExternalStore(subscribe, isOn);
-export const useStage = () => useSyncExternalStore(subscribe, () => isOn() && roomy.matches);
-export const useWideStage = () => useSyncExternalStore(subscribe, () => isOn() && wide.matches);
+export const useStage = () => useSyncExternalStore(subscribe, () => isOn() && room.roomy);
+export const useWideStage = () => useSyncExternalStore(subscribe, () => isOn() && room.wide);
 export function setMotion(on: boolean) {
   choice = on ? 'on' : 'off';
   try { localStorage.setItem(KEY, choice); } catch { /* private mode: it lasts for this visit */ }
