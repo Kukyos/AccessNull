@@ -1,0 +1,103 @@
+<!doctype html><html lang="en"><meta charset="utf-8"><meta name="viewport" content="width=device-width"><title>Voice Lab recorder</title>
+<style>
+:root{--bg:#f7f6f3;--fg:#1d1c1a;--dim:#66635c;--line:#d8d4ca;--card:#fff;--hot:#b3261e;--ok:#256b3a}
+@media(prefers-color-scheme:dark){:root{--bg:#171614;--fg:#eeece6;--dim:#a19d93;--line:#3a3833;--card:#201f1c;--hot:#ff8a80;--ok:#82cf98}}
+*{box-sizing:border-box}body{margin:0 auto;max-width:880px;padding:24px 16px 80px;background:var(--bg);color:var(--fg);font:16px/1.5 system-ui}
+h1{font-size:22px;margin:0 0 4px}h2{font-size:16px;margin:28px 0 8px}section{background:var(--card);border:1px solid var(--line);border-radius:10px;padding:16px;margin-top:16px}
+button,select,input{font:inherit;color:inherit;background:var(--card);border:1px solid var(--line);border-radius:7px;padding:6px 12px}button{cursor:pointer}button:disabled{opacity:.45;cursor:default}:focus-visible{outline:3px solid #4c8bf5;outline-offset:2px}
+.row{display:flex;gap:10px;flex-wrap:wrap;align-items:center}.dim{color:var(--dim)}label{display:block;margin:4px 0}#say{font-size:26px;line-height:1.35;margin:12px 0;min-height:70px}#say b{font-size:14px;color:var(--dim);margin-right:8px}
+#level{height:10px;background:var(--line);border-radius:5px;overflow:hidden;margin:12px 0}#level i{display:block;height:100%;width:0;background:var(--ok)}#rec.on{background:var(--hot);color:var(--bg);border-color:var(--hot)}
+#msg{min-height:24px}.bad{color:var(--hot)}table{border-collapse:collapse;width:100%}td,th{text-align:left;padding:4px 6px;border-bottom:1px solid var(--line);font-size:14px}td input{width:86px}canvas{width:100%;height:80px;display:block}
+</style>
+<h1>Voice Lab recorder</h1><div class="dim">Recordings stay in voice-lab/data on this computer. Scoring with Scribe sends the parts that get through to ElevenLabs.</div>
+<section><h2 style="margin-top:0">1. Who is speaking</h2>
+<div class="row"><label>User <select id="who"></select></label><label>Other person (scenes) <select id="other"></select></label><button id="del">Delete this user's recordings…</button></div>
+<details><summary>Add a person</summary><label>Code, not a name <input id="code" maxlength="12" pattern="[a-z0-9]+" placeholder="s1"></label>
+<label><input type="checkbox" id="c1"> They agree to be recorded for testing Nova's hearing.</label><label><input type="checkbox" id="c2"> They agree to the recordings being sent to ElevenLabs.</label>
+<label><input type="checkbox" id="c3"> Their speech is naturally slow or atypical (not acted).</label><button id="add">Add</button></details></section>
+<section><h2 style="margin-top:0">2. Record</h2><div class="row"><label>Part <select id="kind"></select></label><button id="prev">Back</button><button id="next">Skip</button><span id="count" class="dim"></span></div>
+<div id="note" class="dim"></div><div id="say"></div><div id="level"><i></i></div>
+<div class="row"><button id="rec">Record</button><button id="undo" disabled>Delete last take</button><span class="dim">Space starts and stops. Leave half a second of quiet at both ends.</span></div><div id="msg" role="status"></div></section>
+<section><h2 style="margin-top:0">3. Check who spoke when</h2><div class="row"><select id="pick" aria-label="Recording"></select><button id="play">Play</button><button id="addseg">Add a row</button><button id="save">Save as checked</button></div>
+<canvas id="wave" width="1600" height="160"></canvas><table><thead><tr><th>Who</th><th>Line</th><th>From (s)</th><th>To (s)</th><th></th></tr></thead><tbody id="segs"></tbody></table><div id="lines" class="dim"></div><audio id="au"></audio></section>
+<script type="module">
+import { PROMPTS, VARIANTS } from '/prompts.mjs';
+const $ = id => document.getElementById(id), session = new Date().toISOString(), el = (t, o = {}, ...k) => { const e = Object.assign(document.createElement(t), o); e.append(...k); return e; };
+let state = { speakers: [], clips: [] }, i = 0, rec = null, last = null, busy = false;
+const say = (t, bad) => { $('msg').textContent = t; $('msg').className = bad ? 'bad' : ''; };
+async function api(method, url, body, headers = {}) {
+  const r = await fetch('/api/' + url, { method, body: body instanceof ArrayBuffer ? body : body && JSON.stringify(body), headers: { 'x-voice-lab': '1', ...headers } }), j = await r.json();
+  if (!r.ok) throw new Error(j.error); return j;
+}
+const guard = f => async (...a) => { try { await f(...a); } catch (e) { say(e.message, true); } };
+const KIND = { enrol: 'Enrolment (do on another day or sitting)', command: 'Commands', short: 'Short words', slow: 'Slow, with 1-2 s pauses at …', bystander: 'As a bystander', room: 'Room only', scene: 'Two people', mic: 'Microphone switches' };
+$('kind').append(...Object.entries(KIND).map(([v, t]) => el('option', { value: v, textContent: t })));
+const list = () => PROMPTS.filter(p => p.kind === $('kind').value);
+async function load() {
+  state = await api('GET', 'state');
+  const w = $('who').value, o = $('other').value, pick = $('pick').value, opts = () => state.speakers.map(s => el('option', { value: s.code, textContent: s.code }));
+  $('who').replaceChildren(...opts()); $('other').replaceChildren(el('option', { value: '', textContent: 'nobody' }), ...opts());
+  if (w) $('who').value = w; $('other').value = o || '';
+  $('pick').replaceChildren(...state.clips.filter(c => c.kind !== 'room').sort((a, b) => a.checked - b.checked || b.at.localeCompare(a.at)).map(c => el('option', { value: c.id, textContent: `${c.checked ? '' : '● '}${c.speakers.join('+')} ${c.prompt} ${c.secs.toFixed(1)} s` })));
+  if ([...$('pick').options].some(x => x.value === pick)) $('pick').value = pick;
+  draw();
+}
+const done = p => state.clips.filter(c => c.prompt === p.id && c.speaker === $('who').value).length;
+function draw() {
+  const l = list(), p = l[i = Math.max(0, Math.min(i, l.length - 1))];
+  $('note').textContent = p.note || ''; $('count').textContent = `${i + 1} of ${l.length}${done(p) ? `, ${done(p)} take(s) saved` : ''}; whole set: ${PROMPTS.filter(done).length} of ${PROMPTS.length}`;
+  $('say').replaceChildren(...(p.lines.length ? p.lines.map(x => el('div', {}, ...(p.kind === 'scene' ? [el('b', { textContent: x.role === 'user' ? $('who').value || 'user' : $('other').value || 'other' })] : []), p.show || x.text)) : ['(no talking)']));
+}
+async function start() {
+  const p = list()[i], who = $('who').value, other = $('other').value;
+  if (!who) throw new Error('Add a person first.');
+  if (p.kind === 'scene' && (!other || other === who)) throw new Error('A two-person scene needs a second person.');
+  const variant = p.variant || 'nova', stream = await navigator.mediaDevices.getUserMedia({ audio: { ...VARIANTS[variant], channelCount: 1 } }), ctx = new AudioContext({ sampleRate: 16000 });
+  await ctx.audioWorklet.addModule('/mic-worklet.js');
+  const node = new AudioWorkletNode(ctx, 'pcm'), got = []; let peak = 0;
+  node.port.onmessage = ({ data }) => { got.push(new Int16Array(data.pcm)); for (const v of got.at(-1)) peak = Math.max(peak, Math.abs(v)); $('level').firstElementChild.style.width = Math.min(100, data.rms * 500) + '%'; if (got.length >= 1780) toggle(); };
+  ctx.createMediaStreamSource(stream).connect(node);
+  const { deviceId, groupId, ...settings } = stream.getAudioTracks()[0].getSettings(), want = VARIANTS[variant];
+  const off = Object.keys(want).filter(k => settings[k] !== want[k]);
+  rec = { p, who, other, variant, stream, ctx, got, settings, off, peak: () => peak };
+  $('rec').textContent = 'Stop'; $('rec').classList.add('on');
+  say(off.length ? `The browser did not apply ${off.join(', ')}. That is saved with the take.` : 'Recording…', off.length > 0);
+}
+async function stop() {
+  const r = rec; rec = null;
+  r.stream.getTracks().forEach(t => t.stop()); await r.ctx.close();
+  $('rec').textContent = 'Record'; $('rec').classList.remove('on'); $('level').firstElementChild.style.width = 0;
+  const pcm = new Int16Array(r.got.length * 1600); r.got.forEach((f, k) => pcm.set(f, k * 1600));
+  const lines = r.p.lines.map(x => ({ who: x.role === 'user' ? r.who : r.other, text: x.text }));
+  last = await api('POST', 'clips', pcm.buffer, { 'x-meta': encodeURIComponent(JSON.stringify({ kind: r.p.kind, prompt: r.p.id, speaker: r.who, lines, session, variant: r.variant, distance: r.p.distance, acted: !!r.p.acted && !state.speakers.find(s => s.code === r.who)?.atypical, settings: r.settings })) });
+  $('undo').disabled = false;
+  const warn = r.peak() > 32000 ? 'Too loud: it clipped. Delete it and try again.' : r.p.kind !== 'room' && !last.segments.length ? 'No speech found in that take. Delete it and try again.' : '';
+  if (!warn) i++;
+  await load(); say(warn || `Saved ${last.secs.toFixed(1)} s.`, !!warn);
+}
+const toggle = guard(async () => { if (busy) return; busy = true; try { rec ? await stop() : await start(); } finally { busy = false; } });
+$('rec').onclick = toggle;
+addEventListener('keydown', e => { if (e.code === 'Space' && !e.repeat && !/INPUT|SELECT|SUMMARY|BUTTON/.test(e.target.tagName)) { e.preventDefault(); toggle(); } });
+$('rec').onkeydown = e => e.repeat && e.preventDefault();
+const move = d => () => { if (!rec) { i += d; draw(); } };
+$('prev').onclick = move(-1); $('next').onclick = move(1);
+$('kind').onchange = $('who').onchange = $('other').onchange = () => { if (!rec) { i = 0; draw(); } };
+$('undo').onclick = guard(async () => { if (!last) return; await api('DELETE', 'clips/' + last.id); last = null; $('undo').disabled = true; if (!rec && i > 0) i--; await load(); say('Deleted.'); });
+$('add').onclick = guard(async () => { const code = $('code').value.trim(); await api('POST', 'speakers', { code, consent: $('c1').checked, upload: $('c2').checked, atypical: $('c3').checked }); $('code').value = ''; $('c1').checked = $('c2').checked = $('c3').checked = false; await load(); $('who').value = code; draw(); say('Added.'); });
+let sure = 0; // two clicks, no pop-up
+$('del').onclick = guard(async () => { const w = $('who').value; if (!w || rec) return; if (Date.now() - sure > 4000) { sure = Date.now(); return say(`Click again within 4 seconds to delete everything ${w} can be heard in, shared scenes too.`, true); } sure = 0; await api('DELETE', 'speakers/' + w); last = null; $('undo').disabled = true; await load(); show(); say(`Everything from ${w} is deleted.`); });
+let clip = null;
+const row = s => { const who = el('select', {}, ...clip.speakers.map(c => el('option', { value: c, textContent: c }))), line = el('select', {}, ...clip.lines.map((x, k) => el('option', { value: k, textContent: k + 1 }))), a = el('input', { type: 'number', step: '0.01', value: s.start }), b = el('input', { type: 'number', step: '0.01', value: s.end }), x = el('button', { textContent: 'Remove' }); who.value = s.who; line.value = s.line; line.onchange = () => { who.value = clip.lines[+line.value].who; }; const tr = el('tr', {}, ...[who, line, a, b, x].map(e => el('td', {}, e))); tr.value = () => ({ who: who.value, line: +line.value, start: +a.value, end: +b.value }); x.onclick = () => tr.remove(); return tr; };
+const show = guard(async () => {
+  clip = state.clips.find(c => c.id === $('pick').value); $('segs').replaceChildren(); $('lines').textContent = '';
+  const g = $('wave').getContext('2d'); g.clearRect(0, 0, 1600, 160); if (!clip) return;
+  $('segs').append(...clip.segments.map(row)); $('lines').textContent = clip.lines.map((l, k) => `${k + 1}: ${l.who} “${l.text}”`).join('   ');
+  const url = `/api/clips/${clip.id}/wav`; $('au').src = url;
+  const v = new Int16Array((await (await fetch(url)).arrayBuffer()).slice(44)), step = Math.max(1, Math.floor(v.length / 1600)); g.fillStyle = getComputedStyle(document.body).color;
+  for (let x = 0; x < 1600; x++) { let m = 0; for (let k = x * step; k < Math.min(v.length, (x + 1) * step); k++) m = Math.max(m, Math.abs(v[k])); const h = Math.max(1, m / 32768 * 140); g.fillRect(x, 70 - h / 2, 1, h); }
+  g.font = '18px system-ui'; for (let t = 0; t <= clip.secs; t += clip.secs > 12 ? 2 : 1) g.fillText(t + '', t / clip.secs * 1600, 158);
+});
+$('pick').onchange = show; $('play').onclick = () => $('au').play(); $('addseg').onclick = () => clip && $('segs').append(row({ who: clip.speaker, line: 0, start: 0, end: +clip.secs.toFixed(2) }));
+$('save').onclick = guard(async () => { if (!clip) return; await api('PUT', `clips/${clip.id}/segments`, { segments: [...$('segs').children].map(r => r.value()) }); await load(); await show(); say('Timings saved.'); });
+await load(); show();
+</script></html>

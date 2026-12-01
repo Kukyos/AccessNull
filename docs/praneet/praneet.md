@@ -5,6 +5,19 @@ Work on branch `bug-hunt`, started 30 Nov 2026 from `38619c4`. Newest status fir
 **Goal:** make Novella run properly on Linux and macOS, then find and fix bugs one at a time without breaking Windows.
 **Not in scope:** packaging or a compiled build. It still runs from source with `npm start`; `scripts/pack.cjs` is untouched.
 
+## Voice Lab (branch `speech-calibration`, started 1 Dec 2026)
+
+`voice-lab/` measures and tunes Nova's hearing without opening Novella: record people once, replay the recordings through the pipeline, score it. Nova's code is unchanged.
+
+- **Built (milestone 1 of 4):** recorder page, consent and deletion, today's pipeline as the baseline (the detector, wake gate and Voice ID are cut out of `shell.js` and `main.js`, not retyped, so moving that code breaks the lab on purpose), scorer, mixer, Scribe client with a cache, baseline report.
+- **Confirmed on synthetic sound (tones, stand-in for Voice ID):** if the user speaks first, a bystander who follows gets through; if a bystander speaks first, the user is dropped; a 0.7 s pause splits a sentence. How often this happens with real people isn't known yet.
+- **Checked:** `node lab.test.mjs` (84 checks, includes the real speech models); 12 deliberate breaks, all caught after one missing test was added; the page in headless Chromium with a fake microphone; one Scribe call with a bundled sample wav (6.6 s).
+- **Not checked:** a real microphone or real people. The baseline leaves out Nova's own voice playing, barge-in, and confirmations; it assumes the brain works 3 s per command and the socket opens in 0.4 s.
+- **Recordings** are in `voice-lab/data`, git-ignored. Everyone audible must have agreed, including to ElevenLabs.
+- **Use:** `cd voice-lab && node server.mjs`, then http://localhost:8799. Then `node report.mjs`, or `--scribe` to add word accuracy (costs credits).
+- **Next:** record 4 or more people, read the baseline report, then build the candidate pipeline, tuner and live page. Porting to Nova waits for approval, and Armaan is told first.
+- **Found, not fixed:** `extension/agent.js:687` (from 4a6d422) has two literal backspace characters where `\b` was meant, so "about to give up" never matches and that path to the careful model doesn't run. `browser/platform.test.mjs` fails because of it.
+
 ## Status
 
 | Item | What | State |
