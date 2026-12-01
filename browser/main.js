@@ -3,7 +3,7 @@
 // `chrome` it can talk to (tabs, storage, messaging, screenshots), her ears (ElevenLabs realtime speech-to-text)
 // and her voice (ElevenLabs), and draws the window: Nova's voice line on top, the page below.
 import * as electron from 'electron';
-import { app, BaseWindow, WebContentsView, ipcMain, session, shell as desktop, Notification, safeStorage, screen, systemPreferences, Menu, clipboard, dialog } from 'electron';
+import { app, BaseWindow, WebContentsView, ipcMain, session, shell as desktop, Notification, safeStorage, screen, utilityProcess, systemPreferences, Menu, clipboard, dialog } from 'electron';
 import * as extensions from './extensions.js';
 import * as vault from './vault.js';
 import * as features from './features.js';
@@ -13,6 +13,8 @@ import { fileURLToPath, pathToFileURL } from 'node:url';
 import WebSocket from 'ws';
 import { createWake } from './wake.js';
 import * as voiceid from './voiceid.js';
+import * as hearing from './hearing.js';
+import { createVoiceCal, createLive } from './voicecal.js';
 import { linuxPasswordStore, bookmarkFiles, uaSystem, asPcKey, siteOf } from './platform.js';
 import { readSealed, writeSealed } from './safefile.js';
 
@@ -30,7 +32,7 @@ function resolve(url = START) {
   const name = m[1].toLowerCase();
   if (name === 'dashboard') return page('settings') + '#nova';
   if (name === 'newtab' || name === 'start') return START;
-  return ['settings', 'history', 'downloads', 'bookmarks', 'welcome'].includes(name) ? page(name) + (m[2] || '') : START;
+  return ['settings', 'history', 'downloads', 'bookmarks', 'welcome', 'calibrate'].includes(name) ? page(name) + (m[2] || '') : START;
 }
 const isOurs = u => String(u || '').startsWith(PAGES);
 const internalName = u => isOurs(u) ? 'nova://' + String(u).slice(PAGES.length).replace(/\.html.*$/, '') : null;
@@ -101,7 +103,7 @@ function area(name) {
       if ('transcript' in obj) transcriptToDisk(changes.transcript);
       for (const f of storageListeners) try { f(changes, name); } catch {}
       // pages (saved looks) and the voice line (settings) follow changes too, but not the big transcript
-      const light = Object.fromEntries(Object.entries(changes).filter(([k]) => !['transcript', 'trace', 'history', 'openTabs', 'voicePrint'].includes(k)));
+      const light = Object.fromEntries(Object.entries(changes).filter(([k]) => !['transcript', 'trace', 'history', 'openTabs', 'voicePrint', 'voicePrintCal'].includes(k)));
       if (Object.keys(light).length) for (const wc of [shell?.webContents, ...tabs.map(t => t.view.webContents)]) wc && !wc.isDestroyed() && wc.send('storage-changed', light, name);
     },
     async remove(keys) { for (const k of [].concat(keys)) delete data[k]; if (name === 'local') persist(); },
@@ -820,7 +822,7 @@ function judge() {
 ipcMain.on('pcm', (_e, buf) => {
   const b = Buffer.from(buf);
   if (vid.enrol) return void vid.enrol.frames.push(b); // enrolling: nothing goes anywhere else
-  if (!ears.on) return;
+  if (!ears.on || vid.cal?.active || vid.live?.on) return; // calibrated hearing takes 'frame' instead
   if (!vidOn()) return hear(b);
   if (vid.state === 'me') return hear(b);
   if (vid.state === 'other') return;
@@ -830,6 +832,7 @@ ipcMain.on('pcm', (_e, buf) => {
 // the voice line heard the user stop talking: ask for the final words, hand them to the brain
 ipcMain.on('utterance-end', () => {
   if (vid.enrol) return enrolTake();
+  if (vid.cal?.active || vid.live?.on) return;
   if (vidOn()) { if (vid.state === 'listen' && vid.frames.length) judge(); const s = vid.state; vid.state = 'listen'; vid.frames = []; if (s !== 'me') return; }
   endUtterance();
 });
@@ -858,6 +861,38 @@ function enrolTake() {
   enrolState({ ok: true });
 }
 function enrolCancel() { vid.enrol = null; shell?.webContents.send('mic', ears.on); enrolState({ cancelled: true }); }
+// ---------- calibrated hearing (voicecal.js, hearing.js): when the user has calibrated and it's on, it replaces the loudness detector and
+// Voice ID above. The name gate stays. Off, not calibrated, or broken: 'pcm' works exactly as before.
+vid.live = createLive({
+  saved: () => areas.local.voicePrintCal, on: () => areas.local.hearing === 'on', send: p => hear(Buffer.from(p.buffer, p.byteOffset, p.byteLength)), end: endUtterance,
+  failed: e => { log('calibrated hearing failed, back to the usual hearing:', e.message); caption({ kind: 'error', text: 'Calibrated hearing stopped working, so I\'m listening the usual way.' }); },
+});
+vid.cal = createVoiceCal({
+  mic: on => { if (on) { hush(); ears.close(); } if (shell?.webContents && !shell.webContents.isDestroyed()) shell.webContents.send('mic', on || ears.on); },
+  keep: r => area('local').set({ voicePrintCal: r, hearing: 'on' }), saved: () => areas.local.voicePrintCal,
+  fit: takes => new Promise((done, fail) => {
+    const p = utilityProcess.fork(path.join(HERE, 'calibrate-worker.js')), end = (f, v) => { clearTimeout(limit); p.kill(); f(v); };
+    const limit = setTimeout(() => end(fail, new Error('Calibration took too long.')), 300000);
+    p.once('message', r => r.ok ? end(done, r.result) : end(fail, new Error(r.error)));
+    p.once('exit', () => end(fail, new Error('Calibration stopped unexpectedly. Try again.')));
+    p.once('spawn', () => p.postMessage(takes));
+  }),
+});
+ipcMain.on('frame', (e, buf) => {
+  if (e.sender !== shell?.webContents) return;
+  if (!vid.cal.active && (vid.enrol || !ears.on || !vid.live.on)) return;
+  const pcm = new Int16Array(buf instanceof ArrayBuffer ? buf : buf.buffer.slice(buf.byteOffset, buf.byteOffset + buf.byteLength));
+  if (pcm.length !== 1600) return;
+  vid.cal.active ? vid.cal.frame(pcm) : vid.live.frame(pcm);
+});
+function calStart(wc) {
+  if (vid.enrol) return { ok: false, error: 'Voice ID is being set up. Finish that first.' };
+  const r = vid.cal.start(wc.id);
+  if (r.ok) { const id = wc.id, over = () => vid.cal.end(id); wc.once('destroyed', over); wc.once('did-navigate', over); }
+  return r;
+}
+const LAB_RESULT = path.join(HERE, '..', 'voice-lab', 'data', 'calibration', 'result.json');
+const labResult = () => { if (app.isPackaged) return null; try { const r = JSON.parse(fs.readFileSync(LAB_RESULT, 'utf8')); return hearing.valid(r) ? r : null; } catch { return null; } };
 storageListeners.push(c => { if (c.lang && ears.on) { ears.close(); ears.listen(true); } });
 storageListeners.push(c => c.panel && layout());
 
@@ -1143,10 +1178,20 @@ ipcMain.handle('internal', async (e, m) => {
     case 'setup-done': { const first = !areas.local.setupDone; setupListen(e.sender, false); await area('local').set({ setupDone: true }); if (first) { shell.webContents.send('setup', false); if (!process.env.NOVA_QUIET) commandListeners.forEach(f => f('toggle-listen')); } if (t) t.view.webContents.loadURL(START); return true; }
     case 'dash': return dashOp(m.data || {});
     case 'version': return app.getVersion();
-    case 'voiceid-start': return enrolStart();
+    case 'voiceid-start': return vid.cal.active ? { ok: false, error: 'Close the calibration page first.' } : enrolStart();
     case 'voiceid-cancel': return enrolCancel();
-    case 'voiceid-clear': return area('local').set({ voicePrint: [], voiceIdOn: 'off' });
-    case 'voiceid-status': return { available: voiceid.available(), enrolled: !!areas.local.voicePrint?.length, on: vidOn(), ignored: vid.ignored, passed: vid.passed, log: vid.log.slice(-8) };
+    case 'voiceid-clear': return area('local').set({ voicePrint: [], voiceIdOn: 'off', voicePrintCal: null, hearing: 'off' });
+    case 'cal-info': return { steps: vid.cal.steps(), have: hearing.valid(areas.local.voicePrintCal), on: vid.live.on, at: areas.local.voicePrintCal?.at || null, lab: !!labResult(), ...vid.live.stats };
+    case 'cal-start': return calStart(e.sender);
+    case 'cal-rec': return vid.cal.rec(m.id);
+    case 'cal-stop': return vid.cal.stop();
+    case 'cal-run': return vid.cal.run();
+    case 'cal-use': return vid.cal.use();
+    case 'cal-try': return vid.cal.try(!!m.on);
+    case 'cal-status': return vid.cal.status();
+    case 'cal-forget': return area('local').set({ voicePrintCal: null, hearing: 'off' });
+    case 'cal-lab': { const r = labResult(); if (!r) return { ok: false, error: 'No usable Voice Lab calibration was found.' }; await area('local').set({ voicePrintCal: { print: r.print, config: r.config, measured: r.measured, at: r.at }, hearing: 'on' }); return { ok: true }; }
+    case 'voiceid-status': return { calibrated: vid.live.on, available: voiceid.available(), enrolled: !!areas.local.voicePrint?.length, on: vidOn(), ignored: vid.ignored, passed: vid.passed, log: vid.log.slice(-8) };
   }
 });
 // Chrome and Edge keep bookmarks in a plain JSON file; passwords and history are locked or in SQLite, so only bookmarks come over
@@ -1256,6 +1301,7 @@ globalThis.__nova = {
   },
   heard: text => toBrain({ type: 'heard', text }),
   voiceId: () => ({ on: vidOn(), state: vid.state, log: vid.log, ignored: vid.ignored, passed: vid.passed }),
+  hearing: () => ({ on: vid.live.on, ...vid.live.stats }),
   enrolFrom: wavs => { const prints = wavs.map(f => { const b = fs.readFileSync(f); return voiceid.embed(new Int16Array(b.buffer.slice(b.byteOffset + 44, b.byteOffset + b.length))); }); return area('local').set({ voicePrint: Array.from(voiceid.average(prints)), voiceIdOn: 'on' }); },
   shotTab: async (dir, name) => fs.writeFileSync(path.join(dir, name), (await active().view.webContents.capturePage()).toPNG()),
   exec: js => active().view.webContents.executeJavaScript(js),

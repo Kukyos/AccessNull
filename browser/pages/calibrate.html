@@ -1,0 +1,107 @@
+<!doctype html>
+<html lang="en" data-theme="mono">
+<head>
+<meta charset="utf-8">
+<title>Calibrate your voice</title>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Anton&family=Atkinson+Hyperlegible:wght@400;700&display=swap" media="print" onload="this.media='all'">
+<link rel="stylesheet" href="../theme.css">
+<link rel="stylesheet" href="common.css">
+<style>
+/* Calibration: one thing at a time, big. Everything it does happens in main (voicecal.js); this page only shows it. */
+.cal { max-width: 760px; margin: 0 auto; padding: 48px 24px 80px; }
+.cal h1 { font-size: 44px; margin: 0 0 6px; }
+.cal .track { height: 8px; border-radius: 4px; background: var(--line); overflow: hidden; margin: 16px 0; } .cal .track i { display: block; height: 100%; width: 0; background: var(--accent); }
+#say { font-size: 32px; line-height: 1.3; min-height: 130px; margin: 28px 0 8px; }
+.cal .row { display: flex; gap: 12px; flex-wrap: wrap; align-items: center; } #go { font-size: 20px; padding: 14px 34px; height: auto; }
+#msg { min-height: 52px; margin-top: 12px; } .err { font-weight: 700; } #now { font-size: 24px; margin: 12px 0; min-height: 36px; }
+.cal table { border-collapse: collapse; width: 100%; margin: 16px 0; } .cal td { padding: 10px 6px; border-bottom: 1px solid var(--line); }
+</style>
+</head>
+<body>
+<main class="cal">
+  <h1>Calibrate your voice</h1>
+  <p class="muted">About three minutes. Nova learns your voice, your room and how you pause, so she hears you and not the people around you. Recordings stay in memory on this computer and are dropped when you're done.</p>
+  <div class="track"><i id="prog"></i></div><div class="muted" id="count"></div>
+  <div id="say" aria-live="polite"></div>
+  <div class="track" aria-hidden="true"><i id="level"></i></div>
+  <div class="row"><button class="btn go" id="go">Start</button><button class="btn" id="back">Redo the last one</button><button class="btn" id="lab" hidden>Use my Voice Lab calibration</button></div>
+  <div id="msg" role="status"></div>
+  <section id="out" hidden><div id="result"></div>
+    <h2>Try it</h2><p class="muted">Talk, then let someone else talk. Nova doesn't act on anything here, and nothing is sent or kept.</p>
+    <div class="row"><button class="btn" id="try">Start listening</button><button class="btn" id="onoff"></button><button class="btn danger" id="forget">Forget this calibration</button></div>
+    <div id="now" aria-live="off"></div><div id="heard" class="muted"></div></section>
+</main>
+<script src="common.js"></script>
+<script>
+const $id = id => document.getElementById(id);
+let steps = [], i = 0, rec = false, busy = false, trying = false, have = false, on = false, closed = false, sure = 0;
+const note = (t, bad) => { $id('msg').textContent = t; $id('msg').className = bad ? 'err' : ''; };
+async function state() { const s = await N.call('cal-info'); have = s.have; on = s.on; $id('lab').hidden = !s.lab; $id('onoff').textContent = on ? 'Turn off' : 'Turn on'; return s; }
+function draw() {
+  const s = steps[i];
+  $id('count').textContent = s ? `${i + 1} of ${steps.length}` : ''; $id('prog').style.width = steps.length ? i / steps.length * 100 + '%' : 0;
+  $id('say').textContent = !s ? 'All recorded. Press Calibrate.' : s.kind === 'line' ? `${s.noisy ? 'Keep the video playing. ' : ''}Say: “${s.show}”` : s.show;
+  $id('go').textContent = rec ? (s?.secs ? 'Recording…' : 'Done') : s ? 'Start' : 'Calibrate';
+  $id('go').disabled = trying || (rec && !!s?.secs); $id('back').disabled = !i || rec || trying; $id('lab').disabled = rec || busy || trying;
+  $id('out').hidden = !have || rec; $id('try').textContent = trying ? 'Stop listening' : 'Start listening'; $id('try').disabled = $id('onoff').disabled = $id('forget').disabled = rec || busy;
+}
+const hint = s => !s ? '' : s.show.includes('…') ? 'Pause for a second at each …' : s.kind === 'line' ? 'Press Start, wait for “Speak now”, say the line, press Done. The space bar works too.' : '';
+function finished(d) { rec = false; if (d.ok) { i++; note(hint(steps[i])); } else note(d.error, true); draw(); }
+async function press() {
+  if (busy || trying || (rec && steps[i]?.secs)) return;
+  busy = true;
+  try {
+    if (rec) finished(await N.call('cal-stop'));
+    else if (steps[i]) { const r = await N.call('cal-rec', { id: steps[i].id }); if (!r.ok) return note(r.error, true); rec = true; note('Wait…'); draw(); }
+    else {
+      note('Working it out. This takes about half a minute, longer on a slow computer…'); draw();
+      const r = await N.call('cal-run');
+      if (!r.ok) return note(r.error, true);
+      await state(); show(r); note(r.used ? 'Calibrated, and switched on. Nova is using it now.' : 'This one did not go well enough to switch on by itself.', !r.used);
+    }
+  } finally { busy = false; draw(); }
+}
+function show(r) {
+  const a = r.after, row = (k, v) => el('tr', {}, el('td', { text: k }), el('td', { text: v }));
+  $id('result').replaceChildren(...r.warn.map(w => el('p', { class: 'err', text: w })), el('table', {}, row('You missed or cut short', `${a.missed} of ${a.lines}`), row('Missed with nobody else talking', `${a.aloneMissed} of 4`), row('Sentences split or never ended', `${a.split + a.noEnd} of ${a.lines}`),
+    row('Other voices let in', `${a.leak.toFixed(1)} of ${a.them.toFixed(1)} s`), row('Heard over the real video', `${r.real.filter(x => x.heard).length} of ${r.real.length}`), row('Waits after you stop', `${r.config.pause} s`)));
+  if (!r.used) $id('result').append(el('button', { class: 'btn', text: 'Use it anyway', onclick: async e => { const x = await N.call('cal-use'); if (!x.ok) return note(x.error, true); e.target.remove(); await state(); note('Switched on.'); draw(); } }));
+  $id('out').hidden = false;
+}
+$id('go').onclick = press;
+addEventListener('keydown', e => { if (e.code === 'Space' && !/INPUT|BUTTON|SELECT|TEXTAREA/.test(e.target.tagName)) { e.preventDefault(); if (!e.repeat) press(); } });
+$id('back').onclick = () => { if (rec || busy || trying || !i) return; i--; note(hint(steps[i])); draw(); };
+$id('lab').onclick = async () => { const r = await N.call('cal-lab'); if (!r.ok) return note(r.error, true); await state(); note('Using your Voice Lab calibration. Nova is using it now.'); draw(); };
+$id('try').onclick = async () => { const r = await N.call('cal-try', { on: !trying }); if (!r.ok) return note(r.error, true); trying = !trying; $id('now').textContent = $id('heard').textContent = ''; note(''); draw(); };
+$id('onoff').onclick = async () => { await set({ hearing: on ? 'off' : 'on' }); await state(); note(on ? 'Calibrated hearing is on.' : "Calibrated hearing is off. Nova hears the way she did before."); draw(); };
+$id('forget').onclick = async () => { if (Date.now() - sure > 4000) { sure = Date.now(); return note('Press again to delete this calibration.', true); } sure = 0; if (trying) await $id('try').onclick(); await N.call('cal-forget'); await state(); $id('result').replaceChildren(); note('Deleted.'); draw(); };
+N.onChange(c => { if (c.hearing) state().then(draw); });
+async function poll() {
+  while (!closed) {
+    const s = await N.call('cal-status').catch(() => null);
+    if (s && !s.open) { note('Calibration was closed. Reload this page to start again.', true); rec = trying = false; draw(); return; }
+    if (s) {
+      $id('level').style.width = Math.min(100, s.level * 500) + '%';
+      if (s.silent && (rec || trying)) note("No sound is coming from the microphone. Check that it's plugged in and allowed.", true);
+      else if (rec && !busy) {
+        if (s.phase === 'rec') { note(steps[i].kind === 'line' ? 'Speak now. Press Done when you finish.' : 'Recording.'); if (s.secs != null) $id('count').textContent = `${s.secs} s`; }
+        else if (s.phase === 'idle' && s.done?.id === steps[i].id) finished(s.done); // a timed step ended by itself
+      }
+      if (s.try) {
+        $id('now').textContent = (s.try.state === 'me' ? 'Hearing you' : s.try.speech ? (s.try.state === 'other' ? 'Someone else, ignored' : 'Who is that?') : 'Quiet') + (s.try.score != null ? `  (match ${s.try.score.toFixed(2)}, needs ${s.try.needs})` : '');
+        $id('heard').textContent = s.try.n ? `Sentences heard: ${s.try.n}. Latest: ${s.try.heard.map(x => x + ' s').join(', ')}` : '';
+      }
+    }
+    await new Promise(r => setTimeout(r, 120));
+  }
+}
+addEventListener('pagehide', () => { closed = true; });
+(async () => {
+  const s = await state(); steps = s.steps;
+  const r = await N.call('cal-start');
+  if (!r.ok) { note(r.error, true); $id('go').disabled = true; return; }
+  note(hint(steps[0])); draw(); poll();
+})();
+</script>
+</body>
+</html>

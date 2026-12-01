@@ -82,6 +82,19 @@ const WALLS = {
 function wallCss(s) { return s.wallpaper === 'custom' && s.wallImage ? `center / cover no-repeat url("${s.wallImage}")` : (WALLS[s.wallpaper] || WALLS[defaultWall()]).css; }
 const defaultWall = () => ({ street: 'burst', day: 'dots', classic: 'glow' }[document.documentElement.dataset.theme] || 'plain');
 
+// ---------- calibrated hearing: the state, and the way to nova://calibrate ----------
+function hearingWidget() {
+  const box = el('div'), status = el('p', { class: 'vid-status' }), acts = el('div', { class: 'vid-acts' });
+  async function draw() {
+    const s = await N.call('cal-info');
+    status.textContent = s.on ? `On: only you reach Nova. ${s.ignored ? `${s.ignored} other voice${s.ignored === 1 ? '' : 's'} ignored since she started.` : ''}` : s.have ? 'Calibrated, but off.' : 'Not calibrated yet.';
+    acts.replaceChildren(el('button', { class: 'btn go', text: s.have ? 'Calibrate again, or try it' : 'Calibrate my voice', onclick: () => N.call('open', { url: 'nova://calibrate' }) }),
+      s.have ? el('button', { class: 'btn', text: s.on ? 'Turn off' : 'Turn on', onclick: () => set({ hearing: s.on ? 'off' : 'on' }) }) : '');
+  }
+  N.onChange(c => c.hearing && draw());
+  box.append(status, acts); draw();
+  return box;
+}
 // ---------- Voice ID: enrol by reading three sentences; then only that voice reaches Nova (shared by Settings and the walkthrough) ----------
 const ENROL_LINES = ['Nova, open my email and read me the newest message.', 'Find me the cheapest bus to Chennai for tomorrow night.', 'Play some quiet music while I finish this assignment.'];
 function voiceIdWidget() {
@@ -98,7 +111,7 @@ function voiceIdWidget() {
       return;
     }
     lines.replaceChildren();
-    status.textContent = e?.failed ? e.failed : !s.enrolled ? 'Not set up. Nova hears anyone who says her name.'
+    status.textContent = e?.failed ? e.failed : s.calibrated ? 'Calibrated hearing is on, and does this job instead.' : !s.enrolled ? 'Not set up. Nova hears anyone who says her name.'
       : s.on ? `On: only your voice reaches Nova. ${s.ignored ? `${s.ignored} other voice${s.ignored === 1 ? '' : 's'} ignored since she started.` : ''}` : 'Your voice is saved, but voice ID is off.';
     acts.replaceChildren(
       el('button', { class: 'btn go', text: s.enrolled ? 'Record my voice again' : 'Set up my voice', onclick: async () => { const r = await N.call('voiceid-start'); if (r.ok) { enrolling = true; draw({ takes: 0 }); } else status.textContent = r.error; } }),
@@ -106,7 +119,7 @@ function voiceIdWidget() {
       s.enrolled ? el('button', { class: 'btn danger', text: 'Forget my voice', onclick: () => N.call('voiceid-clear') }) : '');
     if (s.enrolled) acts.append(el('div', { style: 'margin-top:10px;width:100%' }, el('span', { class: 'muted', text: 'How strict: ' }), seg('voiceIdStrict', [['relaxed', 'Relaxed'], ['normal', 'Normal'], ['strict', 'Strict']], 'normal')));
   }
-  N.onChange((c, area) => { if (area === 'session' && c.voiceEnrol) { const e = c.voiceEnrol.newValue || {}; if (e.done) enrolling = false; draw(e); } else if (c.voicePrint || c.voiceIdOn) draw(); });
+  N.onChange((c, area) => { if (area === 'session' && c.voiceEnrol) { const e = c.voiceEnrol.newValue || {}; if (e.done) enrolling = false; draw(e); } else if (c.voicePrint || c.voiceIdOn || c.hearing) draw(); });
   box.append(status, lines, acts);
   draw();
   return box;

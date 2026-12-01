@@ -6,7 +6,7 @@ import { LAB, FRAME, openStore, readWav } from './store.mjs';
 import { calibrate, openCalib } from './calibrate.mjs';
 import { createDetector, createHearing, ready } from './pipeline.mjs';
 import { transcribe } from './stt.mjs';
-const FILES = { '/': ['calibrate.html', 'text/html'], '/many': ['record.html', 'text/html'], '/steps.mjs': ['steps.mjs', 'text/javascript'], '/mic-worklet.js': ['../browser/mic-worklet.js', 'text/javascript'], '/prompts.mjs': ['prompts.mjs', 'text/javascript'] };
+const FILES = { '/': ['calibrate.html', 'text/html'], '/many': ['record.html', 'text/html'], '/steps.mjs': ['../browser/calibrate-steps.js', 'text/javascript'], '/mic-worklet.js': ['../browser/mic-worklet.js', 'text/javascript'], '/prompts.mjs': ['prompts.mjs', 'text/javascript'] };
 export function createServer(store = openStore(), port = 8799) {
   const calib = openCalib(store.root); let live = null;
   const nowhere = { cacheGet: () => null, cachePut() {} }; // live speech is never written down

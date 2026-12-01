@@ -4,6 +4,7 @@ const CHANNELS = ['setup', 'tabs', 'brain', 'caption', 'play', 'hush', 'mic', 'v
 contextBridge.exposeInMainWorld('nova', {
   send: (type, data = {}) => ipcRenderer.send('shell', { type, ...data }),
   pcm: buf => ipcRenderer.send('pcm', buf),
+  frame: buf => ipcRenderer.send('frame', buf), // every frame, talking or not: calibrated hearing decides for itself
   utteranceEnd: () => ipcRenderer.send('utterance-end'),
   played: id => ipcRenderer.send('played', id),
   wantView: () => ipcRenderer.send('want-view'),

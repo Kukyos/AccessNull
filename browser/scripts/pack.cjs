@@ -13,6 +13,7 @@ for (const m of ['ws', 'sherpa-onnx-node', 'sherpa-onnx-win-x64']) fs.cpSync(`${
 const M = 'models/sherpa-onnx-kws-zipformer-gigaspeech-3.3M-2024-01-01';
 fs.cpSync(`${R}/browser/${M}`, `${A}/browser/${M}`, { recursive: true, filter: s => !/test_wavs/.test(s) });
 if (fs.existsSync(R + '/browser/models/speaker')) fs.cpSync(R + '/browser/models/speaker', A + '/browser/models/speaker', { recursive: true }); // voice ID
+if (fs.existsSync(R + '/browser/models/vad')) fs.cpSync(R + '/browser/models/vad', A + '/browser/models/vad', { recursive: true }); // calibrated hearing
 fs.cpSync(R + '/extension', A + '/extension', { recursive: true, filter: s => !/keys\.local\.json$/.test(s) });
 fs.writeFileSync(A + '/package.json', JSON.stringify({ name: 'novella', productName: 'Novella', version: require('../package.json').version, main: 'browser/main.js' }, null, 2));
 // checks

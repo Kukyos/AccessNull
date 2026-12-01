@@ -321,6 +321,7 @@ async function startMic() {
     let floor = 0.01, talking = false, quiet = 0, frames = 0, lowest = 1;
     const pre = [];
     node.port.onmessage = ({ data: { pcm, rms } }) => {
+      nova.frame?.(pcm);
       const thresh = Math.max(0.018, floor * 2.8) * (playingId ? 1.8 : 1); // her own voice leaks a little even with echo cancelling
       document.documentElement.style.setProperty('--level', Math.min(1, rms * 9).toFixed(3));
       if (rms > thresh) {

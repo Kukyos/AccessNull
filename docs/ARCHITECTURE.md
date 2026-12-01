@@ -72,6 +72,13 @@ Electron side (`browser/main.js`):
 - **Sleeping tabs**: tabs unseen for 30 min that aren't playing, busy, mail/chat sites or tabs that have sent a notification load `about:blank` and keep their address, title and icon. They wake on select. They lose back/forward history.
 - **Timers and reminders**: "set a timer for 5 minutes", "remind me in 10 minutes to call mum". These are in memory, so they don't survive a restart.
 
+## Calibrated hearing (Novella only)
+- **What:** with a calibration saved and `hearing` = `on`, `hearing.js` replaces the loudness detector and Voice ID. Silero finds speech; the voiceprint is checked again about every 0.3 s while someone talks, so only the user's stretches go on. The name gate and Scribe are unchanged and come after it.
+- **How frames get there:** the shell sends every mic frame as `frame`, as well as `pcm` / `utterance-end` from its own detector. Main uses one or the other: `vid.live.on` decides, per frame. Off, not calibrated, invalid, missing models or any error: the old path, at once.
+- **Calibrating:** `nova://calibrate` runs a session in `voicecal.js` (recordings from the shell's mic, in memory only, nothing sent). `calibrate.js` works out the settings in a utility process. A result that misses the user too often isn't switched on by itself.
+- **Stored:** `voicePrintCal` (print and settings, never broadcast to pages) and `hearing`. "Listen to everyone" turns it off; "only listen to me" turns it on; "calibrate my voice" opens the page.
+- **Tests:** `browser/hearing.test.mjs`, `voice-lab/lab.test.mjs`.
+
 ## Read aloud
 
 `content.readable()` collects headings, paragraphs and list items in the main content from the current viewport down. The brain speaks them one at a time (waiting for each line to finish), sending `highlight` so a soft yellow wash follows along and scrolls into view. It pauses every 6 blocks ("say keep reading"). "Stop" cancels via a token, and "read it to me" after scrolling restarts from the new position.

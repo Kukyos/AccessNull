@@ -200,9 +200,13 @@ async function setSetting(key, value) {
     msg = 'New wallpaper. Say it again for another.';
   } else if (key === 'voiceid') {
     const off = /off|no|false|disable|everyone|anyone/.test(v);
-    const { voicePrint } = await chrome.storage.local.get('voicePrint');
-    if (!off && !voicePrint?.length) { chrome.tabs.create({ url: 'nova://settings#nova' }); msg = "First I need to learn your voice. I've opened the page: read the three sentences out loud."; }
-    else { await chrome.storage.local.set({ voiceIdOn: off ? 'off' : 'on' }); msg = off ? "Okay, I'll listen to anyone again." : "Okay, I'll only listen to you."; }
+    const { voicePrint, voicePrintCal } = await chrome.storage.local.get(['voicePrint', 'voicePrintCal']);
+    if (off) { await chrome.storage.local.set({ voiceIdOn: 'off', hearing: 'off' }); msg = "Okay, I'll listen to anyone again."; } // calibrated hearing too, or "anyone" would be untrue
+    else if (voicePrintCal) { await chrome.storage.local.set({ hearing: 'on' }); msg = "Okay, I'll only listen to you."; }
+    else if (!voicePrint?.length) { chrome.tabs.create({ url: 'nova://settings#nova' }); msg = "First I need to learn your voice. I've opened the page: read the three sentences out loud."; }
+    else { await chrome.storage.local.set({ voiceIdOn: 'on' }); msg = "Okay, I'll only listen to you."; }
+  } else if (key === 'calibrate') {
+    chrome.tabs.create({ url: 'nova://calibrate' }); msg = "I've opened the calibration page. It takes about three minutes of reading aloud.";
   } else if (key === 'avatar') {
     const off = /off|no|false|hide/.test(v);
     await chrome.storage.local.set({ avatar: off ? 'off' : 'on' });
@@ -232,6 +236,7 @@ const SETTING_CMDS = [
   [/^(go loud|be loud|loud mode|turn it up|more (animation|fun))\b/, 'vibe', 'loud'],
   [/^(turn off|disable|stop using) (the )?voice (id|identification|lock|match(ing)?)\b|^listen to (everyone|anyone|other people)\b/, 'voiceid', 'off'],
   [/^(turn on|enable|use) (the )?voice (id|identification|lock|match(ing)?)\b|^only (listen|respond) to (me|my voice)\b|^(learn|set up|record) my voice\b/, 'voiceid', 'on'],
+  [/^(re)?calibrate (my |the |your )?(voice|mic(rophone)?|hearing|ears)\b/, 'calibrate', 'on'],
   [/^(change|switch|next|new|different)( my| the)? wallpaper\b|^change the background\b/, 'wallpaper', 'next'],
   [/^(stay on|stay awake|keep listening|always on|don'?t go to sleep)\b/, 'wake', 'off'],
   [/^(only listen when i call you|go to sleep|stop listening to everything)\b/, 'wake', 'on'],
