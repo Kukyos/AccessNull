@@ -9,6 +9,7 @@ const skip = /^(install-shortcut\.ps1|\.gitignore|package-lock\.json)$/;
 fs.mkdirSync(A + '/browser/node_modules', { recursive: true });
 for (const f of fs.readdirSync(R + '/browser', { withFileTypes: true })) if (f.isFile() && !skip.test(f.name)) fs.copyFileSync(`${R}/browser/${f.name}`, `${A}/browser/${f.name}`);
 fs.cpSync(R + '/browser/pages', A + '/browser/pages', { recursive: true }); // Novella's own pages (start, settings, history…)
+fs.cpSync(R + '/browser/skills', A + '/browser/skills', { recursive: true }); // the skills she ships with
 for (const m of ['ws', 'sherpa-onnx-node', 'sherpa-onnx-win-x64']) fs.cpSync(`${R}/browser/node_modules/${m}`, `${A}/browser/node_modules/${m}`, { recursive: true });
 const M = 'models/sherpa-onnx-kws-zipformer-gigaspeech-3.3M-2024-01-01';
 fs.cpSync(`${R}/browser/${M}`, `${A}/browser/${M}`, { recursive: true, filter: s => !/test_wavs/.test(s) });
