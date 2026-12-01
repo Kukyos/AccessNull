@@ -30,9 +30,11 @@ npm start          # npm run demo = clean demo settings, waits for "Nova, …"
 ```
 Keys live in `extension/keys.local.json` (git-ignored): `apiBase`/`apiKey`/`model` (any OpenAI-compatible router; we use Speko → Claude Haiku 5.5, `smartModel` Claude Sonnet 5), `spekoKey` (speech-to-text), `visionBase`/`visionKey`/`visionModel`, `elevenKey` (voice). `powershell -File browser/install-shortcut.ps1` adds a desktop shortcut.
 
+Other scripts in `browser/package.json`: `npm run fetch-model` downloads the on-device wake-word and speaker models; `npm run pack` writes a portable build to `dist/Novella/`.
+
 **Also as an extension:** the same brain runs as a Chrome/Edge extension. `chrome://extensions` → Developer mode → Load unpacked → `extension/`, then Alt+Shift+A.
 
-Self-checks: `cd extension && node test.mjs`.
+Self-checks: `cd extension && node test.mjs`. Browser tests: `cd browser && node browsing.test.mjs` (and the other `*.test.mjs` files there). Voice lab: `cd voice-lab && node lab.test.mjs`.
 
 ## How it works
 
@@ -52,8 +54,10 @@ Details: [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md) · Roadmap: [docs/ROADMAP.
 
 ```
 browser/      Novella: the Electron browser built around Nova
-product-page/ product website: frontend/ (site), backend/ (Supabase)
+product-page/ product website: frontend/ (Vite + React site), backend/ (Supabase migrations)
 extension/    Nova's brain (also runs as a Chrome/Edge MV3 extension)
+nova/         on-device wake-word and speaker models
+voice-lab/    measures and tunes Nova's hearing from recordings
 docs/         architecture, roadmap, team notes, bug log
 build.cmd     builds dist\Novella\Novella.exe
 ```
@@ -63,7 +67,5 @@ Stable test builds are on [Releases](https://github.com/Kukyos/AccessNull/releas
 ## Team null
 
 A M Armaan
-
-
 
 MIT licensed, see [LICENSE](LICENSE).
