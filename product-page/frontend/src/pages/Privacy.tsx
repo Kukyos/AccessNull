@@ -5,7 +5,8 @@ export default function Privacy() {
   return (
 <Doc title="Privacy">
   <h1>Privacy</h1>
-  <p className="note">Last updated 1 December 2026.</p>
+  
+  <p className="note">Last updated 2 December 2026.</p>
   <p>Novella is a voice assistant, so it has to hear you and read the pages you ask it to work on. This page says exactly what stays on your computer, what leaves it, and who receives it.</p>
 
   <h2>What stays on your computer</h2>
@@ -17,14 +18,14 @@ export default function Privacy() {
 
   <h2>What leaves your computer</h2>
   <div className="table-scroll"><table><thead><tr><th scope="col">What</th><th scope="col">Sent to</th><th scope="col">Why</th></tr></thead><tbody>
-    <tr><td>Your voice, while listening is on</td><td>Speko (speech recognition)</td><td>To turn speech into text. Speech that doesn&apos;t start with Nova&apos;s name is ignored and not kept.</td></tr>
-    <tr><td>Your request and a text outline of the current page</td><td>Speko, which passes it to Anthropic&apos;s Claude models</td><td>To decide the next step. Password, card and one-time-code fields are removed before anything is sent.</td></tr>
+    <tr><td>Your voice, after you say Nova&apos;s name, while she works or asks, and for a few seconds after. In newer builds, also while you hold Space</td><td>ElevenLabs (speech recognition)</td><td>To turn speech into text. Her name is listened for on your computer. If that part isn&apos;t installed, all speech is sent, and she tells you so.</td></tr>
+    <tr><td>Your request, a text outline of the current page, the titles of your open tabs, and her notes and memories</td><td>Speko, which passes it to Anthropic&apos;s Claude models</td><td>To decide the next step. What’s in password, card and one-time-code fields is replaced before anything is sent.</td></tr>
     <tr><td>A screenshot, only when Nova needs to look at the page</td><td>An AI vision model through our AI router</td><td>To describe images or pages that have no text to read.</td></tr>
     <tr><td>What Nova says</td><td>ElevenLabs</td><td>To turn her replies into speech.</td></tr>
     <tr><td>Your email address, your plan, and your password (stored only as a hash), if you create an account. Your name, date of birth, country and language, only if you choose to give them. If you use Google, the name, email and picture link Google shares</td><td>Supabase (Tokyo, Japan)</td><td>To sign you in and run your account.</td></tr>
     <tr><td>Payment details, if you buy Pro</td><td>Razorpay</td><td>To take payment. Novella never sees or stores your card or UPI details.</td></tr>
   </tbody></table></div>
-  <p>We don&apos;t sell your data and don&apos;t use it for advertising. We are working on hearing Nova&apos;s name on your computer itself, so that no audio leaves it until you call her.</p>
+  <p>We don&apos;t sell your data and don&apos;t use it for advertising.</p>
 
   <h2>Websites you visit</h2>
   <p>Sites see you as they would in any browser. A site must ask before it uses your microphone, camera, location or notifications, and you can change your answers in the dashboard.</p>
@@ -34,7 +35,7 @@ export default function Privacy() {
 
   <h2>Changes</h2>
   <p>If this policy changes, the date at the top changes and the change is listed here.</p>
-  <ul><li>1 December 2026: the browser is now called Novella. Added accounts, which are optional, and the details they can hold.</li></ul>
+  <ul><li>2 December 2026: corrected who receives your voice (ElevenLabs) and when, and listed the tab titles, notes and memories sent with a request.</li><li>1 December 2026: the browser is now called Novella. Added accounts, which are optional, and the details they can hold.</li></ul>
 </Doc>
   );
 }
