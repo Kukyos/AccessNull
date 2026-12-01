@@ -16,7 +16,8 @@ Built for **wHACKiest 2026 · Track 2: Beyond the Browser** by Team null (A M Ar
 | **Safety in code** | Pay / order / send / submit / delete need a spoken "yes"; a "no" ends the task. Running code, remembering things and some settings always ask, even with "just do what I say". She never types passwords, card numbers or one-time codes, and reads a private tab only after you say yes. |
 | **Reshapes the web** | "Keep only the search box and the products, hide anything sponsored", "bigger text", "dark mode", "easier to read"; "always show Amazon like this" is remembered per site. |
 | **Does what a person can** | Tabs, real key presses and site shortcuts, video controls (volume, full screen, skip ads), downloads straight to Downloads, reading aloud. |
-| **Listens properly** | Speko streaming speech-to-text (words arrive ~0.3 s after you stop). Spell hard words ("K U K Y O S", "K for kite"). Works with or without her name ("stay on"). |
+| **Listens properly** | ElevenLabs Scribe streaming speech-to-text. An on-device wake word (sherpa-onnx) opens the stream when it hears her name, so speech isn't sent before she is called. Spell hard words ("K U K Y O S", "K for kite"). Works with or without her name ("stay on"). |
+| **Only your voice** | Voice ID (on this computer, `browser/voiceid.js`) only acts on the voice you enrolled. The voiceprint is a set of numbers, not a recording, and it is not proof of identity. |
 | **Yours** | Rename her ("call yourself Aria"), change her personality, language (English, Hindi, Tamil, Kannada, Telugu), speed and how much she talks, by voice or on her dashboard. She remembers your preferences. |
 | **You can see what she's doing** | Live captions of what she heard and said, and floating task pills for everything you asked. |
 | **Transparent** | A dashboard shows your live Speko balance, model use, memory, saved looks and sign-ins; a transcript of everything is kept on your computer. |
@@ -28,13 +29,25 @@ cd browser
 npm install
 npm start          # npm run demo = clean demo settings, waits for "Nova, …"
 ```
-Keys live in `extension/keys.local.json` (git-ignored): `apiBase`/`apiKey`/`model` (any OpenAI-compatible router; we use Speko → Claude Haiku 5.5, `smartModel` Claude Sonnet 5), `spekoKey` (speech-to-text), `visionBase`/`visionKey`/`visionModel`, `elevenKey` (voice). `powershell -File browser/install-shortcut.ps1` adds a desktop shortcut.
+Keys live in `extension/keys.local.json` (git-ignored): `apiBase`/`apiKey`/`model` (any OpenAI-compatible router; we use Speko → Claude Haiku 5.5, `smartModel` Claude Sonnet 5), `spekoKey`, `visionBase`/`visionKey`/`visionModel`, `elevenKey` (voice and speech-to-text). `powershell -File browser/install-shortcut.ps1` adds a desktop shortcut.
 
-Other scripts in `browser/package.json`: `npm run fetch-model` downloads the on-device wake-word and speaker models; `npm run pack` writes a portable build to `dist/Novella/`.
+Other scripts in `browser/package.json`: `npm run fetch-model` downloads the on-device wake-word, speaker and speech-detector models. Without the wake-word model, all speech is sent to ElevenLabs, and she says so. `npm run pack` writes a portable build to `dist/Novella/`. `npm install` also runs `scripts/fuses.cjs`, which turns on Electron's cookie encryption.
 
 **Also as an extension:** the same brain runs as a Chrome/Edge extension. `chrome://extensions` → Developer mode → Load unpacked → `extension/`, then Alt+Shift+A.
 
 Self-checks: `cd extension && node test.mjs` (and the other `*.test.mjs` files there). Browser tests: `cd browser && node browsing.test.mjs` (and the other `*.test.mjs` files there). Voice lab: `cd voice-lab && node lab.test.mjs`.
+
+## Product website
+
+```bash
+cd product-page/frontend
+npm install
+npm run dev
+```
+
+The dev server opens on `http://localhost:5173`. `npm run build` type-checks and builds, `npm run preview` serves the build on port 4173, and `npm test` runs the Vitest tests.
+
+Accounts use Supabase. Set `VITE_SUPABASE_URL` and `VITE_SUPABASE_PUBLISHABLE_KEY`. Without them the site still runs, and the account pages say accounts aren't available. The database migrations are in `product-page/backend/supabase/migrations/`.
 
 ## How it works
 
@@ -50,6 +63,14 @@ Self-checks: `cd extension && node test.mjs` (and the other `*.test.mjs` files t
 
 Details: [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md) · Safety: [docs/SAFETY.md](docs/SAFETY.md) · Roadmap: [docs/ROADMAP.md](docs/ROADMAP.md)
 
+## Stack
+
+- **Browser:** Electron 45 with ES modules and the `ws` package. Speech models run through `sherpa-onnx-node`: a keyword-spotting wake word, Silero voice-activity detection, and CAM++ speaker embeddings for Voice ID.
+- **Voice:** ElevenLabs for speech-to-text (Scribe) and voice output, with the browser's own voice as fallback.
+- **Brain:** plain JavaScript in `extension/`, shared by the browser and the Chrome/Edge MV3 extension. Planner and vision calls go to any OpenAI-compatible API.
+- **Website:** React 19, TypeScript, Vite 8, Tailwind CSS 4, React Router and Supabase (auth and Postgres migrations).
+- **Tests:** plain Node scripts (`*.test.mjs`) and Vitest for the website.
+
 ## Repo layout
 
 ```
@@ -58,7 +79,9 @@ product-page/ product website: frontend/ (Vite + React site), backend/ (Supabase
 extension/    Nova's brain (also runs as a Chrome/Edge MV3 extension)
 nova/         on-device wake-word and speaker models
 voice-lab/    measures and tunes Nova's hearing from recordings
-docs/         architecture, safety policy, roadmap, team notes, bug log
+docs/         architecture, safety policy, roadmap, team notes, bug log. Also notes from AccessPoint, an earlier project whose code isn't in this repo
+.githooks/    optional git hook that suggests a commit message from the staged changes with Claude Code (`git config core.hooksPath .githooks` turns it on)
+.github/      GitHub Actions workflow that updates this README on pushes to the default branch
 build.cmd     builds dist\Novella\Novella.exe
 readme.sh     updates this README from recent commits, with your Claude login
 ```
