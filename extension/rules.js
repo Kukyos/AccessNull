@@ -89,7 +89,7 @@ export function safeUrl(url) {
 // ---------- the level of one step ----------
 // settings the planner may only change with a yes: who she listens to, what is kept, where pages and searches go, and
 // personality, which goes into her own instructions
-const GUARDED_SET = /^(voiceid|voiceidstrict|wake|keeplog|startup|search|personality)$/;
+const GUARDED_SET = /^(voiceid|voiceidstrict|wake|talk|keeplog|startup|search|personality)$/;
 const rank = { free: 0, ask: 1, always: 2, never: 3 };
 const worst = (...l) => l.reduce((a, b) => (rank[b] > rank[a] ? b : a), 'free');
 // ctx: { url: the page's address, focus: what has the keyboard (for keys) }
@@ -128,7 +128,7 @@ export function facts(a, el, url = '') {
     case 'type': return a.submit ? `type "${short(a.text, 60)}" and send it${on(url)}` : `type "${short(a.text, 60)}"${on(url)}`;
     case 'fill': return `fill in ${(a.fields || []).length} boxes${on(url)}`;
     case 'key': return `press ${short(a.keys, 40)}${on(url)}`;
-    case 'set': return `change my ${{ voiceid: 'voice ID', voiceidstrict: 'voice ID strictness', wake: 'name gate', keeplog: 'conversation log', startup: 'start page', search: 'search engine' }[a.key] || a.key} setting to "${short(a.value, 60)}"`;
+    case 'set': return `change my ${{ voiceid: 'voice ID', voiceidstrict: 'voice ID strictness', wake: 'name gate', talk: 'hold Space to talk', keeplog: 'conversation log', startup: 'start page', search: 'search engine' }[a.key] || a.key} setting to "${short(a.value, 60)}"`;
     case 'remember': return `remember this from now on: "${short(a.fact, 120)}"`;
     case 'extension': return `${a.op} the extension ${short([a.name, a.source && `from ${a.source}`].filter(Boolean).join(' '), 140)}`;
     case 'login': return a.op === 'forget' ? `forget your saved login for ${short(a.site)}` : `sign you in${on(url)} with your saved login`;
