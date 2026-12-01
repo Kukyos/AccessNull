@@ -5,6 +5,19 @@ Work on branch `bug-hunt`, started 30 Nov 2026 from `38619c4`. Newest status fir
 **Goal:** make Novella run properly on Linux and macOS, then find and fix bugs one at a time without breaking Windows.
 **Not in scope:** packaging or a compiled build. It still runs from source with `npm start`; `scripts/pack.cjs` is untouched.
 
+## Everyday browsing (branch `speech-calibration`, 1 Dec 2026)
+
+Five things Praneet reported. **Armaan: this touches `main.js`, `shell.js`, `shell.css`, both preloads, and the history, bookmarks and settings pages. New files: `keys.js`, `menus.js`, `loading.html/.css/.js`, `browsing.test.mjs`.**
+
+- **Ctrl+click opened in the same tab.** The window-open handler ignored what kind of open it was. Ctrl+click and middle click now open a tab behind, beside the current one and in its group; with Shift, in front. Plain target=_blank links and popups still stay in the tab ("one journey, one tab"). Also on bookmarks, history and sidebar rows (middle click there used to open in front). Links out of a private tab stay private (the right-click "Open link in new tab" used to leak them into a normal tab), and a site can't open files or Novella's pages this way.
+- **Right-click menu.** Links, pictures, video and audio, text boxes (with spelling), selections, pages and frames, tabs, bookmarks and the address box. "Save as…" asks where. No Nova, search or copy on password text; nothing is sent to Nova from a private tab. "Close other tabs" now keeps pinned tabs.
+- **Loading indicators.** A ring in the tab, a bar under the toolbar (also while Nova thinks about a request), Reload becomes Stop, Esc stops.
+- **Loading screen.** `loading.html` covers a tab with no web page yet, until the page's first paint. Between two web pages the old one stays up, as before. The startup splash is sent as soon as the frame is up, instead of after the first tab.
+- **Shortcuts.** Most existed but died: closing or switching a tab left the keyboard on a view that was gone or hidden. The page in front now takes it, except when the toolbar, tab strip or a question has it on purpose. New ones are in Settings, Keyboard. Ctrl+S, P, U, G and F3 go to the page first. Ctrl+Alt (AltGr) no longer triggers shortcuts; non-Latin keyboards work by key place.
+- **Checked:** `browsing.test.mjs` (new); the real app in a hidden window with a throwaway profile (loading, stopping, failed pages, links, private links, shortcuts, focus, menus, Save as…, bookmarks); older suites pass except `platform.test.mjs` (the `agent.js` characters, see below).
+- **Not checked:** real mouse and keyboard (a hidden window gets no page input: clicks were scripted, focus calls were watched, the Ctrl+S/P/U/G handler was called directly; "the page keeps Ctrl+U" passed whenever the press reached the page, about half the runs), how the menus look on screen, the loading screen against real sites, Windows, macOS.
+- **Limits:** Ctrl+S, P, U, G do nothing while the keyboard is inside an iframe. Ctrl+N opens a tab: Novella has one window.
+
 ## Voice Lab (branch `speech-calibration`, started 1 Dec 2026)
 
 `voice-lab/` measures and tunes Nova's hearing without opening Novella: record people once, replay the recordings through the pipeline, score it. Nova's code is unchanged.
@@ -241,6 +254,7 @@ Suspected but not reproduced: a quick panel switch showing the wrong panel. A sm
 
 ## How to check
 - `cd browser && node platform.test.mjs`: keyring choice, safe files, unzip and bookmark paths, page scripts, keys, cookie sites, control characters (new; works on any system)
+- `cd browser && node browsing.test.mjs`: shortcuts and right-click menus (new)
 - `cd browser && node parts.test.mjs`: logins, memories, bookmarks, downloads, microphone, voice (new)
 - `extension/reading.test.html` in a fresh browser profile must say `ALL PASS` (new)
 - `cd extension && node gate.test.mjs`: the safety gate (new)

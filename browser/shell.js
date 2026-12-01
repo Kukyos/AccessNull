@@ -27,6 +27,7 @@ nova.on('storage-changed', c => { if (c.name) { myName = c.name.newValue || 'Nov
 function showUi(ui = {}) {
   const st = ui.state || 'idle';
   body.classList.toggle('working', st === 'working');
+  body.classList.toggle('heard', st === 'heard'); // she has the request and is thinking about it
   body.classList.toggle('asking', st === 'confirm');
   body.classList.toggle('listening', listening);
   // the Yes/No live in the ticker now (main focuses it); this row is only the screen-reader live region
@@ -55,7 +56,18 @@ $('yes').onclick = () => nova.send('confirm', { ok: true });
 $('no').onclick = () => nova.send('confirm', { ok: false });
 $('back').onclick = () => nova.send('back');
 $('fwd').onclick = () => nova.send('forward');
-$('reload').onclick = () => nova.send('reload');
+$('reload').onclick = () => nova.send(body.classList.contains('loading') ? 'stopLoad' : 'reload');
+// while a page loads the bar under the toolbar moves and Reload is Stop; while Nova works on a request, the bar moves too
+const RELOAD = $('reload').innerHTML, RELOAD_NAME = $('reload').title;
+function showLoading(on) {
+  if (body.classList.contains('loading') === on) return;
+  body.classList.toggle('loading', on);
+  $('reload').innerHTML = on ? '<svg viewBox="0 0 20 20"><path d="M5 5l10 10M15 5L5 15"/></svg>' : RELOAD;
+  $('reload').title = on ? 'Stop loading (Esc)' : RELOAD_NAME;
+  $('reload').ariaLabel = on ? 'Stop loading' : 'Reload';
+}
+// Ctrl+click on a bookmark or history row
+const newTabClick = (e, url) => (e.ctrlKey || e.metaKey) && (nova.send('open', { url, background: !e.shiftKey }), true);
 $('caption').onclick = () => $('address').focus();
 addEventListener('keydown', e => { if (e.key !== 'Escape') return; if (!$('find').hidden) return closeFind(); closeSheets(); nova.send('stop'); });
 
@@ -83,6 +95,7 @@ nova.on('tabs', ({ tabs, activeId, groups = {} }) => {
   const held = on && { id: on.closest('.tab')?.dataset.id, part: ['x', 'snd', 'newtab'].find(c => on.classList.contains(c)), group: on.dataset.group };
   const cur = tabs.find(t => t.id === activeId);
   pageUrl = cur?.url || '';
+  showLoading(cur?.status === 'loading');
   body.classList.toggle('on-start', !!cur?.start);
   starState();
   // the lock is the truth: closed only for https (bad certificates never load), open and red for plain http
@@ -113,12 +126,13 @@ nova.on('tabs', ({ tabs, activeId, groups = {} }) => {
     b.tabIndex = 0;
     b.dataset.id = t.id;
     b.setAttribute('aria-selected', String(t.id === activeId));
-    const icon = t.favicon ? Object.assign(document.createElement('img'), { src: t.favicon, alt: '' }) : Object.assign(document.createElement('span'), { className: 'dot' });
+    const icon = t.status === 'loading' ? Object.assign(document.createElement('span'), { className: 'spin', style: `animation-delay:-${Math.round(performance.now() % 800)}ms` }) // the strip is rebuilt often: the ring keeps its place
+      : t.favicon ? Object.assign(document.createElement('img'), { src: t.favicon, alt: '' }) : Object.assign(document.createElement('span'), { className: 'dot' });
     icon.onerror = () => icon.replaceWith(Object.assign(document.createElement('span'), { className: 'dot' }));
     const name = /^https?:/.test(t.url) ? t.title || hostOf(t.url) : t.private ? 'Private tab' : t.internal && !t.start ? t.title || t.internal : 'New tab';
     const title = Object.assign(document.createElement('span'), { className: 't', textContent: name });
     // what a screen reader hears for this tab: its name plus whatever it's doing
-    b.ariaLabel = [name, t.pinned && 'pinned', groups[t.group] && `in the ${groups[t.group].name} group`, t.busy && 'Nova is working here', (t.audible || t.muted) && (t.muted ? 'muted' : 'playing sound'), t.private && 'private', t.asleep && 'sleeping'].filter(Boolean).join(', ');
+    b.ariaLabel = [name, t.status === 'loading' && 'loading', t.pinned && 'pinned', groups[t.group] && `in the ${groups[t.group].name} group`, t.busy && 'Nova is working here', (t.audible || t.muted) && (t.muted ? 'muted' : 'playing sound'), t.private && 'private', t.asleep && 'sleeping'].filter(Boolean).join(', ');
     const parts = [icon, title];
     if (t.audible || t.muted) parts.push(Object.assign(document.createElement('button'), { className: 'snd' + (t.muted ? ' muted' : ''), ariaLabel: t.muted ? 'Unmute tab' : 'Mute tab', title: t.muted ? 'Unmute tab' : 'Mute tab',
       innerHTML: `<svg viewBox="0 0 20 20"><path d="M4 8h3l4-3.5v11L7 12H4z"/>${t.muted ? '<path d="M14 8l4 4m0-4l-4 4"/>' : '<path d="M14 7.5a3.5 3.5 0 0 1 0 5M16 5.5a6.5 6.5 0 0 1 0 9"/>'}</svg>`,
@@ -126,12 +140,12 @@ nova.on('tabs', ({ tabs, activeId, groups = {} }) => {
     const x = Object.assign(document.createElement('button'), { className: 'x', textContent: '×', ariaLabel: 'Close tab', onclick: e => { e.stopPropagation(); nova.send('close', { id: t.id }); } });
     parts.push(x);
     b.append(...parts);
-    b.onclick = () => nova.send('select', { id: t.id });
+    b.onclick = () => nova.send('select', { id: t.id, mouse: true });
     b.onkeydown = e => { if (e.target === b && (e.key === 'Enter' || e.key === ' ')) { e.preventDefault(); nova.send('select', { id: t.id }); } }; // not the keys of the buttons inside it
     b.onauxclick = e => e.button === 1 && nova.send('close', { id: t.id });
     b.oncontextmenu = e => { e.preventDefault(); nova.send('tab-menu', { id: t.id }); };
     return b;
-  }), Object.assign(document.createElement('button'), { className: 'newtab', textContent: '+', ariaLabel: keyName('New tab (Ctrl+T)'), onclick: () => nova.send('newTab') }),
+  }), Object.assign(document.createElement('button'), { className: 'newtab', textContent: '+', ariaLabel: keyName('New tab (Ctrl+T)'), onclick: e => nova.send('newTab', { mouse: e.detail > 0 }) }),
   Object.assign(document.createElement('span'), { className: 'cb-slot' }));
   if (held) {
     const tab = held.id && $('tabs').querySelector(`.tab[data-id="${held.id}"]`);
@@ -369,8 +383,9 @@ function drawBookmarks() {
   $('bmbar').replaceChildren(...bar.slice(0, 40).map(b => {
     const a = Object.assign(document.createElement('button'), { className: 'bm', title: `${b.title}\n${b.url}` });
     a.append(favEl(b.url, b.title), Object.assign(document.createElement('span'), { textContent: b.title || hostOf(b.url) }));
-    a.onclick = () => nova.send('navigate', { text: b.url });
-    a.onauxclick = e => e.button === 1 && nova.send('open', { url: b.url });
+    a.onclick = e => newTabClick(e, b.url) || nova.send('navigate', { text: b.url });
+    a.onauxclick = e => e.button === 1 && nova.send('open', { url: b.url, background: !e.shiftKey });
+    a.oncontextmenu = e => { e.preventDefault(); nova.send('link-menu', { url: b.url, removable: true }); };
     return a;
   }));
   if (!bar.length) $('bmbar').append(Object.assign(document.createElement('span'), { className: 'empty', textContent: 'Bookmarks you add with the star (or “Nova, bookmark this”) show up here.' }));
@@ -386,10 +401,15 @@ nova.on('storage-changed', c => { if (c.bookmarks) { bookmarks = c.bookmarks.new
 let panelName = null, webApps = [], panelTimer = null;
 const DEFAULT_APPS = [{ url: 'https://web.whatsapp.com/', title: 'WhatsApp' }, { url: 'https://music.youtube.com/', title: 'YouTube Music' }];
 const TITLES = { nova: 'Nova', bookmarks: 'Bookmarks', history: 'History', downloads: 'Downloads', notes: 'Notes' };
-const row = (u, title, small, onclick) => {
+const row = (u, title, small, onclick, removable) => {
   const r = Object.assign(document.createElement('button'), { className: 'prow', onclick });
   const d = document.createElement('div');
   d.append(Object.assign(document.createElement('b'), { textContent: title }), Object.assign(document.createElement('small'), { textContent: small || '' }));
+  if (u) { // a bookmark or a page in the history
+    r.onclick = e => newTabClick(e, u) || onclick();
+    r.onauxclick = e => e.button === 1 && nova.send('open', { url: u, background: !e.shiftKey });
+    r.oncontextmenu = e => { e.preventDefault(); nova.send('link-menu', { url: u, removable: !!removable }); };
+  }
   r.append(u ? favEl(u, title) : '', d);
   return r;
 };
@@ -424,7 +444,7 @@ async function drawPanel() {
     const folders = [...new Set(bookmarks.map(b => b.folder || 'Bookmarks bar'))];
     for (const f of folders) {
       items.push(Object.assign(document.createElement('div'), { className: 'pwhen', textContent: f }));
-      for (const b of bookmarks.filter(b => (b.folder || 'Bookmarks bar') === f)) items.push(row(b.url, b.title || hostOf(b.url), hostOf(b.url), () => nova.send('navigate', { text: b.url })));
+      for (const b of bookmarks.filter(b => (b.folder || 'Bookmarks bar') === f)) items.push(row(b.url, b.title || hostOf(b.url), hostOf(b.url), () => nova.send('navigate', { text: b.url }), true));
     }
     items.push(Object.assign(document.createElement('button'), { className: 'pmore', textContent: 'Manage bookmarks', onclick: () => nova.send('open', { url: 'nova://bookmarks' }) }));
   } else if (panelName === 'history') {
@@ -488,7 +508,7 @@ $('find-q').onkeydown = e => { if (e.key === 'Enter') { e.preventDefault(); nova
 $('find-next').onclick = () => nova.send('find', { q: $('find-q').value, next: true });
 $('find-prev').onclick = () => nova.send('find', { q: $('find-q').value, next: true, back: true });
 $('find-x').onclick = closeFind;
-nova.on('find', m => { if (m.open) openFind(); if (m.result) $('find-n').textContent = m.result.matches ? `${m.result.active} of ${m.result.matches}` : $('find-q').value ? 'No matches' : ''; });
+nova.on('find', m => { if (m.step && !$('find').hidden && $('find-q').value) nova.send('find', { q: $('find-q').value, next: true, back: m.back }); else if (m.open) openFind(); if (m.result) $('find-n').textContent = m.result.matches ? `${m.result.active} of ${m.result.matches}` : $('find-q').value ? 'No matches' : ''; });
 
 // ---------- the startup splash (not for tests, not in Calm, not with reduced motion) ----------
 nova.on('setup', on => { body.classList.toggle('setup', on); }); // first run: the browser frame stays hidden until the walkthrough ends

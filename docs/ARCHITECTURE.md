@@ -64,6 +64,10 @@ Electron side (`browser/main.js`):
 ## Browser features (Electron only, instant commands in `browserQuick`)
 - **Find on page**: `chrome.nova.find` counts matches, highlights them with `findInPage`, and reads the sentence from real text blocks (p, li, td…, skipping nav).
 - **Reopen closed tab**: a stack of the last 20 closed tabs, also on Ctrl+Shift+T.
+- **Links and new tabs**: `openWindow` in main.js. Ctrl+click and middle click open a tab behind, with Shift in front, beside the opener and private if it is; everything else stays in the tab.
+- **Shortcuts**: `keys.js` is the list, `runKey` in main.js does them. LATE ones go to the page first (`page-key` from page-preload.cjs). `focusPage` keeps the keyboard on the page in front.
+- **Right-click**: `menus.js` builds the lists, main.js pops them up.
+- **Loading screen**: `cover`/`uncover` in main.js show the `veil` view (`loading.html`) over a tab with no web page yet, until `painted`.
 - **Private tabs**: in-memory `nova-private` partition, no history, also on Ctrl+Shift+N.
 - **Tab sound**: `info()` carries `audible`/`muted`; a speaker button on the tab mutes it. Voice: "which tab is playing", "mute the other tabs".
 - **Site notifications**: the page preload wraps the page's `Notification` and `showNotification` in the main world and posts the text to the brain, which reads it out unless a question or reading is in progress. "Stop reading notifications" turns this off (`notes` setting).

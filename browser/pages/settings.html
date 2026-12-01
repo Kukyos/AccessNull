@@ -187,8 +187,8 @@ section('import', 'Import',
 
 // Shortcuts
 const KEYS = [['Alt+Shift+A', 'Talk to Nova'], ['Esc', 'Stop Nova / close find'], ['Ctrl+L', 'Address box'], ['Ctrl+T', 'New tab'], ['Ctrl+W', 'Close tab'], ['Ctrl+Shift+T', 'Reopen closed tab'], ['Ctrl+Shift+N', 'Private tab'],
-  ['Ctrl+Tab', 'Next tab'], ['Ctrl+1…9', 'Go to tab'], ['Ctrl+F', 'Find on page'], ['Ctrl+D', 'Bookmark this page'], ['Ctrl+Shift+B', 'Bookmarks bar'], ['Ctrl+H', 'History'], ['Ctrl+J', 'Downloads'], ['Ctrl+R / F5', 'Reload'],
-  ['Alt+Left', 'Back'], ['Ctrl + / − / 0', 'Zoom']];
+  ['Ctrl+Tab', 'Next tab'], ['Ctrl+Shift+Tab', 'Previous tab'], ['Ctrl+Shift+PageUp / PageDown', 'Move the tab'], ['Ctrl+click', 'Open a link in a new tab'], ['Ctrl+Shift+click', 'Open a link in a new tab and go to it'], ['Ctrl+1…9', 'Go to tab'], ['Ctrl+F', 'Find on page'], ['Ctrl+D', 'Bookmark this page'], ['Ctrl+Shift+B', 'Bookmarks bar'], ['Ctrl+H', 'History'], ['Ctrl+J', 'Downloads'], ['Ctrl+R / F5', 'Reload'], ['Ctrl+Shift+R', 'Reload without the saved copy'],
+  ['Alt+Left', 'Back'], ['Alt+Right', 'Forward'], ['Alt+Home', 'Start page'], ['F3 / Ctrl+G', 'Find next'], ['F11', 'Full screen'], ['F12', 'Developer tools'], ['Ctrl+P', 'Print'], ['Ctrl+S', 'Save page'], ['Ctrl+U', 'Page source'], ['Ctrl+Shift+O', 'Bookmarks'], ['Ctrl+Shift+W', 'Close the window'], ['Ctrl + / − / 0', 'Zoom']];
 section('shortcuts', 'Keyboard shortcuts',
   card('Keys', 'Every one of these is also something you can say.', el('table', {}, el('tbody', {}, ...KEYS.map(([k, d]) => el('tr', {}, el('td', {}, el('kbd', { text: keyName(k) })), el('td', { text: d })))))));
 

@@ -52,7 +52,7 @@ function draw() {
     const f = el('select', { class: 'input', 'aria-label': 'Folder' }, ...names.map(n => el('option', { value: n, text: n, selected: n === fold(b) })));
     f.onchange = () => save(b.i, { folder: f.value });
     return el('div', { class: 'r' }, fav(b.url, b.title), t, u, f, el('span', { class: 'row', style: 'display:flex;gap:6px' },
-      el('button', { class: 'btn small', text: 'Open', onclick: () => N.call('open', { url: b.url }) }),
+      el('button', { class: 'btn small', text: 'Open', onclick: e => N.call('open', e.ctrlKey || e.metaKey ? { url: b.url, newTab: true, background: !e.shiftKey } : { url: b.url }) }),
       el('button', { class: 'btn small danger', text: 'Delete', onclick: () => set({ bookmarks: all.filter((_, j) => j !== b.i) }) })));
   }) : [el('p', { class: 'empty', text: q ? 'Nothing matches.' : 'This folder is empty. Press the star in the address box, or say “Nova, bookmark this”.' })]));
 }

@@ -55,6 +55,17 @@ addEventListener('submit', loginSeen, true);
 addEventListener('keydown', e => e.key === 'Enter' && e.target?.type === 'password' && loginSeen(e), true);
 addEventListener('click', e => e.target?.closest?.('button,input[type=submit]') && loginSeen(e), true);
 
+// the loading screen goes when this page first draws words or a picture
+if (/^https?:/.test(location.href)) try {
+  new PerformanceObserver((list, o) => { if (list.getEntries().some(x => x.name === 'first-contentful-paint')) { o.disconnect(); ipcRenderer.send('painted'); } }).observe({ type: 'paint', buffered: true });
+} catch {}
+// shortcuts a page may use for itself (Ctrl+S, Ctrl+P, Ctrl+U, Ctrl+G, F3): the browser gets the ones it left alone
+addEventListener('keydown', e => {
+  if (!e.isTrusted || !/^([spug]|f3)$/i.test(e.key) && !/^Key[SPUG]$/.test(e.code) || !(e.ctrlKey || e.metaKey || /^f3$/i.test(e.key))) return;
+  const k = { key: e.key, code: e.code, control: e.ctrlKey, alt: e.altKey, shift: e.shiftKey, meta: e.metaKey, repeat: e.repeat };
+  setTimeout(() => e.defaultPrevented || ipcRenderer.send('page-key', k), 0); // after the page's own listeners
+}, true);
+
 const load = () => require(path.join(__dirname, '..', 'extension', 'content.js'));
 if (document.readyState === 'loading') window.addEventListener('DOMContentLoaded', load, { once: true });
 else load();
