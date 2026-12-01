@@ -1,6 +1,6 @@
 // AccessNull — the brain (Nova, the assistant). Lives in the service worker so a task survives page loads with no UI open.
 // Pages show a small glass pill (content.js); voice plays from an offscreen document (offscreen.js).
-import { run, activeTab, send, settle, matchLabel, needsConfirm, isEcho, look, goalLang, remodel, viewCommand, addressed, remember, unspell, STOP, isStop, politeCore, isDashboard, wantsBackground, besideMedia, stripBackground, looksLikeRequest, yesNo, smallTalk, mayRead, aiMayRead, tabName } from './agent.js';
+import { run, activeTab, send, settle, matchLabel, needsConfirm, isEcho, look, goalLang, remodel, viewCommand, addressed, remember, unspell, STOP, isStop, politeCore, isDashboard, wantsBackground, besideMedia, stripBackground, looksLikeRequest, yesNo, smallTalk, mayRead, aiMayRead, tabName, splitConcurrent } from './agent.js';
 
 const LANGS = { 'en-IN': 'English', 'hi-IN': 'Hindi', 'ta-IN': 'Tamil', 'kn-IN': 'Kannada', 'te-IN': 'Telugu' };
 // JS \b only knows ASCII letters, so Indian-script words sit outside it
@@ -59,6 +59,7 @@ const transcript = chrome.storage.local.get('transcript').then(r => r.transcript
 chrome.storage.onChanged?.addListener(c => { if (c.transcript && !c.transcript.newValue?.length) transcript.then(a => { a.length = 0; }); });
 function trace(kind, data) {
   const e = { t: Date.now() / 1000, kind, ...data };
+  if (kind === 'log' && (data.level === 'error' || data.level === 'stop')) globalThis.chrome?.nova?.debug?.(data.level, data.text);
   traceBuf.push(e);
   traceBuf = traceBuf.slice(-400);
   chrome.storage.session.set({ trace: traceBuf });
@@ -475,6 +476,10 @@ async function heard(text, typed = false) {
     // a pause cut the sentence ("Nova, can you" … "open youtube and play X"): one request, started again whole
     // once per request, so her own voice coming back can never restart it over and over
     if (rest === null && current && !current.merged && Date.now() - current.started < CUT_MS) return takeOver(`${current.goal} ${text}`, true);
+    // "also … in the background" is a second task beside this one, not a change to it (no tab state passed: only the spoken words count)
+    if (wantsBackground(t)) return show('done', 'Doing that in the background. Say “switch to it” to see it.'), startBackground(text);
+    const two = splitConcurrent(text);
+    if (two) return startBackground(two.bg), takeOver(two.here);
     if (/^(actually|instead|no|nope|wait|make it|also|and|but|change|not|only|just|rather|sorry|oh)\b/.test(t) || (t.split(/\s+/).length <= 3 && !looksLikeRequest(t))) {
       io.inbox.push(text);
       if (current) { current.step = `You added: “${text}”`; publish(); }
@@ -487,11 +492,16 @@ async function heard(text, typed = false) {
   }
 
   await show('heard', text);
+  // said "in the background": that wins over quick commands and follow-ups, which would run it here (no tab state: only the words count)
+  if (wantsBackground(t) && looksLikeRequest(t)) return show('done', 'Doing that in the background. Say “switch to it” to see it.'), startBackground(text);
   if (await quick(t)) return /^(clear|hide|dismiss|remove)\b.*\b(tasks|list|pills)\b/.test(t) || addTask(text, 'done', ui.text); // "clear the tasks" leaves no pill of its own
   // watching or listening to something: the errand runs in a tab of its own, and the video keeps playing
   const last = tasks.filter(x => x.ended && !x.repeat && x.state !== 'queued').at(-1);
   if (!looksLikeRequest(t) && last && Date.now() - last.ended < 90000) return startTask(`${text} (said right after my request "${String(last.goal).replace(/\s+\(said right after[\s\S]*$/, '')}", which you answered: "${String(last.step).slice(0, 240)}")`);
   const here = await activeTab();
+  // two requests joined by "while": both at once, one in its own tab
+  const two = splitConcurrent(text);
+  if (two) return startBackground(two.bg), startTask(two.here);
   if (wantsBackground(t, { audible: here?.audible, url: here?.url })) return show('done', 'Doing that in the background. Say “switch to it” to see it.'), startBackground(text);
   startTask(besideMedia(text, { audible: here?.audible, url: here?.url }));
 }
@@ -721,7 +731,7 @@ async function quick(t, onlyBrowser = false) {
   if (feat) return true;
   // the video or music, in this tab or another: done at once, like pressing the button yourself.
   // "pause the video in the other tab", "mute YouTube", "skip ahead 30 seconds", "what's playing"
-  const vol = t.match(/^(?:(?:decrease|lower|reduce|cut|turn down|drop)(?: the)? volume (?:by )?(half)|(half|halve)(?: the)? volume|(double)(?: the)? volume|(?:set |turn |put |change )?(?:the )?volume (?:to |at )(\d+)(?: percent| %|%)?)$/);
+  const vol = t.match(/^(?:(?:re-?)?(?:decrease|lower|reduce|cut|turn down|drop)(?: the)? volume (?:by )?(half|50 ?(?:%|percent))|(half|halve)(?: the)? volume|(double)(?: the)? volume|(?:set |turn |put |change )?(?:the )?volume (?:to |at )(\d+)(?: percent| %|%)?)$/);
   if (vol && chrome.nova?.volume) {
     const r = await chrome.nova.volume(tab.id, vol[1] || vol[2] ? 'half' : vol[3] ? 'double' : vol[4]);
     if (r?.ok) return show('done', r.did.replace(/^volume /, 'Volume ')), true;

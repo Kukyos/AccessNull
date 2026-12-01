@@ -92,6 +92,22 @@ assert.equal(addressed('Arya open YouTube', 'Aria'), 'open YouTube', 'one letter
 assert.equal(addressed('Jarvis, play music', 'Jarvis'), 'play music');
 assert.equal(addressed('Jar vis play music', 'Jarvis'), 'play music', 'a name heard as two words');
 assert.equal(addressed('area of a circle', 'Aria'), null, 'a word close to the name, not addressed to her');
+assert.equal(addressed('Also Sarah, can you open youtube in the background', 'Sara'), 'can you open youtube in the background', 'a second request: "also" before her name');
+assert.equal(addressed('and also Nova play music'), 'play music');
+{
+  const { splitConcurrent: sc } = await import('./agent.js');
+  assert.deepEqual(sc('can you open youtube and search for a hindi song in a tab, while opening wikipedia in this tab'), { bg: 'open youtube and search for a hindi song in a tab', here: 'open wikipedia in this tab' }, 'one sentence, two tasks');
+  assert.deepEqual(sc('can you also open YouTube in another tab, also while opening Wikipedia'), { bg: 'open YouTube in another tab', here: 'open Wikipedia' }, 'as heard on 1 Dec');
+  assert.deepEqual(sc('open wikipedia while playing some edm on youtube in a new tab'), { bg: 'play some edm on youtube in a new tab', here: 'open wikipedia' }, 'the tab half goes to the background, whichever side it is on');
+  assert.deepEqual(sc('find cheap flights to goa, at the same time check my mail'), { bg: 'find cheap flights to goa', here: 'check my mail' });
+  assert.equal(sc('play some music while I cook'), null, '"while I…" is one task');
+  assert.equal(sc('open youtube and search for a hindi song'), null, '"and" stays one plan');
+  const { looksLikeRequest: lr } = await import('./agent.js');
+  assert.equal(lr('in the background can you open wikipedia page'), true, '"in the background" first is still a request');
+  assert.equal(wantsBackground('in the background can you open wikipedia page'), true);
+}
+assert.equal(addressed('also I think so'), null, '"also" alone is not her name');
+assert.equal(wantsBackground('also can you open youtube in the background and play some edm'), true, '"also" plus "in the background" is a new errand');
 assert.equal(addressed('Nova play music', 'Aria'), null, 'the old name stops working');
 console.log('renamed gate ok');
 

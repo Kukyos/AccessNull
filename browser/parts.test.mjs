@@ -116,6 +116,15 @@ await part('skills: built-ins read, her own save and remove, the clamps on a dan
   const [a, b] = ctx.window.Chibi.timeline([{ t: 2, pose: 'nope', T: -999, hR: [500, 0], face: 'evil', mouth: 'wow' }, { t: 1, rot: 9e9, legs: [1, 2] }]);
   check('dance clamps', [a.pose, a.o.T, a.o.hR, a.face, a.mouth, b.t, b.o.rot, b.o.legs], ['sitUp', -80, [200, 60], 'open', 'wow', 2, 360, undefined]);
 });
-fs.rmSync(tmp, { recursive: true, force: true });
+fs.rmSync(tmp, { recursive: true, force: true });await part('a picked theme or accent wins over the one Nova made', async () => {
+  const c = vm.createContext({ areas: { local: {}, session: {} }, persist() {}, transcriptToDisk() {}, storageListeners: [], shell: null, veil: null, drop: null, tabs: [], structuredClone });
+  vm.runInContext(cut(R('browser/main.js'), 'function area(name)', 'let persistTimer') + '; this.area = area;', c);
+  const L = c.area('local'), mine = { '--bar': '#222', '--accent': '#f80', '--on-accent': '#000' };
+  await L.set({ customTheme: mine }); check('restyle kept', c.areas.local.customTheme, mine);
+  await L.set({ accent: '#00ff00' }); check('accent drops only her accent', c.areas.local.customTheme, { '--bar': '#222' });
+  await L.set({ theme: 'street' }); check('theme drops her theme', [c.areas.local.theme, c.areas.local.customTheme], ['street', null]);
+  await L.set({ customTheme: mine }); await L.set({ theme: 'mono', customTheme: mine }); check('set together: kept', c.areas.local.customTheme, mine);
+});
+
 console.log(bad ? `${bad} failed` : 'parts ok');
 process.exit(bad ? 1 : 0);

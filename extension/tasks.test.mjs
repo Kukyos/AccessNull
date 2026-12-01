@@ -12,6 +12,9 @@ if (!process.argv[2]) {
     private1: ['private describe: asks confirm | AI calls 0', 'private describe no: AI calls 0 | said Okay, I won\'t read this private tab.', 'private saved look on load: AI calls 0', 'private task: asks confirm | AI calls 0', 'private task no: AI calls 0', 'private tab opening a site: automations 0'],
     execbg: ['exec in an errand: asks confirm | ran 0', 'exec in an errand, no: ran 0'],
     execfg: ['exec with confirmations off: asks confirm | ran 0', 'exec with confirmations off, yes: ran 1'],
+    b12: ['12 alpha working | bravo working | charlie working | background 2'],
+    b13: ['13 alpha working | bravo working | background 1 | running true'],
+    b14: ['14 alpha done | bravo working | background 1 | running false'],
     nokey: ["11 no key: alpha error | running false | said Add an AI API key in Nova's settings first.", '11 next task after no key: bravo done'],
   };
   let bad = 0;
@@ -48,6 +51,9 @@ const H=(t,typed=true)=>A.heard(t,typed); const T={
  async b10(){ H('set a timer for 2 seconds');await sleep(300); H('stop everything');await sleep(300); const n=said.length; console.log('10 listed after stop everything:',st('Timer')); H('cancel the timer');await sleep(300); console.log('10 "cancel the timer" says:',said.slice(n).join(' / ')); await sleep(2500); console.log('10 went off:',said.some(x=>/timer is done/i.test(x))); },
  async b11a(){ slow=60; H('find alpha on amazon'); H('find bravo on flipkart'); await sleep(2500); console.log('11 foreground tasks at once:',last.filter(t=>t.state==='working'&&!t.bg).length,'| alpha',st('alpha'),'| bravo',st('bravo')); },
  async b11b(){ slow=80; const p=H('find alpha on amazon'); for(let i=0;i<200&&!last.some(t=>t.goal.includes('alpha'));i++)await sleep(1); A.stopAll(''); await p; await sleep(800); console.log('11 stop during start-up: planner asked',asked('alpha'),'| alpha',st('alpha')); },
+ async b12(){ H('Nova, find alpha on amazon');await sleep(500); H('Also Nova, find bravo in the background');await sleep(500); H('Nova, also find charlie in the background');await sleep(500); console.log('12 alpha',st('alpha'),'| bravo',st('bravo'),'| charlie',st('charlie'),'| background',A.state().background); },
+ async b13(){ H('Nova, find alpha on youtube in a tab, while finding bravo on wikipedia in this tab');await sleep(800); console.log('13 alpha',st('alpha'),'| bravo',st('bravo'),'| background',A.state().background,'| running',A.state().running); },
+ async b14(){ H('find alpha on amazon');await sleep(400);rel('alpha');await sleep(800); H('Nova, in the background can you find bravo on wikipedia');await sleep(600); console.log('14 alpha',st('alpha'),'| bravo',st('bravo'),'| background',A.state().background,'| running',A.state().running); },
  async nokey(){ H('find alpha on amazon');await sleep(600); console.log('11 no key: alpha',st('alpha'),'| running',A.state().running,'| said',said.at(-1)); keyed=true; H('find bravo on flipkart');await sleep(800);rel('bravo');await sleep(800);console.log('11 next task after no key: bravo',st('bravo')); },
  async plain(){ H('find alpha on amazon');await sleep(500);H('summarise this page with bravo please');await sleep(300);console.log('plain queue: alpha',st('alpha'),'bravo',st('bravo'));rel('alpha');await sleep(1200);console.log('plain after alpha: alpha',st('alpha'),'bravo',st('bravo'));rel('bravo');await sleep(900);console.log('plain end: bravo',st('bravo'),'running',A.state().running);
   H('find delta on amazon');await sleep(500);H('stop');await sleep(100);rel('delta');await sleep(900);console.log('plain stop: delta',st('delta'),'running',A.state().running); H('find gamma in the background');await sleep(500);H('stop everything');await sleep(200);rel('gamma');await sleep(900);console.log('plain stop everything: gamma',st('gamma'),'background',A.state().background); } };

@@ -168,5 +168,16 @@ check('already allowed', (await play([], { tab: { ...priv, aiOk: true } })).aske
   await A.look({ settings: {}, windowId: 1 }).catch(() => {}); await A.remodel(1, {}, { keep: 'the article' }).catch(() => {}); check('look and remodel send nothing from a private tab', calls, 0);
   check('restyling without the AI still works', (await A.remodel(1, {}, { style: ['dark'] })).ok, true);
   globalThis.chrome.tabs.query = async () => [{ id: 1, url: 'https://a.in/' }]; globalThis.chrome.tabs.get = async () => ({ id: 1, url: 'https://a.in/' }); await A.look({ settings: {}, windowId: 1 }); check('an ordinary tab is looked at', calls, 1); }
+// 1 Dec: "reduce the volume by 50%" halved it again every step (100 → 3%). One relative change per request; a set value still works
+{
+  const vols = []; let n = 0; const url = 'https://www.youtube.com/watch?v=x';
+  const plan = [{ type: 'media', op: 'volume', value: 'half' }, { type: 'media', op: 'volume', value: 'half' }, { type: 'media', op: 'volume', value: 'half' }, { type: 'media', op: 'volume', value: 30 }, { type: 'done', answer: 'd' }];
+  globalThis.chrome = { nova: { volume: async (_t, v) => (vols.push(v), { ok: true, did: 'volume ' + v }) }, storage: { local: { get: async () => ({}), set: async () => {} }, session: { get: async () => ({}) } }, scripting: { executeScript: async () => {} },
+    tabs: { query: async () => [{ id: 1, url, active: true, status: 'complete' }], get: async () => ({ id: 1, url, status: 'complete' }), update: async () => {}, create: async () => {},
+      sendMessage: async (_i, m) => m.type === 'snapshot' ? { url, title: 't', scroll: {}, text: '', elements: [] } : null } };
+  globalThis.fetch = async () => ({ ok: true, headers: { get: () => null }, json: async () => ({ choices: [{ message: { content: JSON.stringify({ say: '', action: plan[Math.min(n++, plan.length - 1)] }) } }] }) });
+  await run('reduce the volume by 50%', { apiBase: 'http://stub', apiKey: 'k', narrate: 'off' }, { say: async () => {}, log() {}, aborted: () => false, confirm: async () => true, ask: async () => '' });
+  check('volume: one halving, then a set value', vols, ['half', 30]);
+}
 console.log(bad ? `${bad} failed` : 'gate ok');
 process.exit(bad ? 1 : 0);

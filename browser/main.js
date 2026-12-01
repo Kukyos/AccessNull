@@ -105,6 +105,11 @@ function area(name) {
       return out;
     },
     async set(obj) {
+      // a theme or accent picked anywhere (settings, welcome, voice) wins over the one Nova made (restyle-browser), or the picker looks stuck
+      if (name === 'local' && !('customTheme' in obj) && data.customTheme) {
+        if ('theme' in obj) obj = { ...obj, customTheme: null };
+        else if ('accent' in obj && data.customTheme['--accent']) { const { '--accent': _a, '--on-accent': _o, ...rest } = data.customTheme; obj = { ...obj, customTheme: rest }; }
+      }
       const changes = {};
       for (const [k, v] of Object.entries(obj)) { changes[k] = { oldValue: data[k], newValue: v }; data[k] = structuredClone(v); }
       if (name === 'local') persist();
@@ -794,6 +799,7 @@ globalThis.chrome = {
         return { ok: true, did: 'volume ' + cur + '% to ' + next + '%' };
       })()`, true).catch(e => ({ ok: false, error: e.message }));
     },
+    debug: (...a) => log('brain', ...a), // the brain's errors land in debug.log too: its own transcript is encrypted at rest
     busy(tabId, on) { const t = tabs.find(x => x.id === tabId); if (t) { t.busy = on; throttle(t); pushTabs(); } },
     mute(tabId, on) { tabs.find(x => x.id === tabId)?.view.webContents.setAudioMuted(on); pushTabs(); },
     notify(title, body) { if (Notification.isSupported() && !process.env.NOVA_QUIET) new Notification({ title, body: body.slice(0, 200), icon: path.join(HERE, 'icon.png'), silent: true }).show(); },

@@ -244,7 +244,8 @@ function edits(a, b) {
 }
 export function addressed(text, name = 'Nova') {
   const want = name.toLowerCase().replace(/\s+/g, '');
-  const m = text.match(/^\s*(?:(?:hey|hi|ok|okay|hello|hai)[\s,]+)?([^\s,.!?:]+)(?:\s+([^\s,.!?:]+))?[\s,.!:]*/i);
+  // "Also Nova, …" / "And Nova, …": a second request said while she works still starts with her name
+  const m = text.match(/^\s*(?:(?:and\s+)?also[\s,]+|and[\s,]+)?(?:(?:hey|hi|ok|okay|hello|hai)[\s,]+)?([^\s,.!?:]+)(?:\s+([^\s,.!?:]+))?[\s,.!:]*/i);
   if (!m) return null;
   const close = w => { w = (w || '').toLowerCase(); return w === want || (MISHEARD[want] || []).includes(w) || (!COMMON.has(w) && want.length >= 4 && w.length >= 3 && edits(w, want) <= (want.length <= 5 ? 1 : 2)); };
   if (close(m[1])) return text.slice(text.toLowerCase().indexOf(m[1].toLowerCase()) + m[1].length).replace(/^[\s,.!:]+/, '');
@@ -457,7 +458,8 @@ const FOLLOWS_ON = /\b(again|logged in|signed in|i'?ve (done|logged|signed|added
 const MEDIA_SITE = /(youtube\.com\/(watch|shorts|live)|youtu\.be\/|netflix\.com\/watch|primevideo\.com\/(detail|watch)|hotstar\.com\/.*\/watch|jiocinema\.com\/.*watch|twitch\.tv\/\w+$|vimeo\.com\/\d+)/i;
 // what an errand sounds like: a request, not a remark ("my library is not empty") or a reply
 const ASKS = /^((ok(ay)?|so|and|also|now|hey|um+|uh+|like)[,\s]+)*(can you|could you|would you|will you|please|open|search|find|check|look|go|get|tell|what|who|where|when|how|which|is there|are there|book|buy|order|add|send|read|download|compare|show|email|message|reply|see if|let me know|keep an eye|watch for|track|summari[sz]e)\b/;
-export const looksLikeRequest = t => ASKS.test(String(t).toLowerCase().replace(/[,.!?]/g, ' ').replace(/\s+/g, ' ').trim());
+// "in the background, can you open…": the request starts after the background words
+export const looksLikeRequest = t => ASKS.test(stripBackground(String(t)).toLowerCase().replace(/[,.!?]/g, ' ').replace(/\s+/g, ' ').trim());
 export function wantsBackground(goal, { audible = false, url = '' } = {}) {
   const t = String(goal).toLowerCase();
   if (FG_SAID.test(t)) return false;
@@ -472,6 +474,22 @@ export function besideMedia(goal, { audible = false, url = '' } = {}) {
   if (!(audible || MEDIA_SITE.test(url)) || PLAY.test(t) || THIS_PAGE.test(t) || !looksLikeRequest(t)) return goal;
   return `${goal} (a video is playing in this tab: do this in a new tab and leave the video alone)`;
 }
+// "open YouTube and search a Hindi song in a tab, while opening Wikipedia in this tab": two tasks at once, not one plan.
+// The half that names another tab (or the background) runs as an errand; the other half runs here. Neither names one: the "while" half is here.
+// ponytail: only "while" / "at the same time" / "meanwhile" split; "X and Y" stays one plan, since its steps usually depend on each other
+const OTHER_TAB = /\b(in|on) (a|another|a new|a separate|a different|the other|one more|new) tab\b|\bin the background\b|\bin a background tab\b/i;
+const ING = { opening: 'open', searching: 'search', playing: 'play', finding: 'find', checking: 'check', reading: 'read', looking: 'look', going: 'go', showing: 'show', getting: 'get', putting: 'put', watching: 'watch' };
+const tidyHalf = s => s.replace(/^[\s,.]*(and |also |then |can you |could you |please |also )*/i, '').replace(/^(\w+ing)\b/i, w => ING[w.toLowerCase()] || w).replace(/[\s,.]*\b(also|too)?[\s,.?!]*$/i, '').trim();
+export function splitConcurrent(text) {
+  const m = String(text).match(/^(.*?)[,\s]+(?:and )?(?:also )?(?:while|meanwhile|at the same time,?(?: also)?)(?! i\b)\s+(?:also )?(.+)$/i);
+  if (!m) return null;
+  const [a, b] = [tidyHalf(m[1]), tidyHalf(m[2])];
+  const asks = s => looksLikeRequest(s) || /^(play|watch|put on|listen to)\b/i.test(s);
+  if (!asks(a) || !asks(b)) return null; // "play music while I cook": one task
+  const bFirst = OTHER_TAB.test(b) && !OTHER_TAB.test(a);
+  return { bg: bFirst ? b : a, here: bFirst ? a : b };
+}
+
 // the request minus "in the background", which the planner doesn't need
 export const stripBackground = goal => String(goal).replace(/,?\s*\b(in the background|in a background tab|without (leaving|switching|changing|closing|stopping) (this|the|my) (page|tab|video|song|music)|(while|as) i (keep )?(watch|listen|read)(ing)?( to)?( this| it| the video| the song| the music)?|(and )?don'?t (switch|leave|change) (tabs?|the tab|this tab|the page|this page))\b/gi, '').replace(/\s{2,}/g, ' ').replace(/^[\s,]+|[\s,]+$/g, '').replace(/\s+,/g, ',').trim() || goal;
 
@@ -542,7 +560,7 @@ export async function run(goal, settings, io) {
   const spoken = new Set(); // never say the same line twice in one task
   const seen = {}; // action+page -> times, to catch loops
   // struggling (two failed or repeated steps, or an unusable reply) hands the rest of the task to the careful model, with extra steps to finish
-  let brain = settings, fails = 0, limit = MAX_STEPS, deaf = 0;
+  let brain = settings, fails = 0, limit = MAX_STEPS, deaf = 0, nudged = false;
   const escalate = why => {
     if (brain.struggling || !settings.smartModel || settings.smartModel === settings.model) return false;
     brain = { ...settings, model: settings.smartModel, struggling: true }; limit += 15;
@@ -803,7 +821,10 @@ export async function run(goal, settings, io) {
       } else if (a.type === 'media' && pinned != null && /fullscreen/.test(a.op)) {
         result = { ok: false, error: 'full screen would take over the screen the user is watching' };
       } else if (a.type === 'media' && a.op === 'volume' && chrome.nova?.volume) {
-        result = await chrome.nova.volume(tab.id, a.value);
+        // "half", "up", "down", "double" change it relative to now: a second one in the same request compounds (100 → 50 → 25 → 3)
+        const relative = /^(up|down|half|double)$/i.test(String(a.value ?? '').trim());
+        result = relative && nudged ? { ok: false, error: 'the volume was already changed for this request; finish now with done' } : await chrome.nova.volume(tab.id, a.value);
+        if (relative && result?.ok) nudged = true;
       } else if (a.type === 'media') {
         result = a.op === 'fullscreen' && chrome.nova ? await chrome.nova.fullscreen(tab.id, true)
           : a.op === 'exit_fullscreen' && chrome.nova ? await chrome.nova.fullscreen(tab.id, false)
