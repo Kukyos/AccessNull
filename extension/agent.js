@@ -42,7 +42,7 @@ Reply with ONLY one JSON object:
    {"type":"login","op":"fill"|"list"|"forget","site":"..."}   // the user's saved logins (kept encrypted; you never see them): fill = put the saved username and password into this page's sign-in form (only when page.saved_login is true), then click its Sign in button yourself; list = which sites have one; forget = delete the one for site
    {"type":"browser","op":"zoom"|"print"|"pdf"|"pip"|"bookmark"|"bookmarks"|"open_bookmark"|"unbookmark"|"download_folder"|"open_downloads_folder"|"clear_site"|"clear_history"|"forward"|"reload"|"duplicate"|"panel"|"add_app"|"remove_app"|"note"|"import"|"setup","value":"..."}   // the browser itself: zoom value in|out|reset|percent; print (risky); pdf = save this page as a PDF; pip = pop the video out into a small window (again to close); bookmark this page; bookmarks = list; open_bookmark value = words to match; unbookmark value = words (empty = this page); download_folder value = Downloads|Desktop|Documents|Music|Pictures|Videos or a full path; clear_site = cookies and data for this site (risky); clear_history value = today|hour|all (risky); forward / reload / duplicate this tab; panel value = tasks|bookmarks|history|downloads|notes or a sidebar web app's name (opens it in the sidebar); add_app = put this site in the sidebar as a web app; remove_app value = its name; note value = a line to add to the user's sidebar notes (empty = read the notes); import value = chrome|edge (their bookmarks); open_downloads_folder = show the folder on the computer; setup = run the first-run walkthrough again
    {"type":"skill","name":"..."}                           // load one of your_skills: its instructions arrive in skills_loaded for the rest of the task. op "save" (with name, description, body, examples [phrases the user might say], triggers [when it should run by itself]) writes or updates a skill of your own; op "remove" with name deletes one. The user is asked to confirm saves and removals
-   {"type":"book","op":"add"|"goal"|"strip"|"speak"|"page",...}   // the user's own spending and health, kept on this computer where you can't see it. Load the my-spending skill first: it has the fields
+   {"type":"book","op":"...",...}   // the user's own spending, health and learning, kept on this computer where you can't see it. Load my-spending, know-yourself, job-ready or morning-briefing first: they have the ops and fields
    {"type":"tour","stops":[{"text":"exact words copied from the page","say":"..."}]}   // walk the user through this page: you go to each of those words in turn and say the line (up to 8 stops). For a demo of a website or a lesson: load website-demo or teacher first
    {"type":"app","op":"tools"|"call","app":"...","tool":"...","args":{...}}   // an app the user connected (your_apps, by id): tools lists what it can do and the fields of each, call uses one. Look before you change anything; the browser asks the user about changes. For what the user keeps in an app, this beats opening its website
    {"type":"quiz",...}   // ask the user questions about this page. Load the teacher skill first: it has the fields
@@ -580,7 +580,8 @@ async function bookStep(a, io, mine) {
   if (a.op === 'strip') return kinds.includes(a.kind) ? tell(await B('strip', a.kind, a.on !== false)) : 'FAILED: strip needs a kind';
   if (a.op === 'speak') return kinds.includes(a.kind) ? tell(await B('ask', a.kind, ['today', 'yesterday', 'week', 'month'].includes(a.period) ? a.period : 'today', a.cat ? String(a.cat).toLowerCase().slice(0, 20) : null)) : 'FAILED: speak needs a kind';
   if (a.op === 'page') return tell(await B('page'));
-  return 'FAILED: book has the ops add, goal, strip, speak and page';
+  if (a.op === 'insights' || a.op === 'briefing') return tell(await B(a.op));
+  return 'FAILED: book has the ops add, goal, strip, speak, page, insights, briefing, summary and passport';
 }
 
 // ---------- the loop ----------
@@ -807,6 +808,16 @@ export async function run(goal, settings, io) {
       continue;
     }
     if (a.type === 'book') {
+      // totals and averages, or topics and scores, to the AI: always the user's yes, once per task, also after "just do what I say"
+      if (/^(summary|passport)$/.test(a.op)) {
+        const B = chrome.nova?.book, q = a.op === 'summary' ? 'Can I look at your totals? Totals and averages of your spending and health would go to the AI service. Single entries stay here.' : 'Can I look at your skill passport? Your topics and scores go to the AI service.';
+        const ok = B && io.own && ((history.mayBook ||= {})[a.op] ?? (history.mayBook[a.op] = await io.confirm(q)));
+        if (io.aborted()) return io.log('stop', 'Stopped.');
+        const d = ok && (await B(a.op)).data;
+        history.push({ step, action: { type: 'book', op: a.op }, result: !B || !io.own ? 'FAILED: this only exists in the Novella browser' : !ok ? 'the user said no: do not ask again. You can still use insights, which the browser reads out' : d ? `here it is: ${JSON.stringify(d).slice(0, 5000)}` : 'FAILED: it could not be read' });
+        if (d) trail.read.add('novella-me'); // from here on, words going to a site or an app ask first
+        continue;
+      }
       const r = await bookStep(a, io, `${mine} ${history.said.join(' ')}`);
       if (io.aborted()) return io.log('stop', 'Stopped.');
       io.log('plan', `book ${a.op}`);

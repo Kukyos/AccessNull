@@ -877,6 +877,7 @@ const tellMe = () => { for (const t of tabs) if (isMe(t.view.webContents)) t.vie
 async function bookOp(op, ...a) {
   try {
     const r = op === 'add' ? book.add(a[0]) : op === 'undo' ? book.undo() : op === 'goal' ? book.goal(...a) : op === 'strip' ? book.strip(...a) : op === 'ask' ? book.ask(...a)
+      : op === 'insights' ? book.sayInsights() : op === 'briefing' ? book.briefing() : op === 'summary' ? { ok: true, data: book.summary() } : op === 'passport' ? { ok: true, data: book.passportFor() }
       : op === 'page' ? (openPage('me'), { ok: true, text: 'Here is your page.' }) : { ok: false, text: "I can't do that." };
     if (r.mood) move(r.mood);
     return r;
@@ -893,8 +894,15 @@ async function meOp(m) {
       case 'goal': return book.goal(m.kind, m.n, m.per);
       case 'strip': return book.strip(m.kind, !!m.on);
       case 'import': {
-        const r = await dialog.showOpenDialog(win, { properties: ['openFile'], filters: [{ name: 'Statements and exports', extensions: ['csv', 'tsv', 'txt'] }] });
+        const r = await dialog.showOpenDialog(win, { properties: ['openFile'], filters: [{ name: 'Statements and exports', extensions: ['csv', 'tsv', 'txt', 'xml'] }] });
         if (r.canceled || !r.filePaths[0]) return null;
+        if (/\.xml$/i.test(r.filePaths[0])) { // Apple Health's export.xml, which can be a gigabyte: read a line at a time
+          const got = await imports.appleHealth(fs.createReadStream(r.filePaths[0], 'utf8'));
+          if (!got.length) return { ok: false, text: "I couldn't find steps, sleep, water, weight or exercise in that file. Choose export.xml from the Apple Health export." };
+          const all = { added: 0, same: 0, skipped: 0 };
+          for (const src of new Set(got.map(e => e.src))) { const x = book.bulk(got.filter(e => e.src === src), src); for (const k in all) all[k] += x[k]; }
+          return { ok: true, text: `Added ${all.added}.${all.same ? ` ${all.same} were already here.` : ''}` };
+        }
         if (fs.statSync(r.filePaths[0]).size > 30e6) return { ok: false, text: 'That file is too big.' };
         const got = imports.table(fs.readFileSync(r.filePaths[0], 'utf8'));
         if (!got.list.length) return { ok: false, text: "I couldn't find dates and amounts in that file." };

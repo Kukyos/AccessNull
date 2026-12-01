@@ -49,6 +49,13 @@ const p0 = pushes; B.ask('spend', 'today'); B.chips(); B.view(); check('looking 
 clock = new Date(2026, 11, 3, 0, 5).getTime(); B.strip('spend', true); check('a new day starts at 0', [B.chips()[0].value, B.ask('spend', 'yesterday').text.startsWith('425')], ['₹0', true]);
 check('days', [shift('2026-03-01', -1), shift('2024-03-01', -1), shift('2026-12-31', 1)], ['2026-02-28', '2024-02-29', '2027-01-01']);
 B.goal('spend', 0); B.goal('spend', 10000, 'month'); check('monthly budget on the strip', [B.chips()[0].pct > 0, B.chips()[0].of], [true, '']);
+// what stands out, and what the AI may be given
+B.erase(); const T = B.today(), rows2 = []; for (let i = 1; i <= 20; i++) { rows2.push({ kind: 'sleep', n: 5 + (i % 4), date: shift(T, -i) }, { kind: 'mood', n: 1 + (i % 4), date: shift(T, -i) }, { kind: 'spend', n: i <= 7 ? 400 : 200, what: 'zebrajuice', cat: 'zebracat', date: shift(T, -i) }, { kind: 'steps', n: 1000 + (i * 7919) % 5000, date: shift(T, -i) }); } B.bulk(rows2, 'f');
+const ins = B.insights().map(i => i.text); check('a trend', ins.some(t => t.startsWith('Your spending is up 100% on the week before')), true); check('what goes together, not why', ins.some(t => /^More sleep and better mood often come together \(20 days\)\. That doesn't mean/.test(t)), true); check('no link out of noise', ins.some(t => /steps.*mood/i.test(t)), false);
+const sum = JSON.stringify(B.summary()); check('the summary: totals only', [/zebra/.test(sum), /20\d\d-\d\d/.test(sum), /"entries"|"what"/.test(sum), sum.length < 4000], [false, false, false, true]); check('and it is written down', B.view().sent.length, 1);
+check('passport given: written down too', [JSON.stringify(B.passportFor()), B.view().sent.length], ['[]', 2]); B.goal('spend', 500); check('streak', B.insights().some(i => i.text === '20 days in a row within your budget.'), true);
+check('briefing', B.briefing().text, "Good morning. Yesterday you spent 400 rupees, within your budget. Today's budget is 500 rupees. " + `${(1000 + 7919 % 5000).toLocaleString('en-IN')} steps yesterday.`); check('charts', B.view().charts.map(c => [c.kind, c.days.length]), [['spend', 14], ['steps', 14], ['sleep', 14], ['mood', 14]]);
+B.erase(); check('nothing to say', [B.insights(), B.sayInsights().text.startsWith('Nothing stands out'), B.briefing().text], [[], true, 'Good morning. Nothing on your page yet.']);
 // cards: spaced out, marked by what really happened
 const q = (n, ok) => ({ q: 'Q' + n, choices: ['a', 'b'], answer: 0, why: '', quote: '', ok });
 B.record({ topic: 'Plants', url: 'javascript:alert(1)', results: [q(1, true), q(2, false), q(3, true)] }); B.strip('cards', true);

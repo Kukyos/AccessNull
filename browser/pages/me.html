@@ -21,18 +21,24 @@ select.input { padding-right: 8px; }
 .num { font-variant-numeric: tabular-nums; font-weight: 700; }
 .scroll { max-height: 420px; overflow: auto; }
 .acts { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; }
+#insights { margin: 0 0 18px; padding-left: 20px; display: grid; gap: 6px; } #insights:empty { display: none; }
+.chart svg { width: 100%; height: 110px; display: block; } .chart rect { fill: var(--accent); } .chart rect.none { fill: var(--line); } .chart line { stroke: var(--hot); stroke-width: 1.5; stroke-dasharray: 5 4; } .chart .ends { display: flex; justify-content: space-between; font-size: 12px; color: var(--muted); } .chart h3 span { color: var(--muted); font-weight: 400; font-size: 14px; }
 #msg { position: sticky; top: 0; z-index: 4; background: var(--bar); padding: 8px 0; font-weight: 700; min-height: 40px; }
 dialog.card { color: inherit; max-width: 460px; } dialog::backdrop { background: rgba(0,0,0,.5); }
 </style>
 </head>
 <body>
 <div class="frame">
-  <nav aria-label="Sections"><h1 class="display">You</h1><a href="#today" class="on">Today</a><a href="#entries">Entries</a><a href="#yours">Your data</a><a href="#" id="toskills">Skills</a></nav>
+  <nav aria-label="Sections"><h1 class="display">You</h1><a href="#today" class="on">Today</a><a href="#notice">What stands out</a><a href="#entries">Entries</a><a href="#yours">Your data</a><a href="#" id="toskills">Skills</a></nav>
   <main>
     <div id="msg" role="status" aria-live="polite"></div>
     <h2 class="display" id="today">Today</h2>
     <p class="lead muted">Say it, and it's here: “I spent 250 on lunch”, “I drank a glass of water”, “show my spending on the tab bar”.</p>
     <div class="tiles" id="tiles"></div>
+    <h2 class="display" id="notice">What stands out</h2>
+    <p class="lead muted">Worked out on this computer, no AI. Not medical advice.</p>
+    <ul id="insights"></ul>
+    <div class="wide-grid" id="charts"></div>
     <h2 class="display" id="entries">Entries</h2>
     <div class="two">
       <section class="card" aria-label="Entries"><form class="add" id="add"><select class="input" name="kind" aria-label="What"></select><input class="input" name="n" inputmode="decimal" aria-label="How much" placeholder="How much" required><input class="input" name="what" aria-label="What for" placeholder="What for" maxlength="60"><button class="btn go">Add</button></form>
@@ -42,7 +48,8 @@ dialog.card { color: inherit; max-width: 460px; } dialog::backdrop { background:
     <h2 class="display" id="yours">Your data</h2>
     <p class="lead muted">It's in one encrypted file on this computer. Websites can't read it, and Nova's AI can't see this page. If you speak an amount, the speech service hears it; typing it to Nova keeps it here.</p>
     <div class="wide-grid">
-      <section class="card"><h3>Bring it in</h3><p>A bank statement or any table with dates, as CSV. It's read on this computer only.</p><div class="acts"><button class="btn" id="import">Choose a file</button></div></section>
+      <section class="card"><h3>Bring it in</h3><p>A bank statement or any table with dates (CSV), or export.xml from Apple Health. It's read on this computer only.</p><div class="acts"><button class="btn" id="import">Choose a file</button></div></section>
+      <section class="card"><h3>What the AI was given</h3><p>Only totals, and only after your yes. Every time is listed here.</p><div class="rows scroll" id="sent" style="max-height:160px"></div></section>
       <section class="card"><h3>Who says your numbers</h3><p id="voicenote">This computer's own voice keeps them here. Nova's voice sends the sentence to ElevenLabs.</p><div id="voice"></div></section>
       <section class="card"><h3>It's yours</h3><p>Take all of it out, or erase all of it.</p><div class="acts"><button class="btn" id="export">Take it out</button><button class="btn danger" id="erase">Erase everything</button></div></section>
     </div>
@@ -71,9 +78,21 @@ async function load() {
   const top = Math.max(1, ...v.cats.map(c => c[1]));
   $('#month').textContent = v.month ? `₹${num(v.month)} spent${v.goals.spendMonth ? ` of ₹${num(v.goals.spendMonth)}` : ''}.` : 'Nothing spent yet this month.';
   $('#cats').replaceChildren(...v.cats.map(([c, n]) => el('div', { class: 'r cat' }, el('span', { text: c.replace(/^./, x => x.toUpperCase()) }), el('span', {}, el('i', { style: `width:${Math.max(2, n / top * 100)}%` })), el('span', { class: 'num', text: `₹${num(n)}` }))));
+  $('#insights').replaceChildren(...v.insights.map(i => el('li', { text: i.text })));
+  $('#charts').replaceChildren(...v.charts.map(chart));
+  if (!v.insights.length && !v.charts.length) $('#charts').replaceChildren(el('p', { class: 'empty', text: 'A few days of entries and this fills up.' }));
+  $('#sent').replaceChildren(...(v.sent.length ? v.sent.map(s => el('div', { class: 'r', style: 'grid-template-columns:130px 1fr' }, el('span', { class: 'muted', text: `${dayOf(s.t)} ${clockOf(s.t)}` }), el('span', { text: s.what }))) : [el('p', { class: 'muted', text: 'Nothing, so far.' })]));
   if (v.unreadable) $('#msg').textContent = "Your page's file could not be opened on this computer. It is kept beside the new one.";
   if (v.sysVoices === 0) $('#voicenote').textContent = "This computer has no voice of its own, so your numbers are only shown. Nova's voice sends the sentence to ElevenLabs.";
   if (held) document.querySelector(`[data-key="${held}"]`)?.focus({ preventScroll: true });
+}
+// 14 days as bars; a day with nothing is a stub, not a zero. The numbers are in the label and on hover
+function chart(c) {
+  const NS = 'http://www.w3.org/2000/svg', S = (t, a) => { const e = document.createElementNS(NS, t); for (const k in a) e.setAttribute(k, a[k]); return e; };
+  const vals = c.days.map(d => d[1]).filter(x => x != null), top = Math.max(...vals, c.goal || 0, 1), avg = vals.reduce((a, b) => a + b, 0) / vals.length, svg = S('svg', { viewBox: '0 0 280 100', preserveAspectRatio: 'none', role: 'img', 'aria-label': `${NAMES[c.kind]}, last 14 days: ${c.days.filter(d => d[1] != null).map(([d, n]) => `${d.slice(8)}: ${num(n)}`).join(', ')}` });
+  c.days.forEach(([d, n], i) => { const h = n == null ? 2 : Math.max(3, n / top * 94), r = S('rect', { x: i * 20 + 3, y: 98 - h, width: 14, height: h, rx: 3, class: n == null ? 'none' : '' }); const t = S('title', {}); t.textContent = `${d}: ${n == null ? 'nothing' : num(n) + ' ' + UNITS[c.kind]}`; r.append(t); svg.append(r); });
+  if (c.goal) svg.append(S('line', { x1: 0, x2: 280, y1: 98 - c.goal / top * 94, y2: 98 - c.goal / top * 94 }));
+  return el('section', { class: 'card chart', 'aria-label': NAMES[c.kind] }, el('h3', {}, NAMES[c.kind] + ' ', el('span', { text: `average ${num(Math.round(avg * 10) / 10)} ${UNITS[c.kind]}` })), svg, el('div', { class: 'ends' }, el('span', { text: c.days[0][0].slice(5) }), el('span', { text: 'today' })));
 }
 async function setGoal(x) {
   const t = await askText(`${x.kind === 'spend' ? 'Daily budget in rupees' : `Daily ${NAMES[x.kind].toLowerCase()} goal in ${UNITS[x.kind]}`} (0 for none)`);

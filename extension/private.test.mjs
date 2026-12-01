@@ -2,7 +2,7 @@
 // stubbed browser: every AI request, message to a page, stored value, task list and spoken line is recorded and searched.
 import fs from 'node:fs'; import os from 'node:os'; import path from 'node:path'; import { spawnSync } from 'node:child_process'; import { fileURLToPath, pathToFileURL } from 'node:url';
 const only = process.argv[2], HERE = path.dirname(fileURLToPath(import.meta.url)), ROOT = process.argv[3] || path.join(HERE, '..');
-const CASES = ['instant', 'running', 'followup', 'planner', 'poison', 'sealed', 'novoice', 'novavoice', 'gate', 'chrome', 'background'];
+const CASES = ['summary', 'instant', 'running', 'followup', 'planner', 'poison', 'sealed', 'novoice', 'novavoice', 'gate', 'chrome', 'background'];
 if (!only || only === 'all') {
   let bad = 0;
   for (const c of CASES) { const r = spawnSync(process.execPath, [fileURLToPath(import.meta.url), c, ROOT], { encoding: 'utf8', timeout: 40000 }); if (r.status) { bad++; console.log(`${c} FAIL\n${r.stdout}${r.stderr.slice(0, 900)}`); } }
@@ -22,7 +22,7 @@ globalThis.chrome = { runtime: { getURL: p => 'ext:' + p, onMessage: { addListen
   storage: { local: ar(store, 'local'), session: ar(sess, 'session'), onChanged: { addListener() {} } }, offscreen: { hasDocument: async () => true, createDocument: async () => {} }, action: { onClicked: { addListener() {} } }, commands: { onCommand: { addListener() {} } }, scripting: { executeScript: async () => {} },
   tabs: { query: async () => [tab], get: async () => tab, create: async () => ({ id: 2, url: 'https://b.test/', title: 'b', status: 'complete' }), update: async () => tab, remove: async () => {}, captureVisibleTab: async () => { acts.push('shot'); return 'data:,'; },
     sendMessage: async (_i, m) => { toPages.push(m); if (m.type === 'snapshot') { snaps++; return { url: tab.url, title: tab.title, scroll: {}, text: 'SNAPSHOT-TEXT', elements: [] }; } if (m.type === 'act') { acts.push(m.action.type); return { ok: true, did: 'x', text: 'SNAPSHOT-TEXT' }; } return null; } },
-  ...(only !== 'chrome' && { nova: { sysVoice: () => sysVoice, skills: { list: () => [], get: () => null }, book: async (op, ...a) => { try { return op === 'add' ? book.add(a[0]) : op === 'undo' ? book.undo() : op === 'goal' ? book.goal(...a) : op === 'strip' ? book.strip(...a) : op === 'ask' ? book.ask(...a) : { ok: true, text: 'Here is your page.' }; } catch (e) { return { ok: false, text: e.message }; } } } }) };
+  ...(only !== 'chrome' && { nova: { sysVoice: () => sysVoice, skills: { list: () => [], get: () => null }, book: async (op, ...a) => { try { return op === 'add' ? book.add(a[0]) : op === 'undo' ? book.undo() : op === 'goal' ? book.goal(...a) : op === 'strip' ? book.strip(...a) : op === 'ask' ? book.ask(...a) : op === 'insights' ? book.sayInsights() : op === 'briefing' ? book.briefing() : op === 'summary' ? { ok: true, data: book.summary() } : op === 'passport' ? { ok: true, data: book.passportFor() } : { ok: true, text: 'Here is your page.' }; } catch (e) { return { ok: false, text: e.message }; } } } }) };
 globalThis.fetch = async (u, o) => { if (String(u).startsWith('ext:')) return { json: async () => ({ apiKey: 'k', apiBase: 'http://s', wake: 'off', narrate: 'off' }) }; ai.push(o.body); await sleep(30); const a = plan.shift() || { type: 'done', answer: 'ok' }; return { ok: true, headers: { get: () => null }, json: async () => ({ choices: [{ message: { content: JSON.stringify({ say: '', action: a }) } }] }) }; };
 await import(pathToFileURL(path.join(ROOT, 'extension/background.js')).href);
 const A = self.__accessnull, H = async t => { A.heard(t, true); await sleep(250); }, idle = async () => { for (let i = 0; i < 80 && (A.state().running || A.state().background); i++) await sleep(50); };
@@ -31,6 +31,16 @@ const VALUES = /7351|7,351|zebrajuice|4242|4,242/;
 const leaks = () => ({ ai: ai.filter(b => VALUES.test(b)).length, pages: toPages.filter(m => VALUES.test(JSON.stringify(m))).length, stored: stored.filter(s => VALUES.test(JSON.stringify(s))).length, tasks: taskLists.filter(t => VALUES.test(JSON.stringify(t))).length, cloudVoice: said.filter(s => !s.local && VALUES.test(s.text)).length });
 const NONE = { ai: 0, pages: 0, stored: 0, tasks: 0, cloudVoice: 0 };
 const T = {
+  async summary() {
+    book.add([{ kind: 'spend', n: 7351, what: 'zebrajuice' }]); const steps = () => JSON.parse(JSON.parse(ai.at(-1)).messages[1].content).steps_so_far.at(-1).result;
+    const ask = async (op, yes, n = 1) => { plan = [...Array(n).fill({ type: 'book', op }), { type: 'done', answer: 'ok' }]; await H('how was my week please'); for (let i = 0; i < 40 && !A.state().pending; i++) await sleep(50); const p = A.state().pending; await H(yes ? 'yes' : 'no'); await idle(); return p; };
+    check('asks, and no means nothing goes', [await ask('summary', false), leaks(), /said no/.test(steps()), book.view().sent.length], ['confirm', NONE, true, 0]);
+    check('no is not asked twice in one task', [await ask('summary', false, 2), leaks()], ['confirm', NONE]);
+    check('passport asks too', [await ask('passport', false), book.view().sent.length], ['confirm', 0]);
+    sess.confirm = 'off'; check('"just do what I say" does not cover it', [await ask('summary', false), leaks()], ['confirm', NONE]); sess.confirm = 'on';
+    for (const op of ['insights', 'briefing']) { plan = [{ type: 'book', op }, { type: 'done', answer: 'ok', quiet: true }]; await H('tell me about my week please'); await idle(); } check('insights and briefing: said here, not sent', leaks(), NONE);
+    check('yes: the totals, once, and never the words', [await ask('summary', true, 2), leaks().ai > 0, ai.some(b => /zebrajuice/.test(b)), book.view().sent.length], ['confirm', true, false, 2]);
+  },
   async instant() {
     await H('I spent 7351 on zebrajuice'); await H('how much have i spent today?'); await H('show my spending on the tab bar'); await H('how much did I spend on zebrajuice today'); await H('my budget is 4242 a day'); await H('undo that'); await H('i spent 7351 on zebrajuice');
     check('it works', [book.ask('spend', 'today').text.startsWith('7,351'), ai.length, said.length >= 7, said.every(s => s.local)], [true, 0, true, true]);

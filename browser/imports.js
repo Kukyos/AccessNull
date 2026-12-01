@@ -75,3 +75,30 @@ export function table(text) {
   }
   return { what: null, list: [] };
 }
+
+// Apple Health's export.xml. Totals per day and per source: a phone and a watch both count the same walk, and book.js takes the higher of them
+export async function appleHealth(stream) {
+  const KEEP = { HKQuantityTypeIdentifierStepCount: 'steps', HKCategoryTypeIdentifierSleepAnalysis: 'sleep', HKQuantityTypeIdentifierDietaryWater: 'water', HKQuantityTypeIdentifierBodyMass: 'weight', HKQuantityTypeIdentifierAppleExerciseTime: 'workout' };
+  const by = new Map(); let buf = '';
+  const attr = (s, n) => new RegExp(`\\b${n}="([^"]*)"`).exec(s)?.[1] || '';
+  const take = tag => {
+    const kind = KEEP[attr(tag, 'type')]; if (!kind) return;
+    const start = attr(tag, 'startDate'), end = attr(tag, 'endDate'), src = attr(tag, 'sourceName').replace(/&\w+;/g, ' ').replace(/[<>]/g, '').slice(0, 30) || 'health', unit = attr(tag, 'unit');
+    const T = x => Date.parse(x.replace(/^(\S+) (\S+) ([+-]\d\d)(\d\d)$/, '$1T$2$3:$4'));
+    let n = parseFloat(attr(tag, 'value')), day = date(kind === 'sleep' ? end : start);
+    if (kind === 'sleep') { if (!/Asleep/.test(attr(tag, 'value'))) return; const a = T(start), b = T(end); if (!(b > a) || b - a > 864e5) return; const k = `sleep|${day}|${src}`; if (!by.has(k)) by.set(k, { kind, date: day, src, spans: [] }); by.get(k).spans.push([a, b]); return; }
+    if (kind === 'water') n = /ml/i.test(unit) ? n / 250 : /^l$/i.test(unit) ? n * 4 : n;
+    if (kind === 'weight' && /lb/i.test(unit)) n *= 0.4536;
+    if (!day || !(n > 0)) return;
+    const k = `${kind}|${day}|${src}`, e = by.get(k) || { kind, date: day, src, n: 0 }; e.n = kind === 'weight' ? n : e.n + n; by.set(k, e);
+  };
+  for await (const part of stream) {
+    buf += part; let i = 0;
+    for (let a; (a = buf.indexOf('<Record', i)) >= 0;) { const z = buf.indexOf('>', a); if (z < 0) { i = a; break; } take(buf.slice(a, z)); i = z + 1; }
+    const tail = buf.lastIndexOf('<'); buf = buf.slice(Math.max(i, tail)); if (buf.length > 1e6) buf = '';
+  }
+  for (const e of by.values()) if (e.spans) { // stages overlap: the time asleep, counted once
+    let last = 0, ms = 0; for (const [a, b] of e.spans.sort((x, y) => x[0] - y[0])) { ms += Math.max(0, b - Math.max(a, last)); last = Math.max(last, b); } e.n = ms / 36e5; delete e.spans;
+  }
+  return [...by.values()].map(e => ({ ...e, n: Math.round(e.n * 100) / 100 })).filter(e => e.date);
+}

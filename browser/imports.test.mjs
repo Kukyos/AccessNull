@@ -1,5 +1,5 @@
 // node imports.test.mjs: files from banks and phones
-import { csv, date, amount, shortName, table } from './imports.js';
+import { csv, date, amount, shortName, table, appleHealth } from './imports.js';
 let bad = 0;
 const check = (name, got, want) => { if (JSON.stringify(got) !== JSON.stringify(want)) { bad++; console.log(`FAIL ${name}: got ${JSON.stringify(got)}, want ${JSON.stringify(want)}`); } };
 check('csv', csv('﻿a,"b ""c"", d"\r\n1,"two\nlines"\r\n\r\n'), [['a', 'b "c", d'], ['1', 'two\nlines']]);
@@ -16,5 +16,9 @@ check('plain expenses', L('date,amount,note\n2026-12-01,60,chai\n2026-12-01,40,b
 check('steps and sleep by day', L('Date,Steps,Sleep (min),Water ml\n2026-12-01,8000,420,1000\n2026-12-02,0,,\n'), ['steps 8000 2026-12-01', 'water 4 2026-12-01', 'sleep 7 2026-12-01']);
 check('steps by the hour add up', L('date,step count\n2026-12-01 08:00,500\n2026-12-01 09:00,700\n'), ['steps 1200 2026-12-01']);
 for (const s of ['', 'hello', 'a,b\n1,2', 'Date,Colour\n2026-12-01,red', '\0\0\0', '"', 'Date,Amount\n', '{"a":1}']) check(`nothing in ${JSON.stringify(s)}`, table(s).list, []);
+const R = (type, src, value, a, b, unit = 'count') => `<Record type="${type}" sourceName="${src}" unit="${unit}" creationDate="x" startDate="2026-12-01 ${a} +0530" endDate="${b} +0530" value="${value}">\n<MetadataEntry key="a>b" value="1"/></Record>\n`, ST = 'HKQuantityTypeIdentifierStepCount', SL = 'HKCategoryTypeIdentifierSleepAnalysis';
+const xml = '<?xml version="1.0"?><!DOCTYPE HealthData [<!ELEMENT Record (x)>]><HealthData>' + R(ST, 'iPhone', 500, '08:00:00', '2026-12-01 08:10:00') + R(ST, 'iPhone', 700, '09:00:00', '2026-12-01 09:10:00') + R(ST, 'Watch', 1100, '08:00:00', '2026-12-01 09:10:00') + R(SL, 'Watch', 'HKCategoryValueSleepAnalysisAsleepCore', '23:00:00', '2026-12-02 03:00:00') + R(SL, 'Watch', 'HKCategoryValueSleepAnalysisAsleepREM', '23:30:00', '2026-12-02 05:00:00') + R(SL, 'Watch', 'HKCategoryValueSleepAnalysisInBed', '20:00:00', '2026-12-02 08:00:00') + R('HKQuantityTypeIdentifierDietaryWater', 'App', 500, '08:00:00', '2026-12-01 08:00:00', 'mL') + R('HKQuantityTypeIdentifierHeartRate', 'W', 80, '08:00:00', '2026-12-01 08:00:00') + '</HealthData>';
+for (const size of [1e6, 37, 7]) { const parts = []; for (let i = 0; i < xml.length; i += size) parts.push(xml.slice(i, i + size)); check(`Apple Health, ${size} at a time`, (await appleHealth(parts)).map(e => `${e.kind} ${e.n} ${e.date} ${e.src}`), ['steps 1200 2026-12-01 iPhone', 'steps 1100 2026-12-01 Watch', 'sleep 6 2026-12-02 Watch', 'water 2 2026-12-01 App']); }
+check('not a health file', [await appleHealth(['<html>']), await appleHealth(['<Record '.repeat(1000)])], [[], []]);
 const t0 = Date.now(); table('Date,Amount,Details\n' + '2026-12-01,10,shop\n'.repeat(50000)); table('"' + 'a,'.repeat(300000)); check('big files are quick', Date.now() - t0 < 4000, true);
 console.log(bad ? `${bad} failed` : 'imports ok'); process.exit(bad ? 1 : 0);
