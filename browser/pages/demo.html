@@ -37,6 +37,8 @@ article p { font-size: 18px; max-width: 62ch; } label { display: block; font-wei
 </main>
 <script src="common.js"></script>
 <script>
+// once Nova has filled a box it lets go of the keyboard, or holding Space to answer her would type spaces into it. A person's own typing is left alone
+let letGo; addEventListener('input', e => { if (e.isTrusted) return; clearTimeout(letGo); letGo = setTimeout(() => e.target.blur?.(), 500); });
 $('#cards').append(...[['Connected apps', 'Notion, Todoist, flights and jobs, through MCP'], ['Media by voice', '“Pause the video in the other tab”'], ['Find and history', '“The recipe I read yesterday”'], ['Downloads and PDF', '“Save this page as a PDF”'], ['Bookmarks and notes', '“Bookmark this”'],
   ['Saved logins', '“Sign me in”'], ['Extensions', '“Install an ad blocker”'], ['Describe the screen', '“What’s in this picture?”'], ['Calibrated hearing', '“Calibrate my voice”'], ['Site notifications', '“Read out my notifications”']].map(([t, s]) => el('section', { class: 'card' }, el('h3', { text: t }), el('p', { text: s }))));
 </script>

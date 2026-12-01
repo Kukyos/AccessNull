@@ -24,6 +24,7 @@ let W = world(); check('all of it', await showcase({}, W.io), PARTS.length); che
 const full = W.said.length; check('it really changed things', [W.seen.theme.includes('street'), W.seen.tabLayout.includes('side'), W.seen.customTheme.some(c => c), W.seen.look.length > 3, W.chips.length > 3], [true, true, true, true, true]);
 check('only its own pages, none with the user\'s things', [...new Set(W.opened.map(u => u.split('#')[0]))].sort(), ['nova://demo', 'nova://skills', 'nova://start', 'private']); check('only its practice page is touched', [...new Set(W.msgs.map(m => m[0]))], ['nova://demo']);
 check('never a password, never Pay', [W.msgs.some(([, m]) => m.action?.type === 'type' && m.action.i === 3), W.msgs.some(([, m]) => m.action?.type === 'click')], [false, false]);
+W = world(); await showcase({}, W.io); check('hold Space: she says so', W.said.filter(t => /^.*Hold the space bar/.test(t)).length, 2); W = world({ ...USER, talkMode: 'open' }); await showcase({}, W.io); check('hands-free: no space bar', W.said.some(t => /space bar/i.test(t)), false);
 W = world(); W.gate = true; await showcase({}, W.io); check('even after a yes nothing is pressed', W.msgs.some(([, m]) => m.action?.type === 'click'), false);
 W = world(); const q = await showcase({ quick: true }, W.io); check('quick is shorter', [q < PARTS.length, W.said.length < full * .7, norm(W)], [true, true, tidy]);
 W = world(); check('one part', [await showcase({ parts: ['safety', 'nope', '__proto__'] }, W.io), norm(W)], [1, tidy]);

@@ -32,6 +32,7 @@ function stage(io) {
   let was = {}, did = {}, page = null;
   const S = {
     halted: () => io.aborted() || !!S.skip,
+    holdSpace: async () => ((await chrome.storage.local.get('talkMode')).talkMode || 'hold') === 'hold', // main.js talkMode(): nothing is heard unless Space is held
     async pause(ms) { for (const end = Date.now() + ms; Date.now() < end && !S.halted(); ) { await sleep(Math.min(60, ms)); S.listen(); } },
     listen() { const w = (io.inbox || []).splice(0).join(' ').toLowerCase(); if (/\b(next|skip|move on|go on)\b/.test(w)) S.skip = true; },
     async say(text) { // at least as long as reading it takes: a computer with no voice still gives people time to look
@@ -83,7 +84,7 @@ export const PARTS = [
   ['hello', 'Hello', true, async S => {
     await S.set({ avatar: 'on' }); await S.practice();
     await S.say("Hi, I'm Nova, and this is Novella: a browser you can run with just your voice."); S.move('cheer');
-    await S.say("I'll show you around. Say next to skip a part, or stop to end it. Everything goes back to how it was.");
+    await S.say(`I'll show you around. ${await S.holdSpace() ? 'Hold the space bar and say next' : 'Say next'} to skip a part, or stop to end it. Everything goes back to how it was.`);
   }],
   ['look', 'Your browser, your way', true, async (S, quick) => {
     await S.open('nova://start');
@@ -138,7 +139,7 @@ export const PARTS = [
     await S.say('I can also run by myself: every morning at eight, when you open a site, or when a download ends.');
   }],
   ['safety', 'You stay in charge', true, async S => {
-    await S.practice(); await S.point('Pay ₹499'); await S.say('Before anything that pays, sends, deletes or posts, I stop and ask. Watch. You can answer.');
+    await S.practice(); await S.point('Pay ₹499'); await S.say('Before anything that pays, sends, deletes or posts, I stop and ask. Watch. ' + (await S.holdSpace() ? 'Hold the space bar to answer.' : 'You can answer.'));
     if (S.halted()) return;
     const ok = await S.gate("I'm about to press \"Pay ₹499\" in the practice shop. Should I continue?");
     await S.say(ok ? 'In a real shop I would press it now. This one is only for show, so nothing was paid.' : 'So I stop. Without a clear yes, nothing happens.');
