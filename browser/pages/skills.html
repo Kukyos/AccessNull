@@ -27,6 +27,9 @@ h3.shelf { font: var(--display-weight) 26px/1.1 var(--display); margin: 34px 0 2
 .say button::before { content: "“"; } .say button::after { content: "”"; }
 .label { font-size: 13px; font-weight: 700; color: var(--muted); margin: 0 0 6px; text-transform: uppercase; letter-spacing: .04em; }
 .foot { margin-top: auto; padding-top: 6px; display: flex; gap: 8px; align-items: center; flex-wrap: wrap; }
+.card pre { white-space: pre-wrap; overflow-wrap: anywhere; font: inherit; font-size: 14px; margin: 8px 0 0; max-height: 320px; overflow: auto; }
+.card details { margin: 0 0 12px; } .card summary { cursor: pointer; font-weight: 700; font-size: 14px; }
+.bar { display: flex; gap: 10px; flex-wrap: wrap; align-items: center; } #msg { min-height: 24px; margin: 8px 0 0; font-weight: 700; }
 .r.auto { grid-template-columns: auto minmax(0, 1fr) minmax(0, 260px) auto; }
 .r.auto .when { color: var(--muted); }
 #autos { margin-bottom: 40px; }
@@ -42,8 +45,9 @@ h3.shelf { font: var(--display-weight) 26px/1.1 var(--display); margin: 34px 0 2
   </nav>
   <main>
     <h2 class="display" id="skills">What Nova can do</h2>
-    <p class="lead muted">Beyond browsing for you, Nova has skills. She picks the right one by herself; you just ask. Press any example to say it, take away the ones you don't want, or teach her a new one: “Nova, learn how to do my morning news.”</p>
-    <input class="input find" id="q" type="search" placeholder="Find a skill" aria-label="Find a skill">
+    <p class="lead muted">Beyond browsing for you, Nova has skills. She picks the right one by herself; you just ask. Press any example to say it, take away the ones you don't want, or make your own: say “Nova, learn how to do my morning news”, or write one yourself.</p>
+    <div class="bar"><input class="input find" id="q" type="search" placeholder="Find a skill" aria-label="Find a skill"><button class="btn go" id="new">Create a skill</button></div>
+    <p id="msg" role="status"></p>
     <div id="list" aria-live="polite"></div>
     <h2 class="display" id="automations" style="margin-top:40px">Automations</h2>
     <p class="lead muted">Things Nova does by herself: on a schedule, when the browser starts, when you open a site, or when a download finishes. She still asks before paying, sending or deleting anything. Add one by saying it: “Every morning at 8, read me the news.”</p>
@@ -53,7 +57,7 @@ h3.shelf { font: var(--display-weight) 26px/1.1 var(--display); margin: 34px 0 2
 <script src="common.js"></script>
 <script>
 const whenText = w => { const [k, a] = String(w).split(' ');
-  return k === 'every' ? `Every ${parseInt(a)} ${a.endsWith('h') ? (parseInt(a) === 1 ? 'hour' : 'hours') : (parseInt(a) === 1 ? 'minute' : 'minutes')}` : k === 'daily' ? `Every day at ${a}`
+  return k === 'every' ? `Every ${parseInt(a)} ${a.endsWith('h') ? (parseInt(a) === 1 ? 'hour' : 'hours') : (parseInt(a) === 1 ? 'minute' : 'minutes')}` : k === 'daily' ? `Every day at ${a}` : k === 'weekdays' ? `Every weekday at ${a}` : k === 'weekends' ? `Every Saturday and Sunday at ${a}`
     : k === 'startup' ? 'When the browser starts' : k === 'download' ? 'When a download finishes' : `When you open ${a}`; };
 const pretty = n => n.replace(/-/g, ' ').replace(/^./, c => c.toUpperCase());
 const SHELVES = [
@@ -61,7 +65,7 @@ const SHELVES = [
   ['self', 'Know yourself', 'Your money, health and habits. Kept in an encrypted file on this computer, and yours to take out or erase.'],
   ['learn', 'Learn and work', 'She teaches from the page in front of you, checks what stuck, and helps you get from there to a job.'],
   ['browser', 'The browser', 'What Novella itself can do for you.'],
-  ['made', 'Made by you and Nova', 'Skills you taught her.'],
+  ['made', 'Made by you and Nova', 'Skills you taught her, or wrote yourself.'],
 ];
 const PAGE = { 'my-spending': ['nova://me', 'Open my page'], 'know-yourself': ['nova://me', 'Open my page'], 'teacher': ['nova://learn', 'Open my learning'], 'job-ready': ['nova://learn', 'Open my learning'], 'connected-apps': ['nova://apps', 'Manage apps'] };
 let skills = [], ready = {}, triggers = [], off = [];
@@ -78,14 +82,22 @@ function setOff(s, gone) {
   set({ skillsOff: off, ...(gone && triggers.some(t => t.skill === s.name) && { triggers: triggers.map(t => t.skill === s.name ? { ...t, on: false } : t) }) });
   draw(); document.querySelector(`[data-skill="${s.name}"]`)?.focus();
 }
+async function remove(s) {
+  if (!(await askYes(`Delete ${pretty(s.name)}?`, 'Nova forgets how to do it, and its automations stop. This can\'t be undone.', 'Delete'))) return;
+  const r = await N.call('skill', { do: 'delete', name: s.name });
+  await load();
+  $('#msg').textContent = r?.ok ? `Deleted ${pretty(s.name)}.` : `Not deleted: ${r?.error || 'something went wrong'}.`;
+  $('#new').focus(); // the button that had the focus is gone
+}
 function card(s) {
   const gone = off.includes(s.name), missing = (s.needs || []).find(n => !ready[n]);
   return el('section', { class: 'card' + (gone ? ' off' : ''), 'aria-label': pretty(s.name) },
-    el('h4', {}, pretty(s.name), el('span', { class: 'tag' + (s.origin === 'made' ? ' made' : ''), text: s.origin === 'made' ? 'Nova made this' : 'Built in' }),
+    el('h4', {}, pretty(s.name), el('span', { class: 'tag' + (s.origin === 'made' ? ' made' : ''), text: s.origin === 'made' ? 'Yours' : 'Built in' }),
       !gone && missing ? el('span', { class: 'tag', text: missing === 'avatar' ? 'Show Nova first' : 'Connect an app first' }) : null),
     el('p', { class: 'desc', text: s.description }),
     s.sees ? el('p', { class: 'sees', text: `Can see: ${s.sees.replace(/^./, c => c.toLowerCase())}` }) : null,
     s.examples.length ? [el('p', { class: 'label', text: 'Try saying' }), el('div', { class: 'say' }, ...s.examples.map(x => el('button', { text: x, disabled: gone, title: 'Say this to Nova', onclick: () => N.call('say', { text: x }) })))] : null,
+    s.body ? el('details', { 'data-says': s.name }, el('summary', { text: 'What it tells Nova to do' }), el('pre', { text: s.body, tabindex: '0' })) : null,
     s.triggers.length && !gone ? [el('p', { class: 'label', text: 'Run it by itself' }), ...s.triggers.map(w => {
       const mine = triggers.find(t => t.skill === s.name && t.when === w);
       return toggle(whenText(w), !!mine && mine.on !== false, on => save(on
@@ -94,14 +106,18 @@ function card(s) {
     })] : null,
     el('div', { class: 'foot' },
       el('button', { class: 'btn small' + (gone ? ' go' : ''), 'data-skill': s.name, text: gone ? 'Add' : 'Take away', 'aria-label': `${gone ? 'Add' : 'Take away'} ${pretty(s.name)}`, onclick: () => setOff(s, !gone) }),
+      s.origin === 'made' ? [el('button', { class: 'btn small', text: 'Edit', 'aria-label': `Edit ${pretty(s.name)}`, onclick: () => N.call('open', { url: `nova://skill?name=${s.name}` }) }),
+        el('button', { class: 'btn small danger', text: 'Delete', 'aria-label': `Delete ${pretty(s.name)}`, onclick: () => remove(s) })] : null,
       PAGE[s.name] && !gone ? el('button', { class: 'btn small', text: PAGE[s.name][1], onclick: () => N.call('open', { url: PAGE[s.name][0] }) }) : null));
 }
 function draw() {
   const words = $('#q').value.toLowerCase().split(/\s+/).filter(Boolean);
   const hit = s => words.every(w => `${pretty(s.name)} ${s.description} ${s.examples.join(' ')}`.toLowerCase().includes(w));
   const shelves = SHELVES.map(([id, name, lead]) => [name, lead, skills.filter(s => (s.origin === 'made' ? 'made' : s.category) === id && hit(s))]).filter(x => x[2].length);
+  const open = new Set($$('[data-says][open]').map(d => d.dataset.says));
   $('#list').replaceChildren(...(shelves.length ? shelves.flatMap(([name, lead, list]) => [el('h3', { class: 'shelf', text: name }), el('p', { class: 'lead muted', text: lead }), el('div', { class: 'wide-grid' }, ...list.map(card))])
     : [el('p', { class: 'empty', text: words.length ? 'No skill matches that.' : 'No skills yet.' })]));
+  for (const d of $$('[data-says]')) d.open = open.has(d.dataset.says);
   $('#autos').replaceChildren(...(triggers.length ? triggers.map(t => el('div', { class: 'r auto' },
     toggle('', t.on !== false, on => save(triggers.map(x => x === t ? { ...x, on } : x)), `${t.goal}, ${whenText(t.when).toLowerCase()}`),
     el('span', { class: 't', text: t.goal, title: t.goal }), el('span', { class: 'when t', text: whenText(t.when) }),
@@ -110,7 +126,8 @@ function draw() {
 }
 const load = () => Promise.all([N.call('skills'), get(['triggers', 'skillsOff'])]).then(([s, st]) => { skills = s.skills; ready = s.ready; triggers = st.triggers || []; off = st.skillsOff || []; draw(); });
 load();
-N.onChange(c => { if (c.triggers) triggers = c.triggers.newValue || []; if (c.skillsOff) off = c.skillsOff.newValue || []; if (c.avatar) ready.avatar = c.avatar.newValue === 'on'; if (c.triggers || c.skillsOff || c.avatar) draw(); });
+$('#new').onclick = () => N.call('open', { url: 'nova://skill' });
+N.onChange(c => { if (c.skillsAt) load(); if (c.triggers) triggers = c.triggers.newValue || []; if (c.skillsOff) off = c.skillsOff.newValue || []; if (c.avatar) ready.avatar = c.avatar.newValue === 'on'; if (c.triggers || c.skillsOff || c.avatar) draw(); });
 $('#q').oninput = draw;
 for (const a of $$('[data-open]')) a.onclick = e => { e.preventDefault(); N.call('open', { url: a.dataset.open }); };
 </script>

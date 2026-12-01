@@ -309,6 +309,13 @@ Tracks 1, 3 and 4 as features of Novella. Built and committed one step at a time
 - **Checked:** `showcase.test.mjs` (stopped at every line, parts that fail, crash, yes to Pay presses nothing). In the real app on Linux: the whole demo, the answer to the quiz, stop, and one part through live Haiku. Theme, colour and tabs were the same before and after.
 - **Not checked:** with her real voice, a screen reader, Windows, macOS.
 
+**The user's own skills** (asked for by Praneet). Skills can be taught by voice, or written, changed and deleted by hand: Create, Edit and Delete on `nova://skills`, and the form on `nova://skill`.
+- **Found and fixed:** "learn how to do X: open…, tell me…" made Nova do X and save nothing (seen with live Haiku), so teaching now loads `make-a-skill` from code. "Remember how to…" and "forget the coffee skill" went to her memories. After a change she still had the old version in front of her and saved it over and over. The question before saving left out the instructions. Deleting a skill left its automations running. "Every weekday" was promised but didn't exist. Skills she made didn't say what they can see.
+- **Safety:** see `docs/SAFETY.md`. The form is on a sealed page because the AI can click on `nova://skills`, so a Save button there would have been a way round the spoken yes. Errands can't change skills.
+- **Checked:** new cases in `gate`, `tasks` (`skills`), `private` (`sealedskill`) and `parts`; every older suite as before (`tasks` `plain` and `b9` already failed). 21 protections and fixes broken on purpose, all noticed. Both pages in headless Chromium (36 checks). 10 spoken phrases through live Haiku. In the real app on Linux, throwaway profile: create, edit, delete, `exec` refused, taught by voice, forgotten by voice.
+- **Not checked:** real speech in and out, languages other than English (`SKILL_SAID` is English only; others depend on the AI choosing the skill), a screen reader, leaving the form with unsaved changes by closing the tab, Windows, macOS.
+- **Known limits:** single named days ("every Monday") aren't possible. A skill's name can't be changed after it is made, and needs English letters or numbers.
+
 ### Merging `skills` into main (2 Dec 2026)
 Into main at `abd3668` (Armaan's Vivaldi import, hold Space to talk, Careful by default). One conflict in the text: `shell-preload.cjs`, both channels kept. Everything else merged by itself, but these clashed once running, and are fixed:
 - **A question couldn't be answered by voice.** Her yes/no question puts the keyboard in the ticker, which had no hold-Space. Space on its Yes also pressed it. Now Space talks there too, and only Enter presses. **For Armaan:** this was in main as well.
@@ -320,6 +327,8 @@ Into main at `abd3668` (Armaan's Vivaldi import, hold Space to talk, Careful by 
 - **Checked:** every suite, plus `test.html` and `reading.test.html`; `tasks` `plain` and `b9` fail exactly as on main and on `skills` before. Each code fix in the extension and preload was broken on purpose and a test failed. Linux, real app, throwaway profile, no keys: every page, chips, Space in a page, the shell, a text box and the ticker, hands-free and back, the vault (locked, no, yes, lock), and the quick demo to the end with both answers.
 - **Not checked:** live AI and voice, the Vivaldi import and Windows Hello (Windows only), a packaged build, macOS, a screen reader.
 - **Already so, left alone:** with no `extension/keys.local.json` at all she hears nothing and says nothing about it (an empty `{}` is enough). `fuses.cjs` only knows `electron.exe`, so on Linux and macOS the cookie encryption switch isn't turned on (npm prints a warning).
+
+**Second merge, the same night:** the user's own skills into main at `95873ea`. Three conflicts (`agent.js` prompt lines, this file, `SAFETY.md`), both sides kept. No new clash found. **Checked:** every suite, and in the real app on Linux with a scripted AI: the form, the shelf, a built-in can't be overwritten, another page can't save, and by voice: asked, no, yes, Space at the question. **Not checked:** a yes said during the read-out (no voice on this computer; from the code, it saves nothing).
 
 ### Local only (not in git)
 - `extension/keys.local.json`: `smartModel` set to Haiku 5.5. Sonnet was used by Careful mode and by page cleanup. The backup and vision models are still GPT-4.1 mini.

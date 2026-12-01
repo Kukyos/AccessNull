@@ -7,7 +7,7 @@ export const LONG_STEPS = 400;
 export const isLong = goal => /\b(course|courses|every (lesson|module|video|chapter|page)|all (the )?(lessons|modules|videos|chapters|quizzes)|till the end|until the end|to the end|(finish|complete) (it|this|the (course|lessons|module|playlist|series)))\b/i.test(String(goal));
 
 // the safety rules live in rules.js; everything that used to import them from here still can
-import { level, stops, facts, safeUrl, carries, newTrail, saw, wrote, aiMayRead, sealed, ownWords, appLevel, appFacts, carriesApp, tabName, siteName, EXEC_ASK, PRIVATE_ASK } from './rules.js';
+import { level, stops, facts, safeUrl, carries, newTrail, saw, wrote, aiMayRead, sealed, ownWords, appLevel, appFacts, carriesApp, tabName, siteName, skillWords, skillAsk, EXEC_ASK, PRIVATE_ASK } from './rules.js';
 export * from './rules.js';
 import { tour, ask as askQuiz, cleanQuiz, pick } from './lessons.js';
 export { pick, askQuiz };
@@ -44,13 +44,13 @@ Reply with ONLY one JSON object:
    {"type":"exec","code":"..."}                            // your free hand: JavaScript run inside the browser itself, as the body of an async function (return a value to see it). For anything the other actions can't do, when they fail, and to check that something really worked. Every run asks the user, so it is a last resort. In scope: electron (every Electron API: BrowserWindow, Menu, dialog, net…), app, ses (the tabs' session: ses.webRequest, ses.extensions, ses.clearCache…), tabs(), activeTab(), wc(id) (a tab's webContents), page(js, id) (runs js in that page and returns its value; id defaults to the active tab), newTab(url), closeTab(id), selectTab(id), settings, setSettings({...}), extensions (install(source)/list()/remove(name)), fetch (http(s) only), fs, fsp, path, userData, downloads, sleep(ms), log(...). Long code: put it in a \`\`\`js block right after the JSON and leave "code" empty
    {"type":"login","op":"fill"|"list"|"forget"|"lock","site":"..."}   // the user's saved logins (kept encrypted; you never see them): fill = put the saved username and password into this page's sign-in form (only when page.saved_login is true), then click its Sign in button yourself; list = which sites have one; forget = delete the one for site; lock = lock them now ("lock my passwords"). The browser unlocks them for 30 minutes with one check of its own, then fills are instant
    {"type":"browser","op":"zoom"|"print"|"pdf"|"pip"|"bookmark"|"bookmarks"|"open_bookmark"|"unbookmark"|"download_folder"|"open_downloads_folder"|"clear_site"|"clear_history"|"forward"|"reload"|"duplicate"|"panel"|"add_app"|"remove_app"|"note"|"import"|"setup","value":"..."}   // the browser itself: zoom value in|out|reset|percent; print (risky); pdf = save this page as a PDF; pip = pop the video out into a small window (again to close); bookmark this page; bookmarks = list; open_bookmark value = words to match; unbookmark value = words (empty = this page); download_folder value = Downloads|Desktop|Documents|Music|Pictures|Videos or a full path; clear_site = cookies and data for this site (risky); clear_history value = today|hour|all (risky); forward / reload / duplicate this tab; panel value = tasks|bookmarks|history|downloads|notes or a sidebar web app's name (opens it in the sidebar); add_app = put this site in the sidebar as a web app; remove_app value = its name; note value = a line to add to the user's sidebar notes (empty = read the notes); import value = chrome|edge (their bookmarks) or vivaldi (its sign-ins, saved passwords and bookmarks); open_downloads_folder = show the folder on the computer; setup = run the first-run walkthrough again
-   {"type":"skill","name":"..."}                           // load one of your_skills: its instructions arrive in skills_loaded for the rest of the task. op "save" (with name, description, body, examples [phrases the user might say], triggers [when it should run by itself]) writes or updates a skill of your own; op "remove" with name deletes one. The user is asked to confirm saves and removals
+   {"type":"skill","name":"..."}                           // load one of your_skills: its instructions arrive in skills_loaded for the rest of the task. op "save" (with name, description, body, examples [phrases the user might say], triggers [when it should run by itself]) writes or updates a skill of your own; op "remove" with name deletes one. The user hears the whole skill and is asked before a save (body: 1500 characters at most), and asked before a removal. The user can also make and edit them by hand on nova://skill
    {"type":"book","op":"...",...}   // the user's own spending, health and learning, kept on this computer where you can't see it. Load my-spending, know-yourself, job-ready or morning-briefing first: they have the ops and fields
    {"type":"tour","stops":[{"text":"exact words copied from the page","say":"..."}]}   // teach the user this page: you go to each of those words in turn and say the line (up to 8 stops). Load teacher first
    {"type":"demo","parts":["..."],"quick":true|false}   // show off Novella itself, live. Load novella-demo first: it has the parts
    {"type":"app","op":"tools"|"call","app":"...","tool":"...","args":{...}}   // an app the user connected (your_apps, by id): tools lists what it can do and the fields of each, call uses one. Look before you change anything; the browser asks the user about changes. For what the user keeps in an app, this beats opening its website
    {"type":"quiz",...}   // ask the user questions about this page. Load the teacher skill first: it has the fields
-   {"type":"trigger","op":"add"|"remove","when":"every 15m"|"every 2h"|"daily 08:00"|"startup"|"download"|"site example.com","goal":"...","id":N}   // automations: run goal by yourself, as a background errand, on a schedule (every N minutes/hours, daily at a 24-hour time) or on an event (the browser starts, a download finishes, a site is opened). The user confirms adding one. your_triggers lists them with their ids; remove with id
+   {"type":"trigger","op":"add"|"remove","when":"every 15m"|"every 2h"|"daily 08:00"|"weekdays 08:00"|"weekends 08:00"|"startup"|"download"|"site example.com","goal":"...","id":N}   // automations: run goal by yourself, as a background errand, on a schedule (every N minutes/hours, or daily, on weekdays or on weekends at a 24-hour time) or on an event (the browser starts, a download finishes, a site is opened). The user confirms adding one. your_triggers lists them with their ids; remove with id
    {"type":"history","q":"words"}                          // search the pages the user visited before (titles and addresses, newest first), e.g. "the recipe I was reading yesterday"
    {"type":"ask","question":"..."}                         // ask the user when the goal is ambiguous or you need their choice
    {"type":"done","answer":"...","quiet":true|false}       // goal reached. Answer EVERY part of the question (who AND when AND where…) in one or two short sentences, with the exact facts from the page. quiet:true when the task only DID something (opened, played, clicked, filled, set, went to) and nothing needs saying: if the user turned announcing off, the answer (a few words, e.g. "Playing Despacito.") then only shows on the task pill. quiet:false (spoken) when the user asked a question, asked to be told something, or it failed or needs them
@@ -474,8 +474,11 @@ const MEDIA_SITE = /(youtube\.com\/(watch|shorts|live)|youtu\.be\/|netflix\.com\
 const ASKS = /^((ok(ay)?|so|and|also|now|hey|um+|uh+|like)[,\s]+)*(can you|could you|would you|will you|please|open|search|find|check|look|go|get|tell|what|who|where|when|how|which|is there|are there|book|buy|order|add|send|read|download|compare|show|email|message|reply|see if|let me know|keep an eye|watch for|track|summari[sz]e)\b/;
 // "in the background, can you open…": the request starts after the background words
 export const looksLikeRequest = t => ASKS.test(stripBackground(String(t)).toLowerCase().replace(/[,.!?]/g, ' ').replace(/\s+/g, ' ').trim());
+// teaching her something is a conversation: never an errand, even beside a video (errands can't save skills)
+export const SKILL_SAID = /^((hey|ok(ay)?|now|and|please|nova|can you|could you|will you|would you|i want you to)[ ,]+)*((learn|remember) how to\b|((make|create|write|build|add|save|turn|remember)( me)?( this| that| it)?( as| into)?|change|edit|improve|update|forget( about)?|delete|remove) ((?!about\b|for\b|on\b|to\b|with\b|in\b)[\p{L}\p{N}-]+ ){0,4}skill\b)/iu;
 export function wantsBackground(goal, { audible = false, url = '' } = {}) {
   const t = String(goal).toLowerCase();
+  if (SKILL_SAID.test(t)) return false;
   if (FG_SAID.test(t)) return false;
   if (BG_SAID.test(t)) return true;
   if (/^((hey |ok(ay)? |now |and )?((can|could|would|will) you |please )*)(open|go to|take me to|show me)\b/.test(t) && !/ and | then /.test(t)) return false; // "open gmail" means show it; "open my mail and check…" is an errand
@@ -592,6 +595,7 @@ async function bookStep(a, io, mine) {
 }
 
 // ---------- the loop ----------
+const MAX_SAID = 1500; // a skill she writes is read out in full before the yes: longer than this, nobody listens to the end
 // io: { say(text), confirm(question) -> bool, ask(question) -> string, log(kind, text), aborted() -> bool }
 export async function run(goal, settings, io) {
   const history = [];
@@ -611,6 +615,16 @@ export async function run(goal, settings, io) {
   const trail = newTrail(), refused = new Set();
   // the user's own words: what may go to another site without asking. Not the "which you answered" or "last time you found"
   // that her goal can carry: those came off pages
+  // taught something ("learn how to…"): make-a-skill is there from the first step. Left to choose, she did the routine instead of saving it
+  const teach = SKILL_SAID.test(politeCore(io.words ?? goal)) && !io.background && globalThis.chrome?.nova?.skills?.get('make-a-skill');
+  if (teach) {
+    history.skills = { [teach.name]: teach.body };
+    // the skill being changed is in front of her too ("my coffee skill": coffee-run), or she would write it again from nothing
+    const said = new Set(politeCore(goal).split(/[^a-z0-9]+/)), S = chrome.nova.skills;
+    for (const s of S.all().filter(s => s.origin === 'made' && s.name.split('-').some(w => w.length > 2 && said.has(w))).slice(0, 3)) { const sk = S.get(s.name); if (sk) history.skills[sk.name] = sk.body; }
+  }
+  const ask = teach ? `${goal}\n\n(The user is teaching you, or changing one of your skills. Write the skill with skill op "save", change it or remove it. Don't carry its steps out now unless they ask for that too. Save what they told you, without asking for details: a step like "read the status" is enough. Ask only if you were given no steps at all, and only once.)` : goal;
+  const savedAt = {}; // skill name -> how much the user had said when it was saved: not again in this task unless they say more
   let mine = String(io.words ?? goal).replace(/, which you answered:[\s\S]*$/, '');
   for (let step = 1; step <= limit; step++) {
     if (io.aborted()) return io.log('stop', 'Stopped.');
@@ -633,7 +647,7 @@ export async function run(goal, settings, io) {
     // Novella's own pages (nova://settings, history…) are files with content.js in them: she reads them like any site. Only the start page is empty
     const own = /^file:.*\/pages\/([a-z]+)\.html/i.exec(tab.url || ''), ownName = own && own[1].toLowerCase() !== 'start' ? own[1].toLowerCase() : null;
     const shut = sealed(tab.url); // the user's own data: the AI gets a stub, whatever it asks for
-    if (shut) snap = { url: 'nova://me', title: "The user's own page", scroll: { y: 0, max: 0 }, media: 'nothing is playing', text: "One of the user's private pages (spending, health, connected apps). You can't see it, read it or act on it. Use navigate or a new tab to work elsewhere.", elements: [] };
+    if (shut) snap = { url: 'nova://me', title: "The user's own page", scroll: { y: 0, max: 0 }, media: 'nothing is playing', text: "One of the user's private pages (spending, health, connected apps, writing a skill). You can't see it, read it or act on it. Use navigate or a new tab to work elsewhere.", elements: [] };
     else if (!/^https?:/.test(tab.url || '') && !ownName) snap = { url: 'new tab', title: 'Novella start page', scroll: { y: 0, max: 0 }, media: 'nothing is playing', text: 'The Novella start page. Nothing to click here: use navigate to open the right site.', elements: [] };
     else try {
       // a page that is still loading may not answer yet: give it a few tries
@@ -664,8 +678,8 @@ export async function run(goal, settings, io) {
     try {
       io.log('think', `Step ${step}: thinking…`);
       // one retry, told what went wrong: the same request again usually fails the same way
-      const retry = e => decide({ goal: `${goal}\n\n(Your previous reply could not be used: ${e.message}. Reply with the JSON object described above; exec code may follow it in a ${'```'}js block.)`, history, snap, settings: brain });
-      d = await decide({ goal, history, snap, settings: brain }).catch(retry).catch(e => escalate('no usable reply') ? retry(e) : Promise.reject(e));
+      const retry = e => decide({ goal: `${ask}\n\n(Your previous reply could not be used: ${e.message}. Reply with the JSON object described above; exec code may follow it in a ${'```'}js block.)`, history, snap, settings: brain });
+      d = await decide({ goal: ask, history, snap, settings: brain }).catch(retry).catch(e => escalate('no usable reply') ? retry(e) : Promise.reject(e));
     } catch (e) {
       io.log('error', e.message);
       return io.say('Sorry, the AI did not answer properly. Please try again.');
@@ -764,8 +778,27 @@ export async function run(goal, settings, io) {
       if (!S) r = 'FAILED: skills only exist in the Novella browser';
       else if (a.op === 'save' || a.op === 'remove') {
         // a skill lasts and steers her later, so it is always the user's yes, even with confirmations off
-        const ok = await io.confirm(a.op === 'save' ? `Should I save a skill called ${a.name}? It will ${String(a.description || '').replace(/\.$/, '')}.` : `Should I delete my skill ${a.name}?`);
-        const x = ok ? (a.op === 'save' ? S.save(a) : S.remove(a.name)) : { ok: false, error: 'the user said no' };
+        const c = a.op === 'save' ? S.clean(a) : { ok: S.all().some(s => s.name === a.name && s.origin === 'made'), error: `there is no skill called ${a.name} that you or the user made (built-in skills can't be removed)` };
+        let x = c;
+        if (io.background) x = { ok: false, error: 'skills can only be changed from the main task, not a background one' };
+        else if (refused.has('skill')) x = { ok: false, error: 'the user said no. Do not try it again: finish with done' };
+        else if (savedAt[a.name] >= history.said.length) x = { ok: true, did: `already done: the skill ${a.name} is saved. Finish with done` };
+        else if (c.ok && c.skill?.body.length > MAX_SAID) x = { ok: false, error: `the instructions are too long to read out: ${MAX_SAID} characters at most. Shorten them, or the user can write it on nova://skill` };
+        else if (c.ok) {
+          // read out before the question, not in it: the words of the question are taken for her own voice when they come back
+          if (c.skill) await io.say(skillWords(c.skill), { wait: true });
+          if (io.aborted()) return io.log('stop', 'Stopped.');
+          const ok = await io.confirm(c.skill ? skillAsk(c.skill, c.exists, [...trail.read].filter(s => s !== 'novella-me')) : `Should I delete my skill ${a.name}? Its automations stop too.`);
+          if (io.aborted()) return io.log('stop', 'Stopped.');
+          if (!ok) refused.add('skill');
+          x = ok ? (c.skill ? S.save(c.skill) : S.remove(a.name)) : { ok: false, error: 'the user said no. Do not try it again and do not ask about it: finish with done' };
+          // what she has loaded is the new version: with the old one still in front of her she saved it over and over
+          if (x.ok) {
+            const { [a.name]: _old, ...rest } = history.skills || {};
+            history.skills = c.skill ? { ...rest, [a.name]: c.skill.body } : rest;
+            if (c.skill) savedAt[a.name] = history.said.length;
+          }
+        }
         r = x.ok ? x.did : `FAILED: ${x.error}`;
       } else {
         const sk = S.get(a.name);

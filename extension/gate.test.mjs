@@ -40,6 +40,46 @@ for (const t of ['create_page', 'notion-update-page', 'add-tasks', 'complete-tas
   r = await T(call('search_notes', { q: 'my recipes' }), { visit: 'https://bank.test/', goal: 'find my recipes' }); check('the user\'s own words: not asked', [r.asked.length, r.calls], [0, 1]);
   for (const a of [{ type: 'app', op: 'call', app: 'evil', tool: 'get_x' }, { type: 'app', op: 'call', app: '__proto__', tool: 'get_x' }, { type: 'app', op: 'x', app: 'notes' }, { type: 'app' }, { type: 'app', op: 'connect', app: 'notes' }, { type: 'app', op: 'call', app: 'notes' }]) { r = await T(a); check(`refused ${JSON.stringify(a)}`, r.calls, 0); }
 }
+// skills: all of it is read out first, what is read is what is saved, and only the main task may
+{
+  const K = async (steps, { goal = 'g', yes = true, off = false, background = false, visit = null, have = [], aborts = false } = {}) => {
+    const events = [], results = []; let n = 0, stop = false; steps = [...(visit ? [{ type: 'read' }] : []), ...[].concat(steps), { type: 'done', answer: 'd' }];
+    globalThis.chrome = { storage: { local: { get: async () => ({}), set: async () => {} }, session: { get: async () => ({}) } }, scripting: { executeScript: async () => {} }, tabs: { query: async () => [{ id: 1, url: visit || 'about:blank', active: true, status: 'complete' }], get: async () => ({ id: 1, url: visit || 'about:blank', status: 'complete' }), sendMessage: async (_i, m) => m.type === 'snapshot' ? { url: visit, title: 't', scroll: {}, text: 'words', elements: [{ i: 1, tag: 'button', label: 'x' }] } : m.type === 'act' ? { ok: true, did: 'x' } : null },
+      nova: { skills: { list: () => [], all: () => have, get: n => have.some(s => s.name === n) ? { name: n, body: 'OLD STEPS' } : n === 'make-a-skill' ? { name: n, body: 'HOW TO SAVE' } : null, clean: a => a.body ? { ok: true, skill: { name: a.name, description: a.description, body: `clean ${a.body}`, examples: a.examples || [], triggers: a.triggers || [] }, exists: have.some(s => s.name === a.name) } : { ok: false, error: 'no body' }, save: s => (events.push(['save', s.body]), { ok: true, did: 'saved' }), remove: s => (events.push(['remove', s]), { ok: true, did: 'removed' }) } } };
+    globalThis.fetch = async (_u, o) => { results.push(JSON.parse(JSON.parse(o.body).messages[1].content)); return { ok: true, headers: { get: () => null }, json: async () => ({ choices: [{ message: { content: JSON.stringify({ say: '', action: steps[n++] || steps.at(-1) }) } }] }) }; };
+    await run(goal, { apiBase: 'http://stub', apiKey: 'k', narrate: 'off', ...(off && { confirm: 'off' }) }, { say: async t => { if (/whole skill/.test(t)) { events.push(['said', t]); stop = aborts; } }, log() {}, aborted: () => stop, confirm: async q => (events.push(['asked', q]), yes), ask: async () => '', ...(background && { background: true }) });
+    return { prompts: results, kinds: events.map(e => e[0]).join(), events, last: results.at(-1)?.steps_so_far?.at(-1)?.result };
+  };
+  const save = { type: 'skill', op: 'save', name: 'my-news', description: 'reads news', body: 'SECRET STEP', examples: ['do my news'], triggers: ['startup'] };
+  let r = await K(save);
+  check('skill: read out, asked, saved', r.kinds, 'said,asked,save');
+  check('skill: every word of it is read out', ['reads news', 'clean SECRET STEP', 'do my news', 'startup'].every(w => r.events[0][1].includes(w)), true);
+  check('skill: what was read is what is saved', r.events[2][1], 'clean SECRET STEP');
+  check('skill: the question has none of its words', /SECRET|reads news/.test(r.events[1][1]), false);
+  check('skill: no', [(await K(save, { yes: false })).kinds, (await K([save, save], { yes: false })).kinds], ['said,asked', 'said,asked']);
+  check('skill: "just do what I say" does not cover it', (await K(save, { off: true, yes: false })).kinds, 'said,asked');
+  check('skill: saved once, not again and again', (await K([save, save, save])).kinds, 'said,asked,save');
+  check('skill: another one is another question', (await K([save, { ...save, name: 'b' }])).kinds, 'said,asked,save,said,asked,save');
+  check('skill: stopped while it is read out', (await K(save, { aborts: true })).kinds, 'said');
+  check('skill: an errand can\'t', [(await K(save, { background: true })).kinds, (await K({ type: 'skill', op: 'remove', name: 'my-news' }, { background: true, have: [{ name: 'my-news', origin: 'made' }] })).kinds], ['', '']);
+  check('skill: a site she read is named', /bank\.test/.test((await K(save, { visit: 'https://bank.test/' })).events.find(e => e[0] === 'asked')[1]), true);
+  check('skill: no site, no warning', /I read/.test((await K(save)).events[1][1]), false);
+  check('skill: too long to listen to', (await K({ ...save, body: 'x'.repeat(1500) })).kinds, '');
+  check('skill: nothing to save, nothing asked', (await K({ ...save, body: '' })).kinds, '');
+  check('skill: a change says so', /change my skill my-news/.test((await K(save, { have: [{ name: 'my-news', origin: 'made' }] })).events[1][1]), true);
+  const rm = { type: 'skill', op: 'remove', name: 'my-news' };
+  check('skill: removing asks', [(await K(rm, { have: [{ name: 'my-news', origin: 'made' }] })).kinds, (await K(rm, { have: [{ name: 'my-news', origin: 'made' }], yes: false, off: true })).kinds], ['asked,remove', 'asked']);
+  check('skill: nothing of that name, or built in: not asked', [(await K(rm)).kinds, (await K(rm, { have: [{ name: 'my-news', origin: 'built-in' }] })).kinds], ['', '']);
+  r = await K([], { goal: 'Nova, learn how to do my news' }); check('taught: told so, with make-a-skill in hand from the first step', [r.prompts[0].skills_loaded, /teaching you/.test(r.prompts[0].goal)], [{ 'make-a-skill': 'HOW TO SAVE' }, true]);
+  r = await K([], { goal: 'change my coffee skill to use zomato', have: [{ name: 'coffee-run', origin: 'made' }, { name: 'tea', origin: 'made' }, { name: 'coffee-x', origin: 'built-in' }] }); check('changing one: its steps are in hand', r.prompts[0].skills_loaded, { 'make-a-skill': 'HOW TO SAVE', 'coffee-run': 'OLD STEPS' });
+  r = await K([], { goal: 'find the news' }); check('not taught: neither', [r.prompts[0].skills_loaded, r.prompts[0].goal], [undefined, 'find the news']);
+  r = await K([{ ...save, op: 'save' }], {}); check('what she has loaded is the new version', r.prompts.at(-1).skills_loaded, { 'my-news': 'clean SECRET STEP' });
+  const R = await import(base + '/rules.js');
+  check('the page where skills are written is sealed, the shelf is not', ['file:///x/browser/pages/skill.html?name=a', 'nova://skill', 'nova://skill?name=a', 'file:///x/browser/pages/skills.html', 'nova://skills', 'nova://skills#automations'].map(R.sealed), [true, true, true, false, false, false]);
+  for (const g of ['make a skill for my groceries', 'learn how to order my groceries', 'remember how to do this', 'can you learn how to read my mail', 'delete the coffee skill']) check(`beside a video, still a talk: ${g}`, A.wantsBackground(g, { audible: true }), false);
+  for (const [g, w] of [['make a skill for tea', 1], ['save this as a skill', 1], ['make this into a skill', 1], ['could you create a new coffee skill', 1], ['edit the coffee run skill', 1], ['Learn how to pay my bill', 1], ['make a video about my cooking skill', 0], ['update my skills on linkedin', 0], ['I want to learn how to cook', 0], ['find courses on how to improve a skill', 0], ['write a post about a new skill', 0], ['what can you do', 0], ['forget that i like tea', 0]]) check(`about a skill: ${g}`, A.SKILL_SAID.test(g), !!w);
+  check('other requests beside a video are errands', A.wantsBackground('find me a recipe', { audible: true }), true);
+}
 // A1: however the planner writes the number, it is the same element
 for (const i of [1, '1', ' 1', [1], 1.0]) await asks(`place order, i=${JSON.stringify(i)}`, { type: 'click', i }, btn('Place your order'));
 for (const i of ['x', 99, '99', '1.5', {}, true, '']) await refuses(`no such element, i=${JSON.stringify(i)}`, { type: 'click', i }, btn('Place your order'));
