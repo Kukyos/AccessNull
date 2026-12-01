@@ -120,7 +120,8 @@ When she shows something or works on a form, chibi Nova leaves the tab strip and
 
 - **Brain side:** the planner action `point` (`text` = exact words, or `i`). content.js `findText` ignores spaces, line breaks and `sup.reference` citation marks, and prefers matches inside `main`/`article`; it falls back to the first words, then to the most telling word. `type`/`fill` animate through `guide.write` (at most about 1.5 s per field; secrets are refused before she moves). A checkbox in `fill` gets a stomp. `click` stomps only when she is already out (other tasks are not slowed down). Without the guide (the Chrome extension, or avatar off), `point` scrolls to the words and selects them.
 - **Screenshots:** `captureVisibleTab` hides her for the vision model.
-- **Tests:** `video/tools/recorder/nova-onpage-test.cjs` (23 checks, including the real planner on "where does it say the founding year" and a field-by-field form). Tune poses without Electron in `docs/redesign/chibi/page-stage.html` (chibi-stage server). Capture frames with `nova-onpage-frames.cjs`, and a whole-window clip with `nova-onpage-clip.cjs`.
+- **Only the tab in front** gets her (main sends `guide {front}` on tab switch and dom-ready; errand tabs report "visible" too). A guide that throws becomes a dead one and every action falls back. The SVG is built with createElementNS only (Trusted Types, YouTube).
+- **Tests:** `video/tools/recorder/nova-onpage-test.cjs` (26 checks, plus `nova-onpage-real.cjs` on Wikipedia, YouTube and Google; including the real planner on "where does it say the founding year" and a field-by-field form). Tune poses without Electron in `docs/redesign/chibi/page-stage.html` (chibi-stage server). Capture frames with `nova-onpage-frames.cjs`, and a whole-window clip with `nova-onpage-clip.cjs`.
 
 ## Known limits
 

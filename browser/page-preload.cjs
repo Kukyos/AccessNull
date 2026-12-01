@@ -57,11 +57,15 @@ addEventListener('click', e => e.target?.closest?.('button,input[type=submit]') 
 
 // chibi Nova on the page (guide.js): built the first time content.js sends her somewhere, never on pages she doesn't visit.
 // She comes only with her avatar on, in a tab someone is looking at (not a background errand's hidden tab).
+// ("visible" can't tell: tabs run with backgroundThrottling off, so a background errand's hidden tab also says visible)
 globalThis.__novaAvatar = false;
-let guide = null;
-const guideReady = () => globalThis.__novaAvatar === true && document.visibilityState === 'visible' && !!document.documentElement;
+let guide = null, front = false, broken = false;
+const DEAD = { ready: () => false, here: false };
+const guideReady = () => !broken && front && globalThis.__novaAvatar === true && !!document.documentElement;
 function makeGuide() {
   if (guide) return guide;
+  if (broken) return DEAD;
+  try {
   require(path.join(__dirname, 'chibi.js')); require(path.join(__dirname, 'guide.js'));   // set window.Chibi and window.NovaGuide in this world (both are plain scripts)
   guide = window.NovaGuide({
     Chibi: window.Chibi, css: require('node:fs').readFileSync(path.join(__dirname, 'chibi.css'), 'utf8'),
@@ -69,6 +73,7 @@ function makeGuide() {
   });
   ipcRenderer.invoke('storage-get', 'local', ['look']).then(s => guide.setLook(s?.look));   // her look, whatever the user dressed her in
   return guide;
+  } catch (e) { broken = true; console.warn('Nova on the page is off here:', e.message); return DEAD; }   // a site she can't live on: everything works as before, without her
 }
 globalThis.__novaGuide = new Proxy({}, { get: (_, k) => k === 'ready' ? guideReady : makeGuide()[k] });
 ipcRenderer.invoke('storage-get', 'local', ['avatar']).then(s => { globalThis.__novaAvatar = s?.avatar === 'on'; });
@@ -77,7 +82,7 @@ ipcRenderer.on('storage-changed', (_e, c) => {
   if (c.look) guide?.setLook(c.look.newValue);
 });
 // main: her voice states (speaking, asking…), "go home now" (tab switched), and "hide for a screenshot"
-ipcRenderer.on('guide', (_e, m) => { if (!guide) return; if (m.state) guide.state(m.state); if (m.gone) guide.gone(); if (m.hide != null) guide.hide(m.hide); });
+ipcRenderer.on('guide', (_e, m) => { if (m.front != null) { front = m.front; if (!front) guide?.gone(); } if (!guide) return; if (m.state) guide.state(m.state); if (m.gone) guide.gone(); if (m.hide != null) guide.hide(m.hide); });
 
 const load = () => require(path.join(__dirname, '..', 'extension', 'content.js'));
 if (document.readyState === 'loading') window.addEventListener('DOMContentLoaded', load, { once: true });

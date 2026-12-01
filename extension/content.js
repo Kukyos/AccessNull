@@ -225,7 +225,9 @@
 
   // ---------- chibi Nova on the page (Novella only: browser/guide.js; the Chrome extension has no __novaGuide) ----------
   // She is there only with her avatar on, in a tab the user is looking at; otherwise everything works as before.
-  const nova = () => { const g = globalThis.__novaGuide; return g?.ready() ? g : null; };
+  const nova = () => { try { const g = globalThis.__novaGuide; return g?.ready() ? g : null; } catch { return null; } };
+  // runs one of her moves; false if she couldn't (then the caller does the plain thing)
+  const withNova = async f => { try { return (await f()) !== false; } catch (e) { console.warn('Nova on the page:', e?.message); return false; } };
 
   // the exact words on the page, as a Range. Spaces and line breaks are ignored (text is split across nodes and lines),
   // and so are citation marks ("1998[1]"); if the whole quote isn't there, its first words, then its most telling word
@@ -265,8 +267,8 @@
       case 'click': {
         if (el.disabled || el.getAttribute('aria-disabled') === 'true') return { ok: false, error: `"${labelFor(el)}" is disabled (greyed out): something else has to be filled in or chosen first` };
         const g = nova();
-        if (g?.here) await g.stomp(el);   // she's out on the page: she hops onto the button and stamps on it
-        else { el.scrollIntoView({ block: 'center', behavior: 'instant' }); flash(el); await new Promise(r => setTimeout(r, 250)); }
+        // she's out on the page: she hops onto the button and stamps on it
+        if (!(g?.here && await withNova(() => g.stomp(el)))) { el.scrollIntoView({ block: 'center', behavior: 'instant' }); flash(el); await new Promise(r => setTimeout(r, 250)); }
         el.focus?.();
         // new tabs disorient someone who can't see them: keep the journey in one tab
         el.closest('a[target]')?.removeAttribute('target');
@@ -277,9 +279,9 @@
         if (!el) return { ok: false, error: 'type needs an element number' };
         if (isSecret(el)) return { ok: false, error: 'refused: passwords and card details must be typed by the user' };
         const g = nova();
-        if (!g) { el.scrollIntoView({ block: 'center', behavior: 'instant' }); flash(el); }
         const before = new Set(suggestionItems().filter(x => x.getBoundingClientRect().height > 4)); // already showing before typing
-        if (g && a.text) await g.write(el, a.text, setValue);   // she writes it in, letter by letter, with a giant pencil
+        // she writes it in, letter by letter, with a giant pencil
+        if (!(g && a.text && await withNova(() => g.write(el, a.text, setValue)))) { el.scrollIntoView({ block: 'center', behavior: 'instant' }); flash(el); }
         setValue(el, a.text ?? '');
         if (refusedValue(el, a.text)) return { ok: false, error: `"${labelFor(el)}" did not accept "${a.text}". ${FORMAT[el.type] || ''}` };
         if (a.submit) pressEnter(el);
@@ -295,10 +297,9 @@
           if (!el?.isConnected) { failed.push(`${f.i} gone`); continue; }
           if (isSecret(el)) { failed.push(`refused secret field "${labelFor(el)}"`); continue; }
           const g = nova();
-          if (!g) { el.scrollIntoView({ block: 'center', behavior: 'instant' }); flash(el); }
-          else if (f.check != null) await g.stomp(el);              // stamps the box
-          else if (f.option != null && el.tagName === 'SELECT') await g.show(el);
-          else if (f.text) await g.write(el, f.text, setValue);
+          const shown = g && await withNova(() => f.check != null ? g.stomp(el)   // stamps the box
+            : f.option != null && el.tagName === 'SELECT' ? g.show(el) : f.text ? g.write(el, f.text, setValue) : false);
+          if (!shown) { el.scrollIntoView({ block: 'center', behavior: 'instant' }); flash(el); }
           if (f.check != null) {
             if ((el.checked ?? el.getAttribute('aria-checked') === 'true') !== !!f.check) el.click(); // a drawn checkbox says so in aria-checked
           } else if (f.option != null && el.tagName === 'SELECT') {
@@ -321,7 +322,7 @@
           [...el.options].find(o => clean(o.text).toLowerCase().includes(String(a.text).toLowerCase()));
         if (!opt) return { ok: false, error: `no option "${a.text}"` };
         const g = nova();
-        if (g) await g.show(el); else flash(el);
+        if (!(g && await withNova(() => g.show(el)))) flash(el);
         el.value = opt.value;
         el.dispatchEvent(new Event('change', { bubbles: true }));
         return { ok: true, did: `selected "${clean(opt.text)}"` };
@@ -339,7 +340,7 @@
         const target = el || findText(a.text);
         if (!target) return { ok: false, error: `"${a.text}" is not on this page word for word: copy the exact words from the page text, or point at an element number` };
         const g = nova();
-        if (g) await g.show(target);
+        if (g && await withNova(() => g.show(target))) { /* she is there */ }
         else if (target instanceof Range) {   // no Nova here (the extension, avatar off): scroll there and select the words
           target.startContainer.parentElement?.scrollIntoView({ block: 'center', behavior: 'smooth' });
           getSelection().removeAllRanges(); getSelection().addRange(target);

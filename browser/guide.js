@@ -149,7 +149,7 @@ function makeGuide({ Chibi, css, bridge }) {
     const E = () => t.where() || cur || { x: innerWidth / 2, y: innerHeight / 2 };
     if (!shown) {   // first arrival: she flipped off the tab strip; she drops in from the top of the page at that spot
       const at = await bridge.enter().catch(() => null);
-      if (my !== seq) return false;
+      if (my !== seq || at?.refused) return false;   // not the tab in front (main says so): no Nova here
       shown = true; pg.classList.remove('gone');
       const end = E(), x0 = at?.x ?? clamp(end.x + 120, 60, innerWidth - 60);
       target = t; rig.act('fall');
@@ -218,7 +218,7 @@ function makeGuide({ Chibi, css, bridge }) {
     async write(el, text, put) {
       const s = String(text ?? ''); let shownText = '';
       const spot = { ...elSpot(el, 'perch'), where: onTop(el, () => Math.min(textW(el, shownText) - 34, el.getBoundingClientRect().width - 60)) };
-      if (!await goTo(spot)) return;
+      if (!await goTo(spot)) return false;
       const my = seq;
       rig.act('write');
       const step = clamp(1300 / Math.max(1, s.length), 22, 75), chunk = Math.max(1, Math.ceil(s.length / 60));   // ≤ ~1.5 s a field
@@ -233,7 +233,7 @@ function makeGuide({ Chibi, css, bridge }) {
     },
     // hops onto a button or a box and stamps on it (the click itself is content.js's)
     async stomp(el) {
-      if (!await goTo({ ...elSpot(el, 'stand'), where: onTop(el, () => el.getBoundingClientRect().width / 2) })) return;
+      if (!await goTo({ ...elSpot(el, 'stand'), where: onTop(el, () => el.getBoundingClientRect().width / 2) })) return false;
       const my = seq;
       rig.act('stomp'); await sleep(200);
       if (my !== seq) return;

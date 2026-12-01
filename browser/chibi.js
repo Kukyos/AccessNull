@@ -146,6 +146,22 @@ const VIS = {};
 for (const [v, cs] of Object.entries({ A: 'aàáâä4', E: 'eèéêë', I: 'iìíîïy', O: 'oòóôö0', U: 'uùúûüwq', M: 'mbp', F: 'fv', L: 'ltdnr', S: 'szcxjgkh' })) for (const c of cs) VIS[c] = v;
 const viseme = ch => VIS[(ch || ' ').toLowerCase()] || (/[0-9]/.test(ch) ? 'A' : null);
 
+// our own SVG markup → elements, with createElementNS only (no HTML sink, so Trusted Types can't block it).
+// Enough for this file's markup: tags, double-quoted attributes, self-closing tags, plain text, no entities or comments.
+const NS = 'http://www.w3.org/2000/svg';
+function build(markup) {
+  const top = document.createDocumentFragment(), stack = [top];
+  for (const m of markup.matchAll(/<(\/?)([\w:-]+)((?:\s+[\w:-]+="[^"]*")*)\s*(\/?)>|([^<]+)/g)) {
+    if (m[5] != null) { if (m[5].trim()) stack.at(-1).append(m[5]); continue; }
+    if (m[1]) { stack.pop(); continue; }
+    const e = document.createElementNS(NS, m[2]);
+    for (const a of m[3].matchAll(/([\w:-]+)="([^"]*)"/g)) e.setAttribute(a[1], a[2]);
+    stack.at(-1).append(e);
+    if (!m[4]) stack.push(e);
+  }
+  return [...top.childNodes];
+}
+
 let nextId = 0;
 const DEG = 180 / Math.PI, clamp = (v, a, b) => Math.max(a, Math.min(b, v));
 const rotAt = (a, x, y) => new DOMMatrix().translate(x, y).rotate(a).translate(-x, -y);
@@ -188,10 +204,9 @@ const POSES = {
 
 function mount(el, opts = {}) {
   const page = opts.mode === 'page', bar = !page && opts.mode !== 'preview', id = 'cb' + (++nextId);
-  // built with DOMParser, not innerHTML: some sites (YouTube, Google) enforce Trusted Types and innerHTML would throw there
-  const html = (node, markup) => { node.replaceChildren(...new DOMParser().parseFromString(`<svg xmlns="http://www.w3.org/2000/svg">${markup}</svg>`, 'image/svg+xml').documentElement.childNodes); };
-  const doc = new DOMParser().parseFromString(SVG(bar ? '15 40 290 135' : page ? '-50 -30 300 320' : '22 6 156 270', bar ? EDGE : 5000).replace(/ID-/g, id + '-').replace('<svg ', '<svg xmlns="http://www.w3.org/2000/svg" '), 'image/svg+xml');
-  el.replaceChildren(document.importNode(doc.documentElement, true));
+  // built element by element (build()), never through innerHTML or DOMParser: sites with Trusted Types (YouTube) block both
+  const html = (node, markup) => node.replaceChildren(...build(markup));
+  el.replaceChildren(...build(SVG(bar ? '15 40 290 135' : page ? '-50 -30 300 320' : '22 6 156 270', bar ? EDGE : 5000).replace(/ID-/g, id + '-')));
   const svg = el.firstElementChild, b = {}, p = {};
   svg.querySelectorAll('[data-b]').forEach(g => b[g.dataset.b] = g);
   svg.querySelectorAll('[data-p]').forEach(g => p[g.dataset.p] = g);

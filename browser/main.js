@@ -232,6 +232,7 @@ function newTab(url = START, { activate = true, private: priv = false } = {}) {
   wc.on('page-title-updated', () => !priv && visited(wc));
   wc.on('did-navigate', () => { features.applyZoom(wc); if (guideWc === wc) guideHome(); }); // each site keeps its own zoom; a new page has no Nova on it
   wc.on('destroyed', () => guideWc === wc && guideHome());
+  wc.on('dom-ready', () => wc.send('guide', { front: t.id === activeId }));   // a new page starts not knowing
   wc.setWindowOpenHandler(({ url }) => { if (!/^(about|javascript):/i.test(url)) wc.loadURL(url); return { action: 'deny' }; }); // a blank popup must not wipe the page the user is on: // no surprise windows: one journey, one tab
   for (const ev of ['did-start-loading', 'did-stop-loading', 'page-title-updated', 'did-navigate', 'did-navigate-in-page']) wc.on(ev, () => pushTabs());
   wc.on('page-favicon-updated', (_e, icons) => { t.favicon = icons[0]; pushTabs(); });
@@ -270,6 +271,7 @@ function select(id) {
   if (was && was.id !== id && !was.view.webContents.isDestroyed()) was.view.webContents.stopFindInPage('clearSelection'); // the find bar closes with its tab
   activeId = id;
   if (guideWc && guideWc !== active()?.view.webContents) guideHome(true);   // she was out on the tab you left: back to the strip
+  for (const x of tabs) if (!x.view.webContents.isDestroyed()) x.view.webContents.send('guide', { front: x.id === id });   // only the tab in front may have her
   const t = active();
   if (t) t.seen = Date.now();
   if (t?.asleep) { const { url } = t.asleep; t.asleep = null; t.view.webContents.loadURL(url); } // wake it
@@ -883,7 +885,7 @@ function guideHome(tellPage) {
 ipcMain.handle('guide', async (e, m) => {
   if (m.op !== 'enter' || !shell) return null;
   const t = tabs.find(t => t.view.webContents === e.sender);
-  if (!t || t.id !== activeId) return null;
+  if (!t || t.id !== activeId) return { refused: true };
   if (guideWc && guideWc !== e.sender) guideHome(true);
   guideWc = e.sender; guideWc.send('guide', { state: chibiCls });
   const out = await new Promise(ok => { chibiOut = ok; shell.webContents.send('chibi', { cmd: 'out' }); setTimeout(() => ok(null), 1500); });
