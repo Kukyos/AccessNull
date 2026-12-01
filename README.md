@@ -40,7 +40,7 @@ cd browser
 npm install
 npm start          # npm run demo = clean demo settings, waits for "Nova, …"
 ```
-Keys live in `extension/keys.local.json` (git-ignored): `apiBase`/`apiKey`/`model` (any OpenAI-compatible router; we use Speko → Claude Haiku 5.5, `smartModel` Claude Sonnet 5), `spekoKey`, `visionBase`/`visionKey`/`visionModel`, `elevenKey` (voice and speech-to-text). `powershell -File browser/install-shortcut.ps1` adds a desktop shortcut.
+Keys live in `extension/keys.local.json` (git-ignored): `apiBase`/`apiKey`/`model` (any OpenAI-compatible router; we use Speko → Claude Haiku 5.5, `smartModel` Claude Sonnet 5), `spekoKey`, `visionBase`/`visionKey`/`visionModel`, `elevenKey` (voice and speech-to-text). `extension/keys.example.json` lists the fields. `powershell -File browser/install-shortcut.ps1` adds a desktop shortcut.
 
 Other scripts in `browser/package.json`: `npm run fetch-model` downloads the on-device wake-word, speaker and speech-detector models. Without the wake-word model, all speech is sent to ElevenLabs, and she says so. `npm run pack` writes a portable build to `dist/Novella/`. `npm install` also runs `scripts/fuses.cjs`, which turns on Electron's cookie encryption.
 
@@ -79,7 +79,7 @@ Details: [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md) · Safety: [docs/SAFETY.md
 - **Browser:** Electron 45 with ES modules and the `ws` package. Speech models run through `sherpa-onnx-node`: a keyword-spotting wake word, Silero voice-activity detection, and CAM++ speaker embeddings for Voice ID.
 - **Voice:** ElevenLabs for speech-to-text (Scribe) and voice output, with the browser's own voice as fallback.
 - **Brain:** plain JavaScript in `extension/`, shared by the browser and the Chrome/Edge MV3 extension. Planner and vision calls go to any OpenAI-compatible API.
-- **Website:** React 19, TypeScript, Vite 8, Tailwind CSS 4, React Router, GSAP and Lenis for motion, and Supabase (auth and Postgres migrations).
+- **Website:** React 19, TypeScript, Vite 8, Tailwind CSS 4, React Router, GSAP and Lenis for motion, the Atkinson Hyperlegible font, and Supabase (auth and Postgres migrations).
 - **Tests:** plain Node scripts (`*.test.mjs`) and Vitest for the website.
 
 ## Repo layout
