@@ -140,7 +140,7 @@ const userName = el('input', { class: 'input', placeholder: 'Your name', maxleng
 userName.onchange = () => set({ userName: userName.value.trim() });
 section('start', 'Start and search',
   card('When Novella starts', 'What opens first.', el('div', {}, seg('startup', [['restore', 'Where I left off'], ['start', 'Start page'], ['site', 'A site']], 'restore'), el('div', { class: 'row', style: 'margin-top:10px' }, startUrl)), 'open youtube.com when Novella starts'),
-  card('Search engine', 'For “search the web” and right-click searches. Typing in the address box still asks Nova; start with ? to search.', seg('search', [['google', 'Google'], ['duckduckgo', 'DuckDuckGo'], ['bing', 'Bing'], ['brave', 'Brave']], 'google'), 'search with DuckDuckGo'),
+  card('Search engine', 'For the address box, “search the web” and right-click searches. To type to Nova, use the box in her sidebar panel.', seg('search', [['google', 'Google'], ['duckduckgo', 'DuckDuckGo'], ['bing', 'Bing'], ['brave', 'Brave']], 'google'), 'search with DuckDuckGo'),
   card('Your name', 'Nova greets you with it on the start page.', userName, 'call me Armaan'),
   card('Your sites', 'The tiles on the start page. Hover a tile there to remove it, or add one with “Add a site”.', el('button', { class: 'btn', text: 'Open the start page', onclick: () => N.call('open', { url: 'nova://start' }) })));
 
@@ -206,7 +206,7 @@ section('import', 'Import',
     el('div', {}, el('div', { class: 'row' }, el('button', { class: 'btn', text: 'Import from Chrome', onclick: imp('chrome') }), el('button', { class: 'btn', text: 'Import from Edge', onclick: imp('edge') })), importOut), 'import my bookmarks from Chrome'));
 
 // Shortcuts
-const KEYS = [['Alt+Shift+A', 'Talk to Nova'], ['Esc', 'Stop Nova / close find'], ['Ctrl+L', 'Address box'], ['Ctrl+T', 'New tab'], ['Ctrl+W', 'Close tab'], ['Ctrl+Shift+T', 'Reopen closed tab'], ['Ctrl+Shift+N', 'Private tab'],
+const KEYS = [['Alt+Shift+A', 'Talk to Nova'], ['Esc', 'Stop Nova / close find'], ['Ctrl+L / Ctrl+K', 'Address box'], ['Ctrl+O', 'Open a file'], ['Ctrl+Shift+Delete', 'Privacy and clearing data'], ['Ctrl+T', 'New tab'], ['Ctrl+W', 'Close tab'], ['Ctrl+Shift+T', 'Reopen closed tab'], ['Ctrl+Shift+N', 'Private tab'],
   ['Ctrl+Tab', 'Next tab'], ['Ctrl+Shift+Tab', 'Previous tab'], ['Ctrl+Shift+PageUp / PageDown', 'Move the tab'], ['Ctrl+click', 'Open a link in a new tab'], ['Ctrl+Shift+click', 'Open a link in a new tab and go to it'], ['Ctrl+1…9', 'Go to tab'], ['Ctrl+F', 'Find on page'], ['Ctrl+D', 'Bookmark this page'], ['Ctrl+Shift+B', 'Bookmarks bar'], ['Ctrl+H', 'History'], ['Ctrl+J', 'Downloads'], ['Ctrl+R / F5', 'Reload'], ['Ctrl+Shift+R', 'Reload without the saved copy'],
   ['Alt+Left', 'Back'], ['Alt+Right', 'Forward'], ['Alt+Home', 'Start page'], ['F3 / Ctrl+G', 'Find next'], ['F11', 'Full screen'], ['F12', 'Developer tools'], ['Ctrl+P', 'Print'], ['Ctrl+S', 'Save page'], ['Ctrl+U', 'Page source'], ['Ctrl+Shift+O', 'Bookmarks'], ['Ctrl+Shift+W', 'Close the window'], ['Ctrl + / − / 0', 'Zoom']];
 section('shortcuts', 'Keyboard shortcuts',

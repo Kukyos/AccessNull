@@ -68,33 +68,81 @@ function showLoading(on) {
 }
 // Ctrl+click on a bookmark or history row
 const newTabClick = (e, url) => (e.ctrlKey || e.metaKey) && (nova.send('open', { url, background: !e.shiftKey }), true);
-$('caption').onclick = () => $('address').focus();
+$('caption').onclick = () => askNova();
 addEventListener('keydown', e => { if (e.key !== 'Escape') return; if (!$('find').hidden) return closeFind(); closeSheets(); nova.send('stop'); });
 
-// ---------- address box: an address goes there, anything else is a request for Nova ----------
-let pageUrl = '';
+// ---------- address box: an address opens, anything else is a web search. Requests for Nova go in her panel's box ----------
+let pageUrl = '', row0 = [], at = -1, typedText = '', suggestOff = false; // row0: the suggestions shown, at: the one picked with the arrows
+const drafts = new Map(); // tab → what was typed there and not sent yet
+const addr = $('address');
 const hostOf = u => { try { return /^https?:/.test(u) ? new URL(u).hostname.replace(/^www\./, '') : ''; } catch { return ''; } };
-$('addr').onsubmit = e => {
-  e.preventDefault();
-  const q = $('address').value.trim();
-  if (q) nova.send('navigate', { text: q });
-  $('address').value = '';
-  $('address').blur();
+const shownUrl = () => /^(https?|file|view-source|nova):/.test(pageUrl) ? pageUrl : '';
+function showRows(items) {
+  row0 = items; if (at >= items.length) at = -1;
+  const r = addr.getBoundingClientRect();
+  nova.send('suggest-show', { items, at, x: Math.round(r.x - 8), y: Math.round(r.bottom + 4), w: Math.round(r.width + 16) });
+  addr.setAttribute('aria-expanded', String(items.length > 0));
+  $('drop').replaceChildren(...items.map((x, i) => { const o = Object.assign(document.createElement('div'), { id: 'drop-' + i, textContent: `${x.title}, ${x.kind === 'history' ? 'visited before, ' : x.kind === 'bookmark' ? 'bookmark, ' : ''}${x.note}` }); o.setAttribute('role', 'option'); o.setAttribute('aria-selected', String(i === at)); return o; }));
+  if (at >= 0) addr.setAttribute('aria-activedescendant', 'drop-' + at); else addr.removeAttribute('aria-activedescendant');
+}
+const hideRows = () => { at = -1; if (row0.length) showRows([]); };
+function leaveAddress() { hideRows(); drafts.delete(shownTab); addr.value = ''; addr.blur(); }
+function submitAddress(o = {}) {
+  const text = addr.value.trim();
+  if (text) nova.send('navigate', { text, typed: true, ...o });
+  leaveAddress();
+}
+$('addr').onsubmit = e => { e.preventDefault(); submitAddress(); };
+addr.onfocus = () => { if (!addr.value) addr.value = shownUrl(); typedText = addr.value; addr.select(); };
+let pressed = false;
+addr.onmousedown = () => { pressed = document.activeElement !== addr; };
+addr.onmouseup = e => { if (pressed && addr.selectionStart === addr.selectionEnd) addr.select(); if (pressed) e.preventDefault(); pressed = false; }; // the first click picks the whole address, the next places the cursor
+addr.oninput = e => { at = -1; typedText = addr.value; suggestOff = !!e.isComposing; nova.send('suggest', { q: suggestOff || !addr.value.trim() ? null : addr.value }); };
+addr.addEventListener('compositionend', () => { suggestOff = false; typedText = addr.value; nova.send('suggest', { q: addr.value }); });
+addr.onblur = () => {
+  hideRows();
+  if (addr.value && addr.value !== shownUrl()) drafts.set(shownTab, addr.value); else { drafts.delete(shownTab); addr.value = ''; } // half-typed words wait here for this tab
 };
-$('address').onfocus = () => { $('address').value = /^https?:/.test(pageUrl) ? pageUrl : ''; $('address').select(); };
-$('address').onblur = () => { $('address').value = ''; };
-nova.on('focus-address', () => $('address').focus());
+addr.onkeydown = e => {
+  if (e.isComposing || e.keyCode === 229) return; // Enter and the arrows belong to the input method
+  if (e.key === 'Enter' && (e.ctrlKey || e.metaKey || e.altKey)) { e.preventDefault(); submitAddress(e.altKey ? { newTab: true } : { com: true }); }
+  else if ((e.key === 'ArrowDown' || e.key === 'ArrowUp') && row0.length) {
+    e.preventDefault();
+    at = e.key === 'ArrowDown' ? (at + 1) % row0.length : (at <= 0 ? row0.length : at) - 1;
+    addr.value = at === 0 ? typedText : row0[at].text;
+    showRows(row0);
+  } else if (e.key === 'Escape' && (row0.length || addr.value !== shownUrl())) { // first the list, then the page's address; only then does Esc stop Nova
+    e.stopPropagation();
+    if (row0.length) { hideRows(); addr.value = typedText; } else { addr.value = typedText = shownUrl(); addr.select(); }
+  }
+};
+nova.on('suggest', m => {
+  if (m.pick != null) { const x = row0[m.pick]; if (!x) return; addr.value = x.text; return submitAddress(m.newTab ? { newTab: true } : {}); }
+  if (document.activeElement === addr && (m.q == null || m.q === addr.value)) showRows(m.items);
+});
+nova.on('focus-address', () => { if (document.activeElement === addr) addr.select(); else addr.focus(); });
+// typing to Nova: the box in her panel
+$('ask-nova').onsubmit = e => { e.preventDefault(); const text = $('ask-nova-q').value.trim(); if (text) nova.send('say', { text }); $('ask-nova-q').value = ''; };
+$('ask-nova-q').onkeydown = e => { if (e.isComposing && e.key === 'Enter') e.stopPropagation(); };
 
 // ---------- tabs ----------
 let shownTab = null;
 nova.on('tabs', ({ tabs, activeId, groups = {} }) => {
   if (shownTab !== activeId && !$('find').hidden) { $('find').hidden = true; $('find-n').textContent = ''; reportHeight(); } // its matches were another page's
+  if (shownTab !== activeId) { // each tab keeps what was being typed for it
+    if (document.activeElement === addr) { hideRows(); if (addr.value && addr.value !== shownUrl()) drafts.set(shownTab, addr.value); else drafts.delete(shownTab); }
+    addr.value = drafts.get(activeId) || '';
+  }
+  for (const id of drafts.keys()) if (!tabs.some(t => t.id === id)) drafts.delete(id);
+  const fresh = shownTab !== activeId;
   shownTab = activeId;
   // the strip is rebuilt on every change: whoever is on it by keyboard stays where they were
   const on = $('tabs').contains(document.activeElement) ? document.activeElement : null;
   const held = on && { id: on.closest('.tab')?.dataset.id, part: ['x', 'snd', 'newtab'].find(c => on.classList.contains(c)), group: on.dataset.group };
   const cur = tabs.find(t => t.id === activeId);
-  pageUrl = cur?.url || '';
+  const wasUrl = shownUrl();
+  pageUrl = cur?.start ? '' : cur?.shown || cur?.internal || cur?.url || '';
+  if (document.activeElement === addr) { if (fresh ? !addr.value : addr.value === wasUrl && !row0.length) { addr.value = typedText = shownUrl(); addr.select(); } } // not over what is being typed
   showLoading(cur?.status === 'loading');
   body.classList.toggle('on-start', !!cur?.start);
   starState();
@@ -102,7 +150,8 @@ nova.on('tabs', ({ tabs, activeId, groups = {} }) => {
   const insecure = /^http:/.test(pageUrl);
   $('addr').classList.toggle('insecure', insecure);
   $('addr').title = insecure ? 'Not secure: this site does not encrypt what you send' : /^https:/.test(pageUrl) ? 'Connection is secure' : '';
-  if (document.activeElement !== $('address')) $('address').placeholder = /^https?:/.test(pageUrl) ? pageUrl.replace(/^https:\/\/(www\.)?/, '').replace(/\/$/, '') : cur?.internal && !cur.start ? cur.internal : 'Ask Nova, or type an address';
+  if (document.activeElement !== $('address')) $('address').placeholder = /^https?:/.test(pageUrl) ? pageUrl.replace(/^https:\/\/(www\.)?/, '').replace(/\/$/, '') : cur?.internal && !cur.start ? cur.internal : 'Search the web, or type an address';
+  $('popblock').hidden = !cur?.blocked;
   $('back').disabled = !cur?.canBack;
   $('fwd').disabled = !cur?.canForward;
   // a group's chip goes before its first tab; a collapsed group shows only its chip (and its tab, if that one is open)
@@ -253,7 +302,7 @@ nova.get('local', STYLE_KEYS).then(applyStyle);
 nova.on('storage-changed', c => { const s = {}; for (const k of STYLE_KEYS) if (k in c) s[k] = c[k].newValue; if (Object.keys(s).length) applyStyle(s); });
 
 // ---------- sheets ----------
-let sheetFrom = null;
+let sheetFrom = null, asking = null; // asking: the question main.js is waiting on
 function openSheet(which) {
   if (which === 'settings') return closeSheets(), nova.send('open', { url: 'nova://settings' }); // a page of its own now, not a sheet
   const from = document.activeElement;
@@ -267,6 +316,7 @@ function openSheet(which) {
 }
 function closeSheets(tell = true) {
   const was = !$('scrim').hidden;
+  if (asking) { const id = asking; asking = null; $('ask-body').replaceChildren(); nova.send('prompt-answer', { id, value: null }); }
   for (const s of document.querySelectorAll('.sheet')) s.hidden = true;
   $('scrim').hidden = true;
   if (was && tell) { nova.send('sheet', { open: false }); sheetFrom?.focus?.(); } // back to the button that opened it
@@ -277,6 +327,34 @@ $('look').onclick = () => ($('sheet-look').hidden ? openSheet('look') : closeShe
 $('gear').onclick = $('railgear').onclick = () => nova.send('open', { url: 'nova://settings' });
 $('more-settings').onclick = e => { e.preventDefault(); closeSheets(); nova.send('open', { url: 'nova://settings#look' }); };
 nova.on('open-sheet', openSheet);
+const field = (label, o) => { const l = Object.assign(document.createElement('label'), { className: 'field' }), i = Object.assign(document.createElement('input'), { autocomplete: 'off', ...o }); l.append(Object.assign(document.createElement('span'), { textContent: label }), i); return [l, i]; };
+let askValue = () => null;
+nova.on('prompt', m => {
+  if (m.close) { if (asking === m.close) { asking = null; $('ask-body').replaceChildren(); closeSheets(); } return; }
+  closeSheets(false);
+  $('ask-ok').textContent = 'OK';
+  if (m.kind === 'login') {
+    const [a, user] = field('Name', { type: 'text' }), [b, pass] = field('Password', { type: 'password' });
+    $('ask-h').textContent = 'Sign in'; $('ask-p').textContent = `${m.host} asks for a name and password.` + (m.insecure ? '\nNot secure: this site does not encrypt what you send.' : '');
+    $('ask-body').replaceChildren(a, b); $('ask-ok').textContent = 'Sign in';
+    askValue = () => ({ user: user.value, pass: pass.value });
+  } else if (m.kind === 'text') {
+    const [a, text] = field('Your answer', { type: 'text', value: m.value });
+    $('ask-h').textContent = `${m.host} asks`; $('ask-p').textContent = m.message; $('ask-body').replaceChildren(a);
+    askValue = () => text.value;
+  } else {
+    let picked = m.sources[0]?.id; const g = Object.assign(document.createElement('div'), { className: 'picks' });
+    g.append(...m.sources.map(s => { const b = Object.assign(document.createElement('button'), { type: 'button', ariaPressed: String(s.id === picked) }); b.append(Object.assign(document.createElement('img'), { src: s.thumb, alt: '' }), s.name);
+      b.onclick = () => { picked = s.id; for (const x of g.children) x.ariaPressed = String(x === b); }; return b; }));
+    $('ask-h').textContent = 'Share your screen'; $('ask-p').textContent = `${m.host} wants to see a screen or window. Pick which.`; $('ask-body').replaceChildren(g); $('ask-ok').textContent = 'Share';
+    askValue = () => picked;
+  }
+  openSheet('ask');
+  asking = m.id;
+});
+$('ask-form').onsubmit = e => { e.preventDefault(); const id = asking, value = askValue(); asking = null; $('ask-body').replaceChildren(); closeSheets(); nova.send('prompt-answer', { id, value }); };
+$('ask-no').onclick = () => closeSheets();
+$('popblock').onclick = () => nova.send('open-blocked');
 
 // how this page looks
 let view = { presets: [], hide: [] }, host = '';
@@ -431,6 +509,9 @@ const clock = t => new Date(t).toLocaleTimeString([], { hour: 'numeric', minute:
 let saveNote = null; // a note typed but not saved yet
 const flushNote = () => { const f = saveNote; saveNote = null; f?.(); };
 addEventListener('pagehide', flushNote);
+// her panel with the cursor in its box, from anywhere (her caption, a key)
+function askNova() { if (panelName !== 'nova') openPanel('nova'); $('ask-nova-q').focus(); }
+nova.on('ask-nova', askNova);
 async function drawPanel() {
   flushNote();
   const el = $('panel-body'), drawing = panelName;
@@ -439,6 +520,7 @@ async function drawPanel() {
   for (const b of $('apps').children) b.classList.toggle('on', b.dataset.url === panelName);
   const web = /^https?:/.test(panelName || '');
   $('webhole').hidden = !web; el.hidden = web; $('panel').classList.toggle('wide', web);
+  $('ask-nova').hidden = panelName !== 'nova';
   clearInterval(panelTimer);
   if (web) return reportHeight();
   const items = [];

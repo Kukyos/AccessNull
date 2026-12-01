@@ -47,11 +47,13 @@ const WHY = {
   '-102': ['The site refused to connect.', `${host(url)} turned the connection away. It may be down for now.`],
   '-118': ['The site took too long.', `${host(url)} didn't answer in time. Try again in a moment.`],
   '-7': ['The site took too long.', `${host(url)} didn't answer in time. Try again in a moment.`],
+  crash: ['This page crashed.', 'Something in the page stopped working. Load it again; what you typed there may be lost.'],
   '-200': ['This site isn\'t safe to open.', 'Its security certificate is wrong, so someone could be listening in. Novella won\'t open it.'],
 };
 const cert = code <= -200 && code > -300;
-const [h, what] = WHY[String(code)] || (cert ? WHY['-200'] : ['Can\'t open this page.', `${host(url) || 'The page'} didn't load.`]);
-$('#h').textContent = h; $('#what').textContent = what; $('#where').textContent = url; $('#code').textContent = `${desc} (${code})`;
+const [h, what] = WHY[q.get('c')] || WHY[String(code)] || (cert ? WHY['-200'] : ['Can\'t open this page.', `${host(url) || 'The page'} didn't load.`]);
+$('#h').textContent = h; $('#what').textContent = what; $('#where').textContent = url; $('#code').textContent = `${desc} (${q.get('c')})`;
+if (q.get('c') === 'crash') $('#retry').textContent = 'Reload', $('#ask').hidden = true;
 document.title = h;
 $('#retry').onclick = () => N.call('open', { url });
 $('#ask').onclick = () => N.call('say', { text: `I tried to open ${url} and it didn't load (${desc}). Find the right page for me.` });

@@ -1,0 +1,32 @@
+#!/bin/sh
+# Puts the message pre-commit worked out into the commit editor, for you to review.
+# Only when you're about to write one: -m, -F, merges, squashes and --amend keep their own message.
+
+case "$2" in '' | template) ;; *) exit 0 ;; esac
+[ "$GIT_EDITOR" = ":" ] && exit 0 # no editor will open, so nobody could review it
+
+file=$(git rev-parse --git-path whack-suggestion)
+[ -f "$file" ] || exit 0
+[ "$(sed -n 1p "$file")" = "$(git write-tree)" ] || { rm -f "$file"; exit 0; }
+
+mark=$(git config core.commentChar)
+[ "${#mark}" = 1 ] || mark='#'
+new="$1.whack"
+{
+  sed -n 2p "$file"
+  echo
+  # these clean-up modes would leave the notes in the commit
+  case "$(git config commit.cleanup)" in
+    verbatim | whitespace | scissors) ;;
+    *)
+      {
+        echo "Suggested from your staged changes. Edit it, then save and close to approve. Delete it to cancel."
+        sed 1,2d "$file"
+        echo "Types: whack, unbreak, polish, brainwave, experiment, blueprint, scribble, tune, checkpoint"
+      } | while IFS= read -r line; do printf '%s %s\n' "$mark" "$line"; done
+      ;;
+  esac
+  cat "$1"
+} > "$new" && cat "$new" > "$1"
+rm -f "$new" "$file"
+exit 0

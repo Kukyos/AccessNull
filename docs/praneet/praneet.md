@@ -248,6 +248,27 @@ Suspected but not reproduced: a quick panel switch showing the wrong panel. A sm
 - **Open:** the download page offers v0.3.0-alpha; the current tester build is v0.4.0-alpha.
 - `ws` in `browser/` went from 8.18.0 to ^8.23.1 (Praneet's `82e7f05`, merged). **Armaan: run `npm install` in `browser/`.** Checked: browser and extension suites, a local connection; not checked: live ElevenLabs.
 
+### Behaving like a normal browser (branch `brownie-1`, 1 Dec 2026)
+**Known before this work:** `platform.test.mjs` fails on two stray backspace characters in `agent.js` line 702; `tasks.test.mjs` fails its `plain` and `b9` cases. Neither was touched.
+
+- **Address bar.** An address opens, anything else is searched with the engine in Settings (Google by default). Nothing typed there reaches Nova. Suggestions come from this computer's history and bookmarks only; a private tab shows no history. Esc restores the address, Alt+Enter opens a new tab, Ctrl+Enter adds .com, and unfinished text stays with its tab. New tabs put the cursor there.
+- **Typing to Nova** moved to a box in her sidebar panel (her caption opens it). The start page's box is still hers.
+- Loading a page no longer takes the keyboard (`focusOnNavigation: false`).
+- **Checked:** `omnibox.test.mjs` (new), and see below.
+- **Links and pop-ups.** `target=_blank` opens a tab in front and the old page stays. A pop-up is a tab that keeps `window.opener`, so sign-in can report back; it closes itself and returns there. Pop-ups nobody pressed for are kept back, with a button in the address box. Nova's own clicks on links, and errand tabs, stay in their tab as before. Electron's `window.close()` closed all of Novella; now it closes only the tab.
+- **Unsaved work.** Closing a tab or the window, reloading and leaving ask first; by voice Nova asks. Closing during a download asks too.
+- **Logins and prompt().** Basic and proxy logins get a sheet; nothing typed there reaches Nova, the store or the log. `prompt()` works.
+- **Permissions.** Saved answers never matched (a trailing slash); fixed. Microphone and camera are remembered apart. Clipboard reading, pointer lock and links to other apps ask. Screen sharing has a picker (the system's on Wayland and macOS).
+- **Errors.** A crashed page shows an error page with Reload; a hung one can be stopped. Back no longer loops into a failed page.
+- **Keys and full screen.** Ctrl+K, Ctrl+E, Ctrl+O, Ctrl+Shift+Delete, the mouse's Back and Forward. A video's full screen no longer undoes F11 and ends when the tab changes.
+- **Private tabs.** Closing the last one clears its cookies, storage, cache and logins; its zoom isn't saved.
+- **Load.** Every tab is restored, asleep until looked at. Hidden pages are slowed unless Nova, sound or a call needs them. A sleeping tab keeps its Back history, and one with typed text stays awake.
+- **DRM: not fixed.** Electron has no Widevine. The known film and music sites get a notice. castLabs' build would be needed (Praneet and Armaan to decide).
+- `background.js` and `agent.js`: one line each, so "close this tab" says so when the user chose to keep it.
+- **Checked in the real app** (throwaway profile, no AI): 23 + 36 + 29 checks, including a 1 GB download and 30 tabs. Unit suites as before this work. PDF and F12 already worked.
+- **Not checked:** real Google sign-in, Meet, the screen picker, printing, YouTube, drag and drop, uploads, rich paste, PDF search and save, mouse side buttons, the DRM notice, the stop-the-page box, opening other apps, the voice question on closing, Hindi input, a screen reader, the one-hour run, Windows, macOS. Memory with 30 tabs: about 5.9 GB as Electron counts it (shared memory counted many times).
+- **Known limits:** a refused screen share reaches the page as AbortError; tabs opened in the background and never looked at don't go to sleep; the engine can crash at a forced exit with a pop-up open.
+
 ### Local only (not in git)
 - `extension/keys.local.json`: `smartModel` set to Haiku 5.5. Sonnet was used by Careful mode and by page cleanup. The backup and vision models are still GPT-4.1 mini.
 - The Voice ID model was downloaded into `browser/models/speaker/`.
@@ -259,6 +280,7 @@ Suspected but not reproduced: a quick panel switch showing the wrong panel. A sm
 
 ## How to check
 - `cd browser && node platform.test.mjs`: keyring choice, safe files, unzip and bookmark paths, page scripts, keys, cookie sites, control characters (new; works on any system)
+- `cd browser && node omnibox.test.mjs`: the address bar (new)
 - `cd browser && node browsing.test.mjs`: shortcuts and right-click menus (new)
 - `cd browser && node parts.test.mjs`: logins, memories, bookmarks, downloads, microphone, voice (new)
 - `extension/reading.test.html` in a fresh browser profile must say `ALL PASS` (new)

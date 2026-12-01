@@ -783,7 +783,7 @@ export async function run(goal, settings, io) {
       } else if (a.type === 'tab') {
         const all = await chrome.tabs.query({ currentWindow: true });
         if (a.op === 'new') await chrome.tabs.create(a.url ? { url: a.url } : {}), (result = { ok: true, did: `opened ${a.url || 'an empty tab'} in a new tab` });
-        else if (a.op === 'close') await chrome.tabs.remove(tab.id), (result = { ok: true, did: 'closed the tab' });
+        else if (a.op === 'close') result = (await chrome.tabs.remove(tab.id)) === false ? { ok: false, error: 'the user chose to keep the tab: it has unsaved changes' } : { ok: true, did: 'closed the tab' };
         else if (a.op === 'close_others' || a.op === 'close_all') {
           const gone = all.filter(t => a.op === 'close_all' || t.id !== tab.id).map(t => t.id);
           if (a.op === 'close_all') await chrome.tabs.create({}); // a window with no tabs would close the browser
