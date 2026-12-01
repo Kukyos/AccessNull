@@ -23,7 +23,7 @@
 - [ ] Real Gmail/Outlook run in the signed-in profile (needs the user's login)
 
 ## Marketplace skills (2 Dec 2026, branch `skills`)
-- [x] Marketplace shelves, spending on the tab strip, website demo, teacher, know yourself, connected apps (MCP), job ready, morning briefing
+- [x] Marketplace shelves, spending on the tab strip, Novella demo, teacher, know yourself, connected apps (MCP), job ready, morning briefing
 - [ ] Sign in to Notion, Todoist, Swiggy, Zomato; real statement and health files; spoken nudges; Fitbit and Samsung files
 
 ## Hack day (24 h)

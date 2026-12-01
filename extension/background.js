@@ -2,6 +2,7 @@
 // Pages show a small glass pill (content.js); voice plays from an offscreen document (offscreen.js).
 import { run, activeTab, send, settle, matchLabel, needsConfirm, isEcho, look, goalLang, remodel, viewCommand, addressed, remember, unspell, STOP, isStop, politeCore, isDashboard, wantsBackground, besideMedia, stripBackground, looksLikeRequest, yesNo, smallTalk, mayRead, aiMayRead, tabName, splitConcurrent, sealed, pick, askQuiz } from './agent.js';
 import { parseMine } from './mine.js';
+import { showcase, parseDemo, restore as demoRestore } from './showcase.js';
 
 const LANGS = { 'en-IN': 'English', 'hi-IN': 'Hindi', 'ta-IN': 'Tamil', 'kn-IN': 'Kannada', 'te-IN': 'Telugu' };
 // JS \b only knows ASCII letters, so Indian-script words sit outside it
@@ -407,6 +408,24 @@ function answer(value) {
 // ---------- what the user said ----------
 // what a follow-up request sounds like; chatter to someone else in the room ("so as you can see…") doesn't start this way
 const FOLLOW_UP = /^((and|also|now|then|okay|ok|alright|all right|actually|like|so|no|wait|oh|hey)\s+)*(can you|could you|would you|will you|please|play|open|search|find|show|go|read|tell|what|who|where|when|how|why|is |are |add|buy|book|send|scroll|click|press|tap|make|keep|hide|close|switch|take|create|reply|type|check|look|describe|bigger|smaller|zoom|start|stop|pause|resume|skip|next|previous|put|turn|set|mute|unmute|increase|decrease|raise|lower|volume|full ?screen|exit|back|forward|refresh|reload|remember|forget|give|get|bring|move|select|choose|pick|download|save|share|copy|paste|delete|remove|sign|log|i want|i need|i'?d like|let'?s|try|do )/;
+// ---------- the demo of Novella (showcase.js) ----------
+let demoPill = null;
+const demoIo = () => ({
+  say: (t, o) => io.say(t, o), aborted: () => abort, get inbox() { return io.inbox; }, log: io.log,
+  // nobody has to answer in a demo: after a while the question counts as a no (or a skip) and the show goes on
+  async gate(q) { const t = setTimeout(() => pending?.kind === 'confirm' && ui.text === q && answer(false), 20000); try { return await io.confirm(q); } finally { clearTimeout(t); } },
+  async question(q, choices) { const t = setTimeout(() => pending?.kind === 'ask' && ui.text === q && answer('skip'), 25000); try { return await io.ask(q, choices); } finally { clearTimeout(t); } },
+  pill(text, state) { // a sample errand, taken off the list again: it never stays in her memory of what she did
+    if (demoPill) tasks = tasks.filter(x => x !== demoPill);
+    demoPill = text ? addTask(text, state, state === 'done' ? 'From ₹650, at 10 pm. A sample.' : 'Comparing three sites…') : null;
+    if (demoPill && state === 'done') demoPill.ended = Date.now();
+    publish();
+  },
+});
+io.demo = async o => { if (!chrome.nova?.demoChips) return 0; if (current) current.show = true; return showcase(o, demoIo()); };
+function startDemo(o) { const rec = Object.assign(addTask('Demo of Novella', 'queued', 'Up next'), { show: true, run: () => showcase(o, demoIo()) }); return startTask(rec.goal, rec); }
+setTimeout(() => demoRestore().catch(() => {}), 1200); // closed in the middle of a demo last time: the settings come back
+
 // ---------- the user's own page (browser/book.js): what they spent, drank, walked and slept ----------
 let mineAt = 0, mineKind = 'spend', mineMute = false;
 async function mine(p) {
@@ -467,7 +486,7 @@ async function heard(text, typed = false) {
   if (!t) { if (rest !== null && !running) { engagedUntil = Date.now() + 12000; trace('heard', { text: myName }); speak('Yes?'); } return; }
   // a conversation: right after she speaks or is called, a follow-up that sounds like a request needs no name
   const followUp = (Date.now() < Math.max(engagedUntil, lastSpokeAt + 10000) && FOLLOW_UP.test(t.replace(FILLERS, '').replace(/[.,!?]/g, '').replace(/\s+/g, ' ').trim()))
-    || (running && current && Date.now() - current.started < CUT_MS); // the rest of a sentence a pause cut off
+    || (running && current && !current.run && !current.show && Date.now() - current.started < CUT_MS); // the rest of a sentence a pause cut off
   const named = typed || rest !== null || followUp;
   // the user's own spending and health: answered here, with no AI, no task entry and no line in the log
   const own = !pending && chrome.nova?.book && (named || (await getSettings()).wake !== 'on') ? parseMine(politeCore(t) || t, { recent: Date.now() - mineAt < 90000 }) : null;
@@ -510,6 +529,8 @@ async function heard(text, typed = false) {
     publish();
     return show('working', `Noted: “${text}”`);
   }
+  const demo = chrome.nova?.demoChips && chrome.nova.skills?.get('novella-demo') && parseDemo(politeCore(t));
+  if (demo && !running) return startDemo(demo);
   if (running) {
     // questions about the screen are answered alongside the task; anything else steers it
     if (DESCRIBE.test(t)) return describe();
@@ -517,7 +538,7 @@ async function heard(text, typed = false) {
     if (await quick(t, true)) return; // switch to it, timers, mute, find: browser things, not steering
     // a pause cut the sentence ("Nova, can you" … "open youtube and play X"): one request, started again whole
     // once per request, so her own voice coming back can never restart it over and over
-    if (rest === null && current && !current.merged && Date.now() - current.started < CUT_MS) return takeOver(`${current.goal} ${text}`, true);
+    if (rest === null && current && !current.merged && !current.run && !current.show && Date.now() - current.started < CUT_MS) return takeOver(`${current.goal} ${text}`, true);
     // "also … in the background" is a second task beside this one, not a change to it (no tab state passed: only the spoken words count)
     if (wantsBackground(t)) return show('done', 'Doing that in the background. Say “switch to it” to see it.'), startBackground(text);
     const two = splitConcurrent(text);

@@ -157,7 +157,8 @@ When she shows something or works on a form, chibi Nova leaves the tab strip and
 | Plain phrases without the AI | `extension/mine.js` (called first in `heard`) |
 | Files picked by the user | `browser/imports.js` |
 | Tours and quizzes | `extension/lessons.js` |
+| The demo of Novella (a script, no AI) | `extension/showcase.js`, `nova://demo` |
 | MCP client and its shelf | `browser/mcp.js`, `browser/apps.json` (`apps.bin`), `nova://apps` |
 | Chips on the tab strip | `#mine` in `shell.html`, `fitMine` in `shell.js`. Values come from `book.chips()` over the `strip` channel |
 
-The planner's actions are `tour`, `quiz`, `book` and `app`. What `book` answers is spoken by the code (`io.own`) and never goes back to the planner, except `summary` and `passport` after a yes.
+The planner's actions are `tour`, `quiz`, `demo`, `book` and `app`. What `book` answers is spoken by the code (`io.own`) and never goes back to the planner, except `summary` and `passport` after a yes.

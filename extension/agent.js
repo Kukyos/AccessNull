@@ -43,7 +43,8 @@ Reply with ONLY one JSON object:
    {"type":"browser","op":"zoom"|"print"|"pdf"|"pip"|"bookmark"|"bookmarks"|"open_bookmark"|"unbookmark"|"download_folder"|"open_downloads_folder"|"clear_site"|"clear_history"|"forward"|"reload"|"duplicate"|"panel"|"add_app"|"remove_app"|"note"|"import"|"setup","value":"..."}   // the browser itself: zoom value in|out|reset|percent; print (risky); pdf = save this page as a PDF; pip = pop the video out into a small window (again to close); bookmark this page; bookmarks = list; open_bookmark value = words to match; unbookmark value = words (empty = this page); download_folder value = Downloads|Desktop|Documents|Music|Pictures|Videos or a full path; clear_site = cookies and data for this site (risky); clear_history value = today|hour|all (risky); forward / reload / duplicate this tab; panel value = tasks|bookmarks|history|downloads|notes or a sidebar web app's name (opens it in the sidebar); add_app = put this site in the sidebar as a web app; remove_app value = its name; note value = a line to add to the user's sidebar notes (empty = read the notes); import value = chrome|edge (their bookmarks); open_downloads_folder = show the folder on the computer; setup = run the first-run walkthrough again
    {"type":"skill","name":"..."}                           // load one of your_skills: its instructions arrive in skills_loaded for the rest of the task. op "save" (with name, description, body, examples [phrases the user might say], triggers [when it should run by itself]) writes or updates a skill of your own; op "remove" with name deletes one. The user is asked to confirm saves and removals
    {"type":"book","op":"...",...}   // the user's own spending, health and learning, kept on this computer where you can't see it. Load my-spending, know-yourself, job-ready or morning-briefing first: they have the ops and fields
-   {"type":"tour","stops":[{"text":"exact words copied from the page","say":"..."}]}   // walk the user through this page: you go to each of those words in turn and say the line (up to 8 stops). For a demo of a website or a lesson: load website-demo or teacher first
+   {"type":"tour","stops":[{"text":"exact words copied from the page","say":"..."}]}   // teach the user this page: you go to each of those words in turn and say the line (up to 8 stops). Load teacher first
+   {"type":"demo","parts":["..."],"quick":true|false}   // show off Novella itself, live. Load novella-demo first: it has the parts
    {"type":"app","op":"tools"|"call","app":"...","tool":"...","args":{...}}   // an app the user connected (your_apps, by id): tools lists what it can do and the fields of each, call uses one. Look before you change anything; the browser asks the user about changes. For what the user keeps in an app, this beats opening its website
    {"type":"quiz",...}   // ask the user questions about this page. Load the teacher skill first: it has the fields
    {"type":"trigger","op":"add"|"remove","when":"every 15m"|"every 2h"|"daily 08:00"|"startup"|"download"|"site example.com","goal":"...","id":N}   // automations: run goal by yourself, as a background errand, on a schedule (every N minutes/hours, daily at a 24-hour time) or on an event (the browser starts, a download finishes, a site is opened). The user confirms adding one. your_triggers lists them with their ids; remove with id
@@ -706,7 +707,7 @@ export async function run(goal, settings, io) {
       && siteName(prev.url) === siteName(snap.url)) lvl = 'free';
     // words from one site on their way to another: once per site
     const toSite = carries(a, { url: snap.url, trail, mine: `${mine} ${history.said.join(' ')}` });
-    const ownAsk = /^(skill|trigger|tasks|done|ask|readaloud|book|tour|quiz|app)$/.test(a.type); // skills and triggers ask in their own words, always; the rest change nothing
+    const ownAsk = /^(skill|trigger|tasks|done|ask|readaloud|book|tour|quiz|app|demo)$/.test(a.type); // skills and triggers ask in their own words, always; the rest change nothing
     const gated = !ownAsk && (stops(lvl, settings.confirm) || (!!toSite && stops('ask', settings.confirm)));
     // a gated step speaks its line once, inside the question
     // narration only on steps that move things forward; reading, scrolling and looking happen quietly
@@ -759,6 +760,12 @@ export async function run(goal, settings, io) {
       }
       io.log('plan', `skill ${a.op || 'use'} ${a.name}: ${r}`);
       history.push({ step, action: { type: 'skill', op: a.op || 'use', name: a.name }, result: r });
+      continue;
+    }
+    if (a.type === 'demo') {
+      const r = pinned != null || !io.demo ? 'FAILED: only from the main task, in the Novella browser' : `showed ${await io.demo({ parts: a.parts, quick: a.quick === true })} parts of the demo. Finish with done, quiet:true`;
+      if (io.aborted()) return io.log('stop', 'Stopped.');
+      history.push({ step, action: { type: 'demo' }, result: r }); history.spoke = !/^FAILED/.test(r);
       continue;
     }
     if (a.type === 'tour' || a.type === 'quiz') {

@@ -1,0 +1,44 @@
+<!doctype html>
+<html lang="en" data-theme="mono">
+<head>
+<meta charset="utf-8">
+<title>Novella demo</title>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Anton&family=Atkinson+Hyperlegible:wght@400;700&display=swap" media="print" onload="this.media='all'">
+<link rel="stylesheet" href="../theme.css">
+<link rel="stylesheet" href="common.css">
+<style>
+/* The practice page for the demo (extension/showcase.js): everything on it is made up. Its words are what the demo points at. */
+main { padding: 34px 48px 80px; max-width: 1180px; margin: 0 auto; }
+h1 { font-size: clamp(54px, 8vw, 110px); margin-bottom: 6px !important; } h2 { margin: 46px 0 14px; font-size: 30px; }
+.grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(300px, 1fr)); gap: 18px; align-items: start; }
+article p { font-size: 18px; max-width: 62ch; } label { display: block; font-weight: 700; margin: 0 0 12px; } label .input { display: block; width: 100%; margin-top: 4px; }
+.bars { display: flex; align-items: end; gap: 8px; height: 110px; } .bars i { flex: 1; background: var(--accent); border-radius: 4px 4px 0 0; }
+.wall { display: grid; grid-template-columns: repeat(auto-fill, minmax(240px, 1fr)); gap: 14px; } .wall h3 { margin: 0 0 6px; } .wall p { margin: 0; } .price { font: var(--display-weight) 34px/1 var(--display); margin: 8px 0 14px; }
+</style>
+</head>
+<body>
+<main>
+  <h1 class="display">Novella</h1>
+  <p class="muted" style="font-size:20px">The browser you talk to. This page is for the demo, and everything on it is made up.</p>
+  <h2>The lighthouse at Coral Point</h2>
+  <article>
+    <p>The lighthouse at Coral Point was built in 1856, after three ships were lost on the rocks in a single winter.</p>
+    <p>Its keepers climbed two hundred steps every evening to light the lamp, and wound the clockwork by hand until dawn.</p>
+    <p>At the top sat a lens made of glass rings. It gathered the light into one beam that could be seen thirty kilometres out at sea.</p>
+  </article>
+  <h2>Try it on these</h2>
+  <div class="grid">
+    <form class="card" onsubmit="return false" aria-label="Visit the lighthouse"><h3>Visit the lighthouse</h3><label>Your name<input class="input" autocomplete="off"></label><label>Your city<input class="input" autocomplete="off"></label><label>Password<input class="input" type="password" autocomplete="off"></label></form>
+    <section class="card"><h3>Practice shop</h3><p>Two tickets, with the boat.</p><div class="price">₹499</div><button class="btn go" type="button">Pay ₹499</button></section>
+    <section class="card"><h3>A week at a glance</h3><p>Sleep, a sample: up 12% on last week.</p><div class="bars" role="img" aria-label="Sleep over seven days, a sample"><i style="height:62%"></i><i style="height:48%"></i><i style="height:70%"></i><i style="height:66%"></i><i style="height:84%"></i><i style="height:78%"></i><i style="height:92%"></i></div></section>
+  </div>
+  <h2 id="wall">Also in Novella</h2>
+  <div class="wall" id="cards"></div>
+</main>
+<script src="common.js"></script>
+<script>
+$('#cards').append(...[['Connected apps', 'Notion, Todoist, flights and jobs, through MCP'], ['Media by voice', '“Pause the video in the other tab”'], ['Find and history', '“The recipe I read yesterday”'], ['Downloads and PDF', '“Save this page as a PDF”'], ['Bookmarks and notes', '“Bookmark this”'],
+  ['Saved logins', '“Sign me in”'], ['Extensions', '“Install an ad blocker”'], ['Describe the screen', '“What’s in this picture?”'], ['Calibrated hearing', '“Calibrate my voice”'], ['Site notifications', '“Read out my notifications”']].map(([t, s]) => el('section', { class: 'card' }, el('h3', { text: t }), el('p', { text: s }))));
+</script>
+</body>
+</html>

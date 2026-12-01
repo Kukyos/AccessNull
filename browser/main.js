@@ -39,7 +39,7 @@ function resolve(url = START) {
   const name = m[1].toLowerCase();
   if (name === 'dashboard') return page('settings') + '#nova';
   if (name === 'newtab' || name === 'start') return START;
-  return ['settings', 'history', 'downloads', 'bookmarks', 'welcome', 'calibrate', 'skills', 'me', 'learn', 'apps'].includes(name) ? page(name) + (m[2] || '') : START;
+  return ['settings', 'history', 'downloads', 'bookmarks', 'welcome', 'calibrate', 'skills', 'me', 'learn', 'apps', 'demo'].includes(name) ? page(name) + (m[2] || '') : START;
 }
 const isOurs = u => String(u || '').startsWith(PAGES);
 const failedUrl = u => String(u || '').startsWith(page('error')) ? new URL(u).searchParams.get('u') : null; // the address an error page stands for
@@ -830,6 +830,8 @@ globalThis.chrome = {
     downloads: () => downloads.filter(d => !d.priv).slice(-3).map(({ name, state, percent }) => ({ name, state, percent })),
     skills,
     apps: { list: () => { try { return apps.list(); } catch { return []; } }, app: id => apps.app(id), tools: id => apps.tools(id), call: (...a) => apps.call(...a) },
+    comeHome: () => !!guideWc && areas.local.avatar === 'on' && (guideHome(true), true),
+    demoChips: list => { demoChips = Array.isArray(list) ? list.slice(0, 3) : null; pushStrip(); },
     book: bookOp, learn: learnOp, move: name => move(name), sysVoice: () => sysVoices !== 0, // false only once the shell has said there is no voice at all
     openDownloads: () => desktop.openPath(features.downloadDir()),
     async openDashboard(hash = 'nova') { openPage('settings', hash); },
@@ -856,10 +858,11 @@ const MOVES = {
   worried: [{ t: 0, pose: 'ponder', mood: 'ask', mouth: 'oh' }, { t: .8, pose: 'ponder', head: -10, mouth: 'oh' }, { t: 1.5, pose: 'ponder', head: 8 }, { t: 2.2, pose: 'table' }],
 };
 const move = name => { if (MOVES[name] && areas.local.avatar === 'on') shell?.webContents.send('chibi', { cmd: 'dance', seq: MOVES[name] }); };
-let stripDay = '', sysVoices = null;
+MOVES.dance = [{ t: 0, pose: 'cheer', T: -10, face: 'happy', mouth: 'wow' }, ...Array.from({ length: 6 }, (_, i) => ({ t: .4 + i * .45, pose: 'cheer', hL: [40 + (i % 2) * 24, 80 + (i % 2) * 20], hR: [136 + (i % 2) * 24, 100 - (i % 2) * 20], lean: i % 2 ? 12 : -12, T: i % 2 ? -18 : -4, face: 'happy' })), { t: 3.2, pose: 'jump', rot: 360, T: -30, face: 'happy', mouth: 'wow' }, { t: 4.2, pose: 'table', face: 'wink', mouth: 'smile' }];
+let stripDay = '', sysVoices = null, demoChips = null; // demoChips: the demo's sample numbers, shown instead of the user's while it runs
 function pushStrip() {
   let list = [];
-  try { list = book.chips(); } catch (e) { log('strip:', e.message); } // a book that won't open never takes the strip with it
+  try { list = demoChips || book.chips(); } catch (e) { log('strip:', e.message); } // a book that won't open never takes the strip with it
   stripDay = bookLib.dayOf(Date.now());
   if (shell && !shell.webContents.isDestroyed()) shell.webContents.send('strip', list);
 }
