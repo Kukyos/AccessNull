@@ -29,17 +29,21 @@
   h1, h2, h3 { @apply font-bold leading-tight tracking-tight; text-wrap: balance; }
   :focus-visible { outline: 3px solid var(--color-focus); outline-offset: 3px; }
   .flat :focus-visible, .flat:focus-visible { outline-color: var(--deep); }
+  html { -webkit-text-size-adjust: 100%; text-size-adjust: 100%; -webkit-tap-highlight-color: transparent; }
+  button, a, select { touch-action: manipulation; }
   button { cursor: pointer; }
   ::selection { background: var(--color-sun); color: var(--color-sun-deep); }
 }
 
 @layer components {
   .wrap { @apply mx-auto w-full max-w-[1240px] px-5 sm:px-8; }
+  /* phones on their side: keep clear of the notch */
+  @media (orientation: landscape) and (pointer: coarse) { .wrap { padding-inline: max(1.25rem, env(safe-area-inset-left), env(safe-area-inset-right)); } }
   .btn { @apply relative inline-flex min-h-12 items-center justify-center overflow-hidden rounded-full border-2 border-ink px-6 font-bold no-underline; isolation: isolate; transition: color .25s, scale .4s var(--ease-card); }
   /* two sheets of colour rise through it, one after the other, like the curtain between pages */
   .btn::before, .btn::after { content: ''; position: absolute; inset: -2px; z-index: -1; background: var(--pale1, #FFE89A); transform: translateY(102%); transition: transform .45s var(--ease-card); }
   .btn::after { background: var(--fill, var(--color-sun)); transition-delay: 0s; }
-  .btn:hover { color: var(--over, var(--color-sun-deep)); border-color: var(--fill, var(--color-sun)); } .btn:hover::before, .btn:hover::after { transform: none; } .btn:hover::after { transition-delay: .09s; }
+  @media (hover: hover) { .btn:hover { color: var(--over, var(--color-sun-deep)); border-color: var(--fill, var(--color-sun)); } .btn:hover::before, .btn:hover::after { transform: none; } .btn:hover::after { transition-delay: .09s; } }
   .btn:active { scale: .96; }
   .btn-primary { @apply border-sky bg-sky text-sky-deep; }
   .btn-deep { border-color: var(--deep); background: var(--deep); color: var(--hue); --fill: #fff; --pale1: var(--pale); --over: var(--deep); }
@@ -101,10 +105,11 @@
 
 /* cards dealt onto the table: tilted until you reach for one */
 .deal { rotate: var(--tilt, 0deg); transition: rotate .5s var(--ease-card), translate .5s var(--ease-card); }
-.deal:hover, .deal:focus-within { rotate: 0deg; translate: 0 -10px; z-index: 2; }
+@media (hover: hover) { .deal:hover { rotate: 0deg; translate: 0 -10px; z-index: 2; } }
 .squiggle path { stroke-dasharray: 1; }
 
 /* Nova has dark hair: a thin light edge keeps her off the dark page */
 .nova-rig svg { filter: drop-shadow(0 0 1px #F2F1F5) drop-shadow(0 0 1.5px rgb(242 241 245 / .7)); }
+@media (pointer: coarse) { .nova-rig svg { filter: none; } .nova-rig { --cb-line: #8A8799; } }
 
 [data-motion=off] *, [data-motion=off] *::before, [data-motion=off] *::after { animation: none !important; transition: none !important; }

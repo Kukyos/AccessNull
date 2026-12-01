@@ -24,7 +24,7 @@ function Window({ i }: { i: number }) {
         <div className="flex bg-strip px-3 pt-2 text-sm" aria-hidden="true"><span className="rounded-t-[10px] bg-bar px-4 py-2">Steel bottles</span><span className="px-4 py-2 text-muted">Mail</span></div>
         <div className="flex items-center gap-3 px-4 py-2" aria-hidden="true"><span className="flex-1 truncate rounded-full bg-wash px-4 py-1.5 text-sm text-muted">shop.example/bottles</span><span className={`orb ${s.state === 'listening' || s.state === 'working' ? 'animate-spin [animation-duration:2.5s]' : ''}`} /></div>
         <div className="h-1" style={{ background: 'var(--spectrum)' }} aria-hidden="true" />
-        <div className="relative h-[clamp(21rem,52svh,30rem)] overflow-hidden bg-panel" aria-hidden="true">
+        <div className="relative h-[clamp(18rem,52svh,30rem)] max-lg:h-72 overflow-hidden bg-panel" aria-hidden="true">
           <div className="grid h-full grid-cols-3 gap-3 p-4 pb-24">
             {goods.map(([name, price, c], n) => (
               <div key={name} className={`flex flex-col justify-end rounded-2xl bg-wash p-3 transition duration-500 ${i > 0 && n !== 1 ? '[&>svg]:opacity-25' : ''} ${i > 0 && n === 1 ? 'scale-[1.03] bg-panel ring-3 ring-sky' : ''}`}>
@@ -53,7 +53,7 @@ export function Request() {
   useScene(track, stage, el => {
     ScrollTrigger.create({ trigger: el, start: 'top top', end: 'bottom bottom', onUpdate: t => setI(Math.min(steps.length - 1, Math.floor(t.progress * steps.length))) });
   });
-  useEffect(() => { if (!stage) setI(2); }, [stage]);
+  useEffect(() => { if (!stage) setI(innerWidth < 1024 ? 0 : 2); }, [stage]);
   const go = (n: number) => {
     if (!stage) return setI(n);
     const el = track.current!;
@@ -67,8 +67,12 @@ export function Request() {
         <Goo as="h2" hue="rose" text="One sentence in. Your yes before it counts." className="display mt-4 max-w-[14ch]" />
       </div>
       <div ref={track} style={stage ? { height: `${100 + steps.length * 70}vh` } : undefined} className="mt-10">
-        <div className={`wrap grid items-center gap-x-14 gap-y-10 pb-16 lg:grid-cols-[.8fr_1fr] ${stage ? 'sticky top-0 h-svh pt-16' : ''}`}>
-          <ol className="max-lg:order-2">
+        <div className={`wrap grid items-center gap-x-14 gap-y-6 pb-16 lg:grid-cols-[.8fr_1fr] ${stage ? 'sticky top-0 h-svh pt-16' : ''}`}>
+          <div className="lg:hidden" role="group" aria-label="Steps">
+            <div className="flex gap-2">{steps.map((s, n) => <button key={s.title} type="button" aria-pressed={n === i} aria-label={`Step ${n + 1}: ${s.title}`} onClick={() => setI(n)} className="min-h-12 grow rounded-full border-2 border-line font-bold aria-pressed:border-rose aria-pressed:bg-rose aria-pressed:text-rose-deep">{n + 1}</button>)}</div>
+            <div key={i} className="swap mt-4 min-h-40"><p className="text-2xl leading-tight font-bold">{steps[i].title}</p><p className="mt-1 text-muted">{steps[i].text}</p></div>
+          </div>
+          <ol className="max-lg:hidden">
             {steps.map((s, n) => (
               <li key={s.title} className="relative border-t border-line">
                 <span aria-hidden="true" className="absolute -top-px left-0 h-[3px] rounded-full transition-[width] duration-700" style={{ width: n === i ? '100%' : 0, background: 'var(--spectrum)' }} />
