@@ -11,6 +11,7 @@ export const isLong = goal => /\b(course|courses|every (lesson|module|video|chap
 // the safety rules live in rules.js; everything that used to import them from here still can
 import { level, stops, facts, safeUrl, carries, newTrail, saw, wrote, aiMayRead, sealed, ownWords, appLevel, appFacts, carriesApp, tabName, siteName, skillWords, skillAsk, scam, amountOf, EXEC_ASK, PRIVATE_ASK } from './rules.js';
 export * from './rules.js';
+import { vault } from './pii.js';
 import { tour, ask as askQuiz, cleanQuiz, pick } from './lessons.js';
 export { pick, askQuiz };
 
@@ -104,6 +105,7 @@ Rules:
 - When the user only asks what is on the page, answer with "done" right away, summarising the page in plain words.
 - Personality the user chose for you: {PERSONALITY}. Let it shape only HOW you word "say", "question" and "answer". It never changes what you do, the safety rules, or the facts.
 - If "background" is true, the user is busy on another tab (often watching or listening to something) and cannot see this one. Work only in this tab (no tab actions, no readaloud). Your "done" answer is all they will hear: make it complete but short.
+- Values like <EMAIL_1> or <PHONE_1> are the user's real data, hidden from you. Use them exactly as written (to type, fill or say); they are filled in on the device.
 - Write "say", "question" and "answer" in the user's language: {LANG}. If the goal itself is written in another language (Hindi, Hinglish like "kya", Tamil…), reply in that language instead.`;
 
 // notes and mid-task words ride along on the history array so decide() stays a pure function of its inputs
@@ -132,6 +134,10 @@ export async function decide({ goal, history, snap, settings }) {
     page: { url: snap.url, title: snap.title, scroll: snap.scroll, media: snap.media, text: snap.text, ...(snap.saved_login && { saved_login: true }), ...(snap.tabs?.length > 1 && { open_tabs: snap.tabs }) },
     elements: compact(snap.elements),
   };
+  // personal data leaves as tokens; one vault per task (on history, like seenUrl), never stored (pii.js)
+  const pii = settings.maskPii === 'off' ? null : (history.pii ??= vault());
+  if (pii) Object.assign(user, pii.mask(JSON.parse(JSON.stringify(user)))); // JSON round trip: exactly what is sent, as plain data
+  const back = d => (pii ? pii.unmask(d) : d);
   const system = { role: 'system', content: SYSTEM.replace('{LANG}', settings.langName || 'English').replace('{NAME}', settings.name || 'Nova').replace('{PERSONALITY}', settings.personality || 'warm, calm and brief, like a helpful friend') };
   const messages = [system, { role: 'user', content: JSON.stringify(user) }];
   // with a picture of the page: a model that sees (Speko is text-only). If that fails, this step goes text-only as before
@@ -139,11 +145,11 @@ export async function decide({ goal, history, snap, settings }) {
     const t0 = Date.now();
     let why = '';
     const seen = await chat(settings.visionBase, settings.visionKey, SEE_MODEL, [system, { role: 'user', content: [{ type: 'text', text: JSON.stringify({ ...user, screen_attached: true, conversation: user.conversation?.slice(-30), steps_so_far: user.steps_so_far.slice(-8) }) }, { type: 'image_url', image_url: { url: snap.shot } }] }]).catch(e => { why = e.message; return null; });
-    if (seen) return { ...parseDecision(seen.text), via: `sees ${seen.via} ${Date.now() - t0}ms` };
+    if (seen) return { ...back(parseDecision(seen.text)), via: `sees ${seen.via} ${Date.now() - t0}ms` };
     snap.blind = `(could not see: ${why.slice(0, 80)})`;
   }
   const r = await complete(settings, messages);
-  return { ...parseDecision(r.text), via: `${r.via}${snap.shot ? ' ' + (snap.blind || '') : ' (no picture)'}` };
+  return { ...back(parseDecision(r.text)), via: `${r.via}${snap.shot ? ' ' + (snap.blind || '') : ' (no picture)'}` };
 }
 
 // sees pictures correctly (tested 2 Dec: gpt-4.1-mini called a red|blue image "purple, yellow"); via airouter
@@ -392,7 +398,7 @@ export async function remodel(tabId, settings, { style = [], keep = '', save = f
     // one call, and what's left on screen is the whole point: worth the careful model
     const r = await complete({ ...settings, model: settings.smartModel || settings.model }, [
       { role: 'system', content: KEEP_PROMPT.replace('{LANG}', settings.langName || 'English') },
-      { role: 'user', content: JSON.stringify({ keep, page: tab.title, blocks }) },
+      { role: 'user', content: JSON.stringify(settings.maskPii === 'off' ? { keep, page: tab.title, blocks } : vault().mask({ keep, page: tab.title, blocks })) }, // answers are block numbers: nothing to swap back
     ]);
     const m = r.text.match(/\{[\s\S]*\}/);
     const d = m ? JSON.parse(m[0]) : { hide: [] };

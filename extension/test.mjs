@@ -215,3 +215,23 @@ console.log('small talk ok');
   assert.equal(besideMedia('open wikipedia', { url: 'https://en.wikipedia.org/wiki/X' }), 'open wikipedia', 'no video: as said');
   console.log('turn-taking ok');
 }
+{ // personal data leaves as tokens and comes back for the action (pii.js)
+  const { vault, redact, luhn, verhoeff } = await import('./pii.js');
+  assert.ok(luhn('4111111111111111') && !luhn('4111111111111112'));
+  assert.ok(verhoeff('234123412346') && !verhoeff('234123412345'));
+  const v = vault();
+  const s = 'Mail riya.k@example.com or +91 98765 43210, UPI riya@okaxis, card 4111-1111-1111-1111, Aadhaar 2341 2341 2346, PAN ABCPE1234F';
+  const m = v.mask(s);
+  assert.equal(m, 'Mail <EMAIL_1> or <PHONE_1>, UPI <UPI_1>, card <CARD_1>, Aadhaar <AADHAAR_1>, PAN <PAN_1>');
+  assert.equal(v.unmask(m), s, 'round trip');
+  assert.equal(v.mask('again riya.k@example.com'), 'again <EMAIL_1>', 'same value, same token');
+  for (const keep of ['₹1,299 only', '02/12/2026', 'PIN 560001', 'card 4111 1111 1111 1112', 'Aadhaar 2341 2341 2345', 'order 1234567890123', 'step 3 of 12', 'call 12345 67890'])
+    assert.equal(v.mask(keep), keep, keep);
+  assert.equal(v.mask('1234 5678 9012 3456'), '1234 5678 9012 3456', 'no Aadhaar cut out of a longer number');
+  assert.deepEqual(v.unmask({ say: 'Typing <PHONE_1>', action: { type: 'fill', fields: [{ i: 2, value: '<EMAIL_1>' }] }, n: 3 }),
+    { say: 'Typing +91 98765 43210', action: { type: 'fill', fields: [{ i: 2, value: 'riya.k@example.com' }] }, n: 3 });
+  assert.equal(v.unmask('<EMAIL_9> stays'), '<EMAIL_9> stays', 'unknown tokens are left alone');
+  assert.deepEqual(v.mask({ a: ['x 9876543210'], b: 5, c: null }), { a: ['x <PHONE_2>'], b: 5, c: null });
+  assert.equal(redact('me: a@b.co, 9876543210'), 'me: <EMAIL>, <PHONE>');
+  console.log('pii ok');
+}
