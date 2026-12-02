@@ -1,0 +1,6 @@
+{
+  "//": "Public by design, like the site bundle: the project address and its publishable key. Never a secret or service_role key. keys.local.json (supabaseUrl, supabaseKey) or NOVELLA_SUPABASE_URL/KEY override it.",
+  "url": "https://hbyfntugpasokxpcwkcc.supabase.co",
+  "key": "sb_publishable_DbpG0k8Py1MewsP9VfRVkw_veFWEHN-",
+  "site": "https://novella-red.vercel.app"
+}

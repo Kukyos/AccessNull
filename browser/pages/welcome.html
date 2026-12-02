@@ -75,6 +75,8 @@ const choice = (key, opts, def) => el('div', { class: 'opts', role: 'radiogroup'
 const STEPS = [
   { name: 'Hello', h: 'Hi, I\'m Nova.', p: 'I live in this browser and do things for you when you ask: open things, read pages, book, fill forms, find. Let\'s set it up your way. Click, or just tell me.',
     body: () => { const i = el('input', { class: 'input', placeholder: 'What should I call you?', value: st.userName || '', 'aria-label': 'Your name' }); i.onchange = () => set({ userName: i.value.trim() }); return el('div', { class: 'field' }, i); } },
+  { name: 'Account', h: 'Have a Novella account?', p: 'Sign in with the account from the Novella website and your settings and bookmarks come with you. Optional: skip it and sign in any time from Settings.',
+    body: () => accountBox() },
   { name: 'Bring your stuff', h: 'Bring your bookmarks?', p: 'From Chrome or Edge on this computer. Only bookmarks: those browsers lock saved passwords to themselves, so I\'ll offer to save each one the next time you log in.',
     body: () => { const out = el('p', { class: 'mini' }); const imp = from => async () => { const r = await N.call('import', { from }); out.textContent = r.ok ? `Done: ${r.count} bookmark${r.count === 1 ? '' : 's'} brought over.` : r.error; };
       return el('div', {}, el('div', { class: 'opts' }, el('button', { class: 'opt', onclick: imp('chrome') }, el('b', { text: 'From Chrome' })), el('button', { class: 'opt', onclick: imp('edge') }, el('b', { text: 'From Edge' })), el('button', { class: 'opt', onclick: () => go(1) }, el('b', { text: 'Start fresh' }))), out); } },
@@ -101,6 +103,21 @@ const STEPS = [
     body: () => voiceIdWidget() },
   { name: 'Done', h: 'All set!', p: keyName('Press Alt+Shift+A') + ' or the round button to talk. Try: “Nova, play lofi on YouTube”, “book a bus to Chennai”, “make the text bigger”.', body: () => null },
 ];
+// the optional sign-in (account.js). Typed, never spoken: Nova never asks for a password out loud
+let acct = {};
+function accountBox() {
+  if (acct.available === false) return el('p', { class: 'mini', text: 'Accounts aren’t available right now. You can skip this.' });
+  if (acct.signedIn) return el('p', { class: 'mini', role: 'status', text: `Signed in as ${acct.email}. Your settings came with you: the next steps show them.` });
+  const out = el('p', { class: 'mini', role: 'alert' });
+  const email = el('input', { class: 'input', type: 'email', name: 'email', autocomplete: 'username', placeholder: 'Email', 'aria-label': 'Email' });
+  const pass = el('input', { class: 'input', type: 'password', name: 'password', autocomplete: 'current-password', placeholder: 'Password', 'aria-label': 'Password' });
+  const form = el('form', { id: 'acctform', class: 'field', style: 'flex-wrap:wrap' }, email, pass, el('button', { class: 'btn go', text: 'Sign in' }));
+  form.onsubmit = async e => { e.preventDefault(); out.textContent = 'One moment…'; const r = await N.call('account', { act: 'signin', email: email.value, password: pass.value }); pass.value = ''; out.textContent = r?.ok ? '' : r?.text || 'That didn’t work.'; };
+  const google = async () => { out.textContent = 'Finish in your web browser, then come back here.'; const r = await N.call('account', { act: 'google' }); out.textContent = r?.ok ? '' : r?.text || 'That didn’t work.'; };
+  return el('div', {}, el('div', { class: 'opts' }, el('button', { class: 'opt', onclick: google }, el('b', { text: 'Continue with Google' }), el('small', { text: 'Opens your web browser' })),
+    el('button', { class: 'opt', onclick: () => go(1) }, el('b', { text: 'Not now' }), el('small', { text: 'Novella works without one' }))), form, out);
+}
+N.call('account', { act: 'status' }).then(a => { acct = a || {}; });
 // ---------- the voice intro: a live mic visualizer, a mic picker until it hears something, then your name by voice ----------
 const ASK = 'Welcome to Nova. Could you begin by saying, my name is, and then your name?';
 const VOICE_STEP = { h: 'Welcome to Nova.', p: 'Could you begin by saying your name?' };
@@ -248,7 +265,7 @@ $('#back').onclick = () => go(-1);
 $('#skip').onclick = finish;
 // Enter = Next, except on a focused button, where Enter already clicks that button
 addEventListener('keydown', e => {
-  if (e.key !== 'Enter' || e.repeat || e.isComposing || e.target.closest?.('button')) return;
+  if (e.key !== 'Enter' || e.repeat || e.isComposing || e.target.closest?.('button') || e.target.closest?.('#acctform')) return; // the sign-in form sends itself
   if (e.target.matches?.('input[aria-label="Your name"]')) { st.userName = e.target.value.trim(); set({ userName: st.userName }); }
   e.preventDefault(); $('#next').click();
 });
@@ -259,7 +276,8 @@ get(['userName', 'theme', 'accent', 'tabLayout', 'sidebar', 'bmbar', 'startup', 
 });
 // only a choice shown on these steps redraws: anything else (a tab opening, a voice take) would wipe a half-typed name or restart enrolment
 const DRAWN = ['theme', 'accent', 'tabLayout', 'sidebar', 'bmbar', 'startup', 'wallpaper', 'vibe', 'wake'];
-N.onChange(c => { if (c.setupHeard?.newValue) return onHeard(c.setupHeard.newValue.text);
+N.onChange((c, area) => { if (area === 'account') { const was = acct.signedIn; acct = c.account?.newValue || {}; if (was !== acct.signedIn && STEPS[step]?.name === 'Account') draw(); return; }
+  if (c.setupHeard?.newValue) return onHeard(c.setupHeard.newValue.text);
   for (const k in c) st[k] = c[k].newValue; if (c.look) rig.setLook(st.look); if (DRAWN.some(k => k in c)) draw(); });
 </script>
 </body>

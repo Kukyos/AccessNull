@@ -2,7 +2,7 @@
 // stubbed browser: every AI request, message to a page, stored value, task list and spoken line is recorded and searched.
 import fs from 'node:fs'; import os from 'node:os'; import path from 'node:path'; import { spawnSync } from 'node:child_process'; import { fileURLToPath, pathToFileURL } from 'node:url';
 const only = process.argv[2], HERE = path.dirname(fileURLToPath(import.meta.url)), ROOT = process.argv[3] || path.join(HERE, '..');
-const CASES = ['summary', 'instant', 'running', 'followup', 'planner', 'poison', 'sealed', 'sealedskill', 'novoice', 'novavoice', 'gate', 'chrome', 'background'];
+const CASES = ['summary', 'instant', 'running', 'followup', 'planner', 'poison', 'sealed', 'sealedskill', 'sealedaccount', 'novoice', 'novavoice', 'gate', 'chrome', 'background'];
 if (!only || only === 'all') {
   let bad = 0;
   for (const c of CASES) { const r = spawnSync(process.execPath, [fileURLToPath(import.meta.url), c, ROOT], { encoding: 'utf8', timeout: 40000 }); if (r.status) { bad++; console.log(`${c} FAIL\n${r.stdout}${r.stderr.slice(0, 900)}`); } }
@@ -72,6 +72,7 @@ const T = {
     plan = [{ type: 'navigate', url: 'https://shop.test/' }, { type: 'done', answer: 'ok' }]; await H('please find me a place to buy shoes'); await idle(); check('she can still go elsewhere', JSON.parse(JSON.parse(ai.at(-1)).messages[1].content).steps_so_far.at(-1).result, 'opened https://shop.test/');
   },
   async sealedskill() { await T.sealed('skill'); },
+  async sealedaccount() { await T.sealed('account'); },
   async novoice() { sysVoice = false; await H('I spent 7351 on zebrajuice'); await H('how much have i spent today'); check('no voice on this computer: the numbers stay', [leaks(), said.length, /screen/.test(said[0].text), uis.some(u => /7,351/.test(u.text))], [NONE, 2, true, true]); },
   async novavoice() { await H('I spent 7351 on zebrajuice'); check('only if the user chose her voice', [said.some(s => !s.local && /7,351/.test(s.text)), { ...leaks(), cloudVoice: 0 }], [true, NONE]); },
   async gate() { // talk near her that wasn't meant for her

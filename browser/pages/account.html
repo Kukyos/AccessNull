@@ -1,0 +1,141 @@
+<!doctype html>
+<html lang="en" data-theme="mono">
+<head>
+<meta charset="utf-8">
+<title>Your account</title>
+<link rel="stylesheet" href="../theme.css">
+<link rel="stylesheet" href="common.css">
+<style>
+/* nova://account: the product site's account, signed in here (account.js). Nova's AI can't see this page (rules.js: sealed). */
+h2.display { font-size: 34px; margin: 30px 0 6px; } h2.display:first-child { margin-top: 6px; }
+.lead { margin: 0 0 16px; max-width: 64ch; }
+.form { display: grid; gap: 12px; max-width: 460px; }
+.form label { display: grid; gap: 5px; font-weight: 700; } .form .input { width: 100%; box-sizing: border-box; }
+.form fieldset { border: 1px solid var(--line); border-radius: var(--radius); padding: 10px 14px; display: grid; gap: 6px; } .form legend { font-weight: 700; padding: 0 6px; }
+.form fieldset label { display: flex; gap: 10px; font-weight: 400; align-items: center; }
+.acts { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; margin-top: 4px; }
+.or { margin: 6px 0; } a.link { color: inherit; font-weight: 700; }
+#msg { min-height: 28px; font-weight: 700; } #err { min-height: 0; font-weight: 700; color: var(--hot); }
+[hidden] { display: none !important; }
+</style>
+</head>
+<body>
+<div class="frame">
+  <nav aria-label="Sections"><h1 class="display">Account</h1><a href="#top" class="on">Account</a><a href="#details" id="navd" hidden>Your details</a><a href="#sync" id="navs" hidden>What follows you</a></nav>
+  <main>
+    <div id="msg" role="status" aria-live="polite"></div>
+    <div id="err" role="alert"></div>
+
+    <section id="out" hidden aria-labelledby="top">
+      <h2 class="display" id="top">Sign in</h2>
+      <p class="lead muted">Use the account you made on the Novella website. Optional: Novella works without one. Signed in, your Nova and look settings and your bookmarks follow you to any computer.</p>
+      <div class="card">
+        <button class="btn" id="google" type="button">Continue with Google</button>
+        <p class="muted or">This opens your web browser. Finish there, then come back.</p>
+        <p class="muted or">or use your email</p>
+        <form class="form" id="signin">
+          <label>Email <input class="input" name="email" type="email" autocomplete="username" required></label>
+          <label>Password <input class="input" name="password" type="password" autocomplete="current-password" required></label>
+          <div class="acts"><button class="btn go" id="go">Sign in</button><button class="btn" type="button" id="stop" hidden>Stop</button></div>
+        </form>
+        <p class="acts" style="margin-top:14px"><a class="link" href="#" id="signup">Create an account</a> · <a class="link" href="#" id="forgot">Forgot password</a></p>
+      </div>
+      <p class="muted" style="max-width:64ch">Never say your password out loud: type it here. Nova can't see this page.</p>
+    </section>
+
+    <section id="na" hidden><h2 class="display">Accounts</h2><p class="lead">Accounts aren't available right now. Everything else in Novella works as usual.</p></section>
+
+    <section id="in" hidden>
+      <h2 class="display">Your account</h2>
+      <div class="card"><p>Signed in as <strong id="email"></strong></p><p id="planline" hidden>Plan: <strong id="plan"></strong></p>
+        <div class="acts"><button class="btn" id="out-btn" type="button">Sign out</button><a class="link" href="#" id="web">Manage on the website</a></div>
+        <p class="muted">Signing out keeps your settings and bookmarks on this computer.</p></div>
+
+      <h2 class="display" id="details">Your details</h2>
+      <p class="lead muted">All optional. The same details as your account on the website.</p>
+      <div class="card"><form class="form" id="profile">
+        <label>Name <input class="input" name="display_name" autocomplete="name" maxlength="60"></label>
+        <label>Date of birth <input class="input" name="date_of_birth" type="date" autocomplete="bday" min="1900-01-01"></label>
+        <label>Country <select class="input" name="country"><option value="">Not set</option></select></label>
+        <label>Language for Nova <select class="input" name="language"><option value="">Not set</option></select></label>
+        <fieldset id="needs"><legend>What helps you (optional)</legend><p class="muted" style="margin:0 0 4px">Stays private: it only sets Nova up on a new computer, and her AI never sees it.</p></fieldset>
+        <div class="acts"><button class="btn go">Save details</button></div>
+      </form></div>
+
+      <h2 class="display" id="sync">What follows you</h2>
+      <p class="lead muted">Your voice print, saved passwords, spending and health, history, phone and guardian always stay on this computer.</p>
+      <div class="card">
+        <label class="switch"><input type="checkbox" id="syncSettings"><span>Nova and look settings: her name, voice, talking, theme, layout, start page, search</span></label>
+        <label class="switch"><input type="checkbox" id="syncBookmarks"><span>Bookmarks</span></label>
+        <div class="acts"><button class="btn" id="now" type="button">Sync now</button><span class="muted" id="last"></span></div>
+      </div>
+    </section>
+    <div style="height:40px"></div>
+  </main>
+</div>
+<script src="common.js"></script>
+<script>
+const CODES = 'AD AE AF AG AI AL AM AO AQ AR AS AT AU AW AX AZ BA BB BD BE BF BG BH BI BJ BL BM BN BO BQ BR BS BT BV BW BY BZ CA CC CD CF CG CH CI CK CL CM CN CO CR CU CV CW CX CY CZ DE DJ DK DM DO DZ EC EE EG EH ER ES ET FI FJ FK FM FO FR GA GB GD GE GF GG GH GI GL GM GN GP GQ GR GS GT GU GW GY HK HM HN HR HT HU ID IE IL IM IN IO IQ IR IS IT JE JM JO JP KE KG KH KI KM KN KP KR KW KY KZ LA LB LC LI LK LR LS LT LU LV LY MA MC MD ME MF MG MH MK ML MM MN MO MP MQ MR MS MT MU MV MW MX MY MZ NA NC NE NF NG NI NL NO NP NR NU NZ OM PA PE PF PG PH PK PL PM PN PR PS PT PW PY QA RE RO RS RU RW SA SB SC SD SE SG SH SI SJ SK SL SM SN SO SR SS ST SV SX SY SZ TC TD TF TG TH TJ TK TL TM TN TO TR TT TV TW TZ UA UG UM US UY UZ VA VC VE VG VI VN VU WF WS YE YT ZA ZM ZW'.split(' ');
+const LANGS = [['en-IN', 'English'], ['hi-IN', 'Hindi'], ['ta-IN', 'Tamil'], ['kn-IN', 'Kannada'], ['te-IN', 'Telugu']];
+const NEEDS = [['blind', 'I can\'t see the screen'], ['low_vision', 'I see the screen poorly'], ['limited_hands', 'Using a mouse or keyboard is hard'], ['hard_of_hearing', 'I hear poorly'], ['speech', 'Speaking clearly is hard'], ['memory_focus', 'Memory or focus is hard']];
+const A = (act, x = {}) => N.call('account', { act, ...x });
+const msg = t => { $('#msg').textContent = t || ''; }, err = t => { $('#err').textContent = t || ''; };
+const names = new Intl.DisplayNames(['en'], { type: 'region' });
+$('[name=country]').append(...CODES.map(c => [c, names.of(c) || c]).sort((a, b) => a[1].localeCompare(b[1])).map(([v, t]) => el('option', { value: v, text: t })));
+$('[name=language]').append(...LANGS.map(([v, t]) => el('option', { value: v, text: t })));
+$('#needs').append(...NEEDS.map(([v, t]) => el('label', {}, el('input', { type: 'checkbox', name: 'accessibility', value: v }), el('span', { text: t }))));
+$('[name=date_of_birth]').max = new Date(Date.now() - new Date().getTimezoneOffset() * 60000).toISOString().slice(0, 10);
+
+let st = {}, shown = null;
+async function loadProfile() {
+  const p = await A('profile');
+  if (!p) return;
+  const f = $('#profile');
+  for (const k of ['display_name', 'date_of_birth', 'country', 'language']) f.elements[k].value = p[k] || '';
+  for (const c of f.querySelectorAll('[name=accessibility]')) c.checked = (p.accessibility || []).includes(c.value);
+}
+function draw(s) {
+  st = s || {};
+  $('#na').hidden = st.available !== false;
+  $('#out').hidden = !st.available || st.signedIn;
+  $('#in').hidden = !st.signedIn; $('#navd').hidden = $('#navs').hidden = !st.signedIn;
+  $('#email').textContent = st.email || '';
+  $('#planline').hidden = !st.plan; $('#plan').textContent = st.plan || '';
+  $('#syncSettings').checked = st.syncSettings !== false; $('#syncBookmarks').checked = st.syncBookmarks !== false;
+  $('#last').textContent = st.busy === 'sync' ? 'Syncing…' : st.lastSync ? 'Last synced ' + dayOf(st.lastSync).toLowerCase() + ' at ' + clockOf(st.lastSync) : '';
+  const signing = st.busy === 'signin' || st.busy === 'google';
+  $('#go').disabled = $('#google').disabled = signing; $('#stop').hidden = st.busy !== 'google';
+  if (st.error) err(st.error);
+  if (st.signedIn && shown !== st.email) { shown = st.email; loadProfile(); }
+  if (!st.signedIn) shown = null;
+}
+A('status').then(draw);
+N.onChange((c, area) => { if (area === 'account' && c.account) draw(c.account.newValue); });
+
+$('#signin').onsubmit = async e => {
+  e.preventDefault(); err(''); msg('One moment…');
+  const f = e.target, r = await A('signin', { email: f.email.value, password: f.password.value });
+  f.password.value = '';
+  if (r?.ok) { msg('Signed in.'); N.call('speak', { text: 'You are signed in.' }); } else { msg(''); err(r?.text || 'That didn’t work. Please try again.'); }
+};
+$('#google').onclick = async () => {
+  err(''); msg('Finish signing in with Google in your web browser, then come back here.');
+  N.call('speak', { text: 'Finish signing in with Google in your web browser, then come back.' });
+  const r = await A('google');
+  if (r?.ok) { msg('Signed in.'); N.call('speak', { text: 'You are signed in.' }); } else { msg(''); err(r?.text || 'Google didn’t sign you in. Try again.'); }
+};
+$('#stop').onclick = () => A('cancel');
+const site = p => () => { if (st.site) N.call('open', { url: st.site + p, newTab: true }); return false; };
+$('#signup').onclick = site('/signup'); $('#forgot').onclick = site('/forgot-password'); $('#web').onclick = site('/account');
+$('#out-btn').onclick = async () => { if (await askYes('Sign out?', 'Your settings and bookmarks stay on this computer. They stop syncing until you sign in again.', 'Sign out')) { await A('signout'); msg('Signed out.'); } };
+$('#profile').onsubmit = async e => {
+  e.preventDefault(); err(''); msg('Saving…');
+  const f = e.target, profile = { display_name: f.display_name.value, date_of_birth: f.date_of_birth.value, country: f.country.value, language: f.language.value, accessibility: [...f.querySelectorAll('[name=accessibility]:checked')].map(c => c.value) };
+  const r = await A('profile-save', { profile });
+  if (r?.ok) msg('Saved.'); else { msg(''); err(r?.text || 'Your details weren’t saved.'); }
+};
+for (const k of ['syncSettings', 'syncBookmarks']) $('#' + k).onchange = e => set({ [k]: e.target.checked ? 'on' : 'off' });
+$('#now').onclick = async () => { err(''); const r = await A('sync'); msg(r?.ok ? 'Synced.' : ''); if (!r?.ok && r?.text) err(r.text); };
+</script>
+</body>
+</html>

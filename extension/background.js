@@ -1,6 +1,6 @@
 // AccessNull — the brain (Nova, the assistant). Lives in the service worker so a task survives page loads with no UI open.
 // Pages show a small glass pill (content.js); voice plays from an offscreen document (offscreen.js).
-import { run, activeTab, send, settle, matchLabel, needsConfirm, isEcho, look, goalLang, remodel, viewCommand, addressed, remember, unspell, STOP, isStop, politeCore, isDashboard, wantsBackground, besideMedia, stripBackground, looksLikeRequest, yesNo, smallTalk, mayRead, aiMayRead, tabName, splitConcurrent, sealed, pick, askQuiz } from './agent.js';
+import { run, activeTab, send, settle, matchLabel, needsConfirm, isEcho, look, goalLang, remodel, viewCommand, addressed, remember, unspell, STOP, isStop, politeCore, isDashboard, isNovellaAccount, wantsBackground, besideMedia, stripBackground, looksLikeRequest, yesNo, smallTalk, mayRead, aiMayRead, tabName, splitConcurrent, sealed, pick, askQuiz } from './agent.js';
 import { parseMine } from './mine.js';
 import { showcase, parseDemo, restore as demoRestore } from './showcase.js';
 
@@ -844,6 +844,7 @@ async function quick(t, onlyBrowser = false) {
     if (to) { await chrome.tabs.update(to.id, { active: true }); return reply(to.title); }
   }
   if (/^(open|show)( me)? (the |my )?downloads?( folder)?$/.test(t) && chrome.nova) return chrome.nova.openDownloads(), reply('Opening your downloads folder.');
+  if (chrome.nova?.openAccount && isNovellaAccount(t)) return chrome.nova.openAccount(), reply('Here is your Novella account.');
   if (isDashboard(t) && /\b(spent|spend|spending|cost|costs|balance|credits)\b/.test(t) && chrome.nova?.spend) {
     const s = await chrome.nova.spend();
     await chrome.nova.openDashboard('plan'); // straight to the Spending card

@@ -155,7 +155,7 @@ for (const s of ['stop', 'Stop.', 'can you stop—', 'can you be quiet?', 'Okay,
 for (const s of ['search for bus stops near me', 'find a stopwatch on amazon', 'what time does the store close'])
   assert.ok(!isStop(s), `not stop: ${s}`);
 console.log('stop phrasings ok');
-import { isDashboard } from './agent.js';
+import { isDashboard, isNovellaAccount } from './agent.js';
 for (const s of ['just open my dashboard', 'No, the dashboard to see my costs.', 'open just my dashboard', 'show me my costs', 'how much have I spent', 'open the cost dashboard', 'show my speko balance', 'open your settings'])
   assert.ok(isDashboard(s), `dashboard: ${s}`);
 for (const s of ['open my aws billing dashboard', 'search amazon for a dashboard camera', 'open youtube'])
@@ -192,6 +192,8 @@ for (const s of ['the giant panda', 'who invented dark mode', 'is there a dark m
 for (const [s, want] of [['make the text bigger', ['bigger']], ['dark mode', ['dark']], ['make it dark', ['dark']], ['i need larger text', ['bigger']], ['huge text', ['huge']], ['make it huge', ['huge']], ['huge', ['huge']], ['hide the images', ['calm']], ['can you make the text bigger', ['bigger']], ['much bigger text and dark mode', ['huge', 'dark']], ['high contrast', ['contrast']]]) D(`restyle: ${s}`, viewCommand(s)?.style, want);
 for (const s of ['show my account on amazon', 'open settings on this page', 'check my balance in paytm', 'my credits on udemy', 'open the settings of youtube']) D(`not her dashboard: ${s}`, isDashboard(s), false);
 for (const s of ['open the settings', 'show my costs in here', 'open settings in nova', 'how much have i spent']) D(`her dashboard: ${s}`, isDashboard(s), true);
+for (const s of ['open my account', 'sign in to novella', 'nova log me out of my novella account', 'show my novella profile', 'log into novella']) D(`novella account: ${s}`, isNovellaAccount(s), true);
+for (const s of ['open my account on amazon', 'sign in', 'log out', 'sign in to gmail', 'open my account in netflix', 'show my profile on github']) D(`not novella account: ${s}`, isNovellaAccount(s), false);
 for (const [s, want] of [['plan a for today', 'plan a for today'], ['double a battery', 'double a battery'], ['double o seven', 'double o seven'], ['vitamin c for skin', 'vitamin c for skin'], ['K for kite, U for umbrella, K for kite', 'kuk'], ['g double o g l e', 'google'], ['s c double o l', 'scool']]) D(`spelling: ${s}`, unspell(s).toLowerCase(), want);
 for (const [q, labels, want] of [['close', ['Close account', '×'], '×'], ['close', ['Close account', '✕'], '✕'], ['close', ['Close account'], 'Close account'], ['sign in', ['Sign in with Google', 'Sign in'], 'Sign in']]) D(`click ${q}`, matchLabel(q, labels.map((label, i) => ({ i, label })))?.label, want);
 if (dbad) { console.log(`${dbad} failed`); process.exit(1); }

@@ -148,7 +148,7 @@ export const skillAsk = (s, exists, read = []) => `${read.length ? `I read ${rea
 export const PRIVATE_ASK = "This is a private tab. Can I read it? What's on it goes to the AI service.";
 // the AI sees a private tab only once the user has said yes for that tab
 // Novella's own pages about the user (spending, health, connected apps), and the one where they write skills by hand, are never shown to the AI: no yes opens them
-export const sealed = url => /^file:.*\/pages\/(me|learn|apps|skill)\.html/i.test(url || '') || /^nova:\/\/(me|learn|apps|skill)\b/i.test(url || '');
+export const sealed = url => /^file:.*\/pages\/(me|learn|apps|skill|account)\.html/i.test(url || '') || /^nova:\/\/(me|learn|apps|skill|account)\b/i.test(url || '');
 export const aiMayRead = tab => !sealed(tab?.url) && (!tab?.private || tab.aiOk === true);
 export const tabName = t => (sealed(t?.url) ? "the user's own page" : aiMayRead(t) ? t?.title || t?.url || '' : 'private tab');
 

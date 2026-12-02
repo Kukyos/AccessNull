@@ -364,6 +364,16 @@ function closeSheets(tell = true) {
 $('scrim').onclick = () => closeSheets();
 $('look').onclick = () => ($('sheet-look').hidden ? openSheet('look') : closeSheets());
 $('gear').onclick = $('railgear').onclick = () => nova.send('open', { url: 'nova://settings' });
+// account (account.js): main sends the status only to the shell and Novella's own pages
+$('acct').onclick = () => nova.send('open', { url: 'nova://account', newTab: true });
+nova.on('storage-changed', (c, area) => {
+  if (area !== 'account' || !c.account) return;
+  const a = c.account.newValue || {}, b = $('acct'), who = a.name || a.email || '';
+  b.classList.toggle('in', !!a.signedIn);
+  b.querySelector('span').textContent = a.signedIn ? (who.trim()[0] || '?').toUpperCase() : '';
+  b.setAttribute('aria-label', a.signedIn ? `Account: signed in as ${who}` : 'Account: sign in');
+  b.title = a.signedIn ? `Signed in as ${who}` : 'Sign in to your Novella account';
+});
 $('railskills').onclick = () => nova.send('open', { url: 'nova://skills' });
 $('more-settings').onclick = e => { e.preventDefault(); closeSheets(); nova.send('open', { url: 'nova://settings#look' }); };
 nova.on('open-sheet', openSheet);

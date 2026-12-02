@@ -14,6 +14,8 @@ import * as skillsLib from './skills.js';
 import * as bookLib from './book.js';
 import * as imports from './imports.js';
 import * as mcp from './mcp.js';
+import * as accountLib from './account.js';
+import { createClient } from '@supabase/supabase-js';
 import path from 'node:path';
 import fs from 'node:fs';
 import { fileURLToPath, pathToFileURL } from 'node:url';
@@ -42,7 +44,7 @@ function resolve(url = START) {
   const name = m[1].toLowerCase();
   if (name === 'dashboard') return page('settings') + '#nova';
   if (name === 'newtab' || name === 'start') return START;
-  return ['settings', 'history', 'downloads', 'bookmarks', 'welcome', 'calibrate', 'skills', 'skill', 'me', 'learn', 'apps', 'demo'].includes(name) ? page(name) + (m[2] || '') : START;
+  return ['settings', 'history', 'downloads', 'bookmarks', 'welcome', 'calibrate', 'skills', 'skill', 'me', 'learn', 'apps', 'demo', 'account'].includes(name) ? page(name) + (m[2] || '') : START;
 }
 const isOurs = u => String(u || '').startsWith(PAGES);
 const failedUrl = u => String(u || '').startsWith(page('error')) ? new URL(u).searchParams.get('u') : null; // the address an error page stands for
@@ -957,6 +959,7 @@ globalThis.chrome = {
     book: bookOp, learn: learnOp, move: name => move(name), sysVoice: () => sysVoices !== 0, // false only once the shell has said there is no voice at all
     openDownloads: () => desktop.openPath(features.downloadDir()),
     async openDashboard(hash = 'nova') { openPage('settings', hash); },
+    async openAccount() { openPage('account'); }, // nova://account: sealed, she opens it and the user types
   },
   commands: { onCommand: event(commandListeners) },
 };
@@ -1009,6 +1012,39 @@ async function bookOp(op, ...a) {
   } catch (e) { log('book:', e.name); return { ok: false, text: /can't encrypt/.test(e.message) ? e.message : "I couldn't save that just now." }; }
 }
 function learnOp(op, x) { try { return op === 'due' ? book.due() : op === 'record' ? book.record(x) : op === 'graded' ? book.graded(x) : []; } catch (e) { log('learn:', e.name); return []; } }
+// ---------- accounts (account.js): the product site's account, signed in here. The session is sealed in account.bin ----------
+function accountConfig() {
+  let c = {}, k = {};
+  try { c = JSON.parse(fs.readFileSync(path.join(HERE, 'account.config.json'), 'utf8')); } catch {}
+  try { k = keysFile(); } catch {}
+  return { url: process.env.NOVELLA_SUPABASE_URL || k.supabaseUrl || c.url, key: process.env.NOVELLA_SUPABASE_KEY || k.supabaseKey || c.key, site: c.site || '' };
+}
+// the status names the user and their email: only the shell and Novella's own pages hear it, never websites
+let accountNow = null;
+const accountTell = st => {
+  accountNow = st;
+  for (const wc of [shell?.webContents, ...tabs.map(t => t.view.webContents)]) if (wc && !wc.isDestroyed() && (wc === shell?.webContents || isOurs(wc.getURL()))) wc.send('storage-changed', { account: { newValue: st } }, 'account');
+};
+const account = accountLib.make({
+  config: accountConfig(), createClient, fetch: (...a) => netFetch(...a), log: (...a) => log(...a),
+  file: () => path.join(app.getPath('userData'), 'account.bin'), seal: s => safeStorage.encryptString(s), open: b => safeStorage.decryptString(b), canSeal: () => safeStorage.isEncryptionAvailable(),
+  readSealed, writeSealed, local: () => areas.local, setLocal: obj => area('local').set(obj), openExternal: u => desktop.openExternal(u), tell: accountTell,
+});
+storageListeners.push((c, n) => account.changed(c, n));
+const ACCOUNT_PAGES = ['account', 'settings', 'welcome'];
+async function accountOp(m) {
+  switch (m.act) {
+    case 'status': return account.status();
+    case 'signin': return account.signIn(m.email, m.password);
+    case 'google': return account.google();
+    case 'cancel': return account.cancel();
+    case 'signout': return account.signOut();
+    case 'sync': return account.sync();
+    case 'profile': return account.profile();
+    case 'profile-save': return account.saveProfile(m.profile);
+    default: return null;
+  }
+}
 // nova://me asks for things. Only that page: every call checks who is asking
 async function meOp(m) {
   try {
@@ -1932,6 +1968,7 @@ ipcMain.handle('internal', async (e, m) => {
   const t = tabOf(e.sender);
   if (m.op === 'apps') return e.sender.getURL().split(/[?#]/)[0] === page('apps') ? appsOp(m) : null;
   if (m.op === 'me') return isMe(e.sender) ? meOp(m) : null;
+  if (m.op === 'account') return ACCOUNT_PAGES.some(n => e.sender.getURL().split(/[?#]/)[0] === page(n)) ? accountOp(m) : null;
   switch (m.op) {
     case 'get': return area(m.area === 'session' ? 'session' : 'local').get(m.keys);
     case 'set': if (m.obj && 'guardian' in m.obj) throw new Error('not allowed'); return area(m.area === 'session' ? 'session' : 'local').set(m.obj);
@@ -2119,6 +2156,9 @@ app.whenReady().then(async () => {
   else newTab(asked || (startup === 'site' && /^https?:/.test(areas.local.startupUrl || '') ? areas.local.startupUrl : START));
   if (!process.env.NOVA_QUIET && areas.local.setupDone) setTimeout(() => commandListeners.forEach(f => f('toggle-listen')), 600); // first run: the welcome page does the talking
   if (!areas.local.setupDone) shell.webContents.send('setup', true); // first run: only the welcome page, no browser around it until setup ends
+  account.start(); // a saved sign-in comes back and syncs; signed out, nothing happens
+  shell.webContents.on('did-finish-load', () => accountNow && accountTell(accountNow)); // a reloaded shell hears it again
+  if (shell.webContents.isLoading()) shell.webContents.once('did-finish-load', () => accountNow && accountTell(accountNow));
 });
 app.on('window-all-closed', () => app.quit());
 app.on('will-quit', () => { if (persistTimer) { clearTimeout(persistTimer); saveStore(); } }); // the last change before quitting isn't lost
@@ -2127,6 +2167,7 @@ app.on('will-quit', () => { if (persistTimer) { clearTimeout(persistTimer); save
 globalThis.__nova = {
   tabs: () => tabs.map(info),
   caption, // tests: what the ears would show, without a microphone
+  account: () => account.status(), // tests: signed in or not (no email in logs)
   wake: () => (wake ? 'on' : wakeMissing ? 'missing' : 'not started'),
   views: () => ({ ticker: ticker?.getVisible() ? ticker.getBounds() : null, side: side?.getVisible() ? side.getBounds() : null, page: active()?.view.getBounds() }),
   async shot(dir) {
