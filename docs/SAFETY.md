@@ -53,13 +53,25 @@ After reading one site, opening or typing into another asks, once per site per t
 | What | To | When |
 |---|---|---|
 | Speech | ElevenLabs (Scribe) | While Space is held (the default; voice ID doesn't check it). Hands-free: after her name is heard on the computer, while she works or asks, and for 10 s after. If the wake model is missing, all speech (she says so) |
-| Request, page outline, notes, memories, open tab titles | The AI service in `keys.local.json` (Speko) | Each step of a task. Values in secret boxes are replaced first |
+| Request, page outline, notes, memories, open tab titles | The AI service in `keys.local.json` (Speko) | Each step of a task. Values in secret boxes are replaced first, then personal data becomes tokens (below) |
 | Screenshot | The vision service in `keys.local.json` | `look` and "describe" |
 | What she says | ElevenLabs | Except in a private tab she wasn't let into |
 | A phone number and the words of the call | Speko (places the call with its voice agent; keeps the transcript) | Only when she phones: a question from a background task nobody answered at the computer, the guardian's second yes, a scam warning, or the `call` action. Nova reads the transcript and decides herself: only a clear yes from the caller counts |
 | Her messages and page screenshots she chooses to send | WhatsApp (Meta), through Baileys, an unofficial client | Only to the owner's own chat, only when WhatsApp is linked |
 
 On the computer only: voiceprint, saved logins, history, settings, log, phone numbers (in the encrypted settings, never in logs, traces, the model or pages), the WhatsApp login (`whatsapp.bin`, encrypted). Settings, history and log are in one encrypted file, saved logins in another.
+
+## Personal data and the AI service (`extension/pii.js`, 2 Dec 2026)
+Before a planner request leaves the computer, personal data in it becomes a token. That covers the goal, the conversation, page text, field values and earlier steps. This is pseudonymisation (GDPR Art. 4(5)), the same anonymize/deanonymize pattern as Microsoft Presidio:
+- **Found:** emails, UPI ids, Indian phone numbers, PAN, card numbers (only if the Luhn check digit is right) and Aadhaar numbers (only if the Verhoeff check digit is right). The check digits keep order numbers, prices and dates out. A number is never cut out of a longer run of digits.
+- **Swapped:** each value becomes `<EMAIL_1>`, `<PHONE_1>` and so on. The same value gets the same token for the whole task, so the model can follow it from step to step.
+- **Swapped back:** tokens in the model's reply become the real values before anything acts on them. Nova still types your real number and says your real email. The gate and the secret handover see real values.
+- **The map** lives in memory for one task (`history.pii`). It is never stored, logged or sent.
+- **Page remodel** ("keep only…") sends page blocks masked too. Its answers are block numbers, so there is nothing to swap back.
+- **On disk:** `debug.log` and `transcripts/*.txt`, the only plaintext logs, get one-way `<EMAIL>`-style redaction. The transcript inside the encrypted store keeps the real words, because Nova needs them to understand "same as before".
+- **Off switch:** `maskPii: 'off'` in settings (default on).
+- **Not covered:** names, street addresses and dates of birth (finding those needs a language model, which would mean sending them somewhere); screenshots for `look` and "describe"; speech to ElevenLabs; what Nova says aloud through ElevenLabs.
+- **Tests:** `extension/test.mjs` "pii ok"; the `pii` case in `extension/private.test.mjs` (nothing personal in any AI request, the real number reaches the page, the off switch).
 
 ## Phone, guardian and scam shield (2 Dec 2026)
 - **Scam shield** (`rules.js` `scam`): a page posing as a bank, the government or the police (its name in the address or title on a site that isn't theirs), or one using scam words ("digital arrest", "verification fee"…) gets no payment, message or booking. It is checked at every gated step and on every page of a task about money. No yes overrides it; the user can still do it by hand. A guardian, if set, gets a warning call.
