@@ -24,7 +24,7 @@ export async function getSettings() {
   for (const k in saved) if (saved[k] === '') delete saved[k];
   const { confirm } = await chrome.storage.session.get('confirm'); // "just do what I say" lasts until the browser closes
   const s = { ...file, ...saved, confirm: confirm || 'on' };
-  if ((s.tier || 'smart') === 'smart') s.model = s.smartModel || s.model; // the careful model unless the user picked Quick
+  if (s.tier === 'smart') s.model = s.smartModel || s.model; // Quick (Haiku) unless the user picked Careful; a stuck task still steps up to Sonnet (agent.js)
   s.lang ||= 'en-IN';
   s.langName = LANGS[s.lang];
   s.rate = +s.rate || 1;

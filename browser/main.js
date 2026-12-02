@@ -2110,8 +2110,8 @@ if (process.platform === 'darwin') app.whenReady().then(() => Menu.setApplicatio
   { label: 'Window', submenu: [{ role: 'minimize' }, { role: 'zoom' }, { type: 'separator' }, { role: 'front' }] }])));
 app.whenReady().then(async () => {
   Object.assign(areas.local, loadStore());
-  // 2 Dec 2026: Careful (Sonnet) became the default; profiles that had Quick saved move over once, then the user's choice sticks
-  if (!areas.local.tierMoved) { areas.local.tier = 'smart'; areas.local.tierMoved = true; persist(); }
+  // 2 Dec 2026: Careful (Sonnet) as default drained Speko in a morning (214 of 225 calls); back to Quick, every profile once, then the user's choice sticks
+  if (!areas.local.tierBack) { areas.local.tier = 'cheap'; areas.local.tierBack = true; persist(); }
   // the Notes panel used to share its key with the "read notifications" setting, which overwrote it
   if (typeof areas.local.notes === 'string' && !/^(on|off)$/.test(areas.local.notes)) { areas.local.noteText ??= areas.local.notes; delete areas.local.notes; persist(); }
   for (const ev of ['lock-screen', 'suspend']) electron.powerMonitor.on(ev, () => vault.lock()); // away from the computer: saved logins lock again
@@ -2129,7 +2129,7 @@ app.whenReady().then(async () => {
   setTimeout(() => waStart(), 5000); // a linked WhatsApp comes back by itself
   track({ action: 'app start', ok: true }); setInterval(() => track({ action: 'heartbeat', ok: true }), 60_000); // an open Novella is an active device
   // `npm run demo`: back to the settings the demo expects, keeping logins (they live in the browser profile, not here)
-  if (process.argv.includes('--demo-reset')) Object.assign(areas.local, { lang: 'en-IN', narrate: 'on', tier: 'smart', rate: '1', wake: 'on', wakeChosen: false, views: {} }), persist();
+  if (process.argv.includes('--demo-reset')) Object.assign(areas.local, { lang: 'en-IN', narrate: 'on', tier: 'cheap', rate: '1', wake: 'on', wakeChosen: false, views: {} }), persist();
   watchDownloads(session.fromPartition('persist:nova'));
   spend(); // the session's starting balance
   for (const s of [session.defaultSession, session.fromPartition('persist:nova')]) {
