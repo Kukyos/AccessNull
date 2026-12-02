@@ -4,7 +4,7 @@ import { useAuth } from '../lib/auth';
 import { freezeScroll, gsap, setMotion, useMotion, useScene } from '../lib/motion';
 
 const sections = [['/#how', 'How it works'], ['/#compare', 'Compare'], ['/#features', 'What to ask'], ['/#pricing', 'Pricing']] as const;
-const legal = [['/privacy', 'Privacy'], ['/terms', 'Terms'], ['/refunds', 'Refunds'], ['/contact', 'Contact']] as const;
+const legal = [['/privacy', 'Privacy'], ['/terms', 'Terms'], ['/refunds', 'Refunds'], ['/contact', 'Contact'], ['/status', 'Status']] as const;
 const nav = 'inline-flex min-h-11 items-center decoration-2 decoration-sun underline-offset-8 hover:underline';
 const letterHues = ['violet', '', 'rose', 'amber', 'sun', 'mint', 'sky'];
 

@@ -3,6 +3,7 @@ import { Route, Routes } from 'react-router';
 import { Layout } from './components/Layout';
 import { usePageTransition } from './components/Transition';
 import { pageY, scrollToY, useSmoothScroll } from './lib/motion';
+import { heartbeat, pageView } from './lib/telemetry';
 import { Callback, Forgot, Login, Reset, Signup } from './pages/Auth';
 import Home from './pages/Home';
 import NotFound from './pages/NotFound';
@@ -12,6 +13,7 @@ const Contact = lazy(() => import('./pages/Contact'));
 const Download = lazy(() => import('./pages/Download'));
 const Privacy = lazy(() => import('./pages/Privacy'));
 const Refunds = lazy(() => import('./pages/Refunds'));
+const Status = lazy(() => import('./pages/Status'));
 const Terms = lazy(() => import('./pages/Terms'));
 
 export default function App() {
@@ -19,6 +21,8 @@ export default function App() {
   const [location, curtain] = usePageTransition();
   const { pathname, hash, key } = location;
   const last = useRef(pathname);
+  useEffect(() => pageView(pathname), [pathname]);
+  useEffect(heartbeat, []);
 
   useEffect(() => {
     const moved = last.current !== pathname;
@@ -51,6 +55,7 @@ export default function App() {
             <Route path="/terms" element={<Terms />} />
             <Route path="/refunds" element={<Refunds />} />
             <Route path="/contact" element={<Contact />} />
+            <Route path="/status" element={<Status />} />
             <Route path="*" element={<NotFound />} />
           </Routes>
         </Suspense>

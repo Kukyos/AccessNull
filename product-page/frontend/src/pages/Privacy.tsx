@@ -23,6 +23,7 @@ export default function Privacy() {
     <tr><td>What Nova says</td><td>ElevenLabs</td><td>To turn her replies into speech.</td></tr>
     <tr><td>Your email address, your plan, and your password (stored only as a hash), if you create an account. Your name, date of birth, country and language, only if you choose to give them. If you use Google, the name, email and picture link Google shares. If you sign in to Novella: your Nova and look settings (her name, voice, theme, layout, start page, search engine) and your bookmarks, unless you turn syncing off. What helps you (for example, that you can’t see the screen), only if you choose to say: this is sensitive, is used only to set Nova up on your computers, and is never sent to the AI. Your voice print, saved passwords, spending and health, history, phone and guardian never leave your computer</td><td>Supabase (Tokyo, Japan)</td><td>To sign you in and run your account.</td></tr>
     <tr><td>Payment details, if you buy Pro</td><td>Razorpay</td><td>To take payment. Novella never sees or stores your card or UPI details.</td></tr>
+    <tr><td>Usage counts: which kind of request was made (a page load, Nova&apos;s brain, her voice, sign-in), whether it worked, how long it took, and a random ID for your computer or browser. Never the address of a page, nothing you type or say, and no account ID</td><td>Our Supabase database, shown publicly on the <Link to="/status">status page</Link></td><td>To show that Novella and this site are working. Turn it off in Novella with Settings, Privacy, “Send usage counts”.</td></tr>
   </tbody></table></div>
   <p>We don&apos;t sell your data and don&apos;t use it for advertising.</p>
 
@@ -34,7 +35,7 @@ export default function Privacy() {
 
   <h2>Changes</h2>
   <p>If this policy changes, the date at the top changes and the change is listed here.</p>
-  <ul><li>2 December 2026: you can sign in to Novella with your account. Listed the settings and bookmarks that sync, and the optional “what helps you” detail.</li><li>2 December 2026: corrected who receives your voice (ElevenLabs) and when, and listed the tab titles, notes and memories sent with a request.</li><li>1 December 2026: the browser is now called Novella. Added accounts, which are optional, and the details they can hold.</li></ul>
+  <ul><li>2 December 2026: added usage counts for the live status page.</li><li>2 December 2026: you can sign in to Novella with your account. Listed the settings and bookmarks that sync, and the optional “what helps you” detail.</li><li>2 December 2026: corrected who receives your voice (ElevenLabs) and when, and listed the tab titles, notes and memories sent with a request.</li><li>1 December 2026: the browser is now called Novella. Added accounts, which are optional, and the details they can hold.</li></ul>
 </Doc>
   );
 }

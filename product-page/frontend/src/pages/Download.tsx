@@ -7,6 +7,7 @@ import { commands, source } from '../data/source';
 import { useAuth } from '../lib/auth';
 import { detectSystem, type SystemId, systemNames } from '../lib/detectSystem';
 import { gsap, pageY, scrollToY, useMotion, useScene } from '../lib/motion';
+import { track } from '../lib/telemetry';
 
 const mine = detectSystem(navigator);
 const ids: SystemId[] = ['windows', 'linux', 'macos'];
@@ -31,7 +32,7 @@ function Share() {
   const [said, setSaid] = useState('');
   const link = `${location.origin}/download`;
   const go = () => (navigator.share ? navigator.share({ title: 'Novella', url: link }).catch(() => {}) : navigator.clipboard.writeText(link).then(() => setSaid('Link copied'), () => setSaid(link)));
-  return <><button type="button" onClick={go} className="btn btn-primary relative min-h-16! w-full text-xl">Send to my computer</button><span role="status" className="mt-2 block break-all">{said}</span><a className="link inline-flex min-h-11 items-center" href={release.url}>Download the zip anyway</a></>;
+  return <><button type="button" onClick={go} className="btn btn-primary relative min-h-16! w-full text-xl">Send to my computer</button><span role="status" className="mt-2 block break-all">{said}</span><a className="link inline-flex min-h-11 items-center" href={release.url} onClick={() => track({ action: 'download', target: release.version, ok: true })}>Download the zip anyway</a></>;
 }
 
 const Code = ({ text, label }: { text: string; label: string }) => (
@@ -128,7 +129,7 @@ export default function Download() {
           <div data-in className="relative">
             <Nova delay={700} className="absolute bottom-full left-1/2 w-56 -translate-x-1/2" />
             {!mine && !asked ? <Share /> : id === 'windows'
-              ? <a className="btn btn-primary relative min-h-16! w-full text-xl" href={release.url}>Download for Windows</a>
+              ? <a className="btn btn-primary relative min-h-16! w-full text-xl" href={release.url} onClick={() => track({ action: 'download', target: release.version, ok: true })}>Download for Windows</a>
               : <a className="btn btn-primary relative min-h-16! w-full text-xl" href="#systems" onClick={e => { e.preventDefault(); const el = document.getElementById('systems')!; scrollToY(pageY(el)); el.focus({ preventScroll: true }); }}>Get it for {systemNames[id]}</a>}
             <p className="mt-3 text-muted">{id === 'windows' ? <>{release.version}, {release.size}. Free, no account needed. <a className="link" href={release.page}>Release details</a></> : 'Runs from source. Free, no account needed.'}</p>
           </div>
