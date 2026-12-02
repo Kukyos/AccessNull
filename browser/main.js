@@ -120,6 +120,15 @@ const log = (...a) => {
   if (LOG_FILE) fs.appendFile(LOG_FILE, `${new Date().toLocaleTimeString('en-IN', { hour12: false })} ${a.map(x => typeof x === 'string' ? x : JSON.stringify(x)).join(' ')}
 `, () => {});
 };
+// a stray error in main is written down, not shown as a dialog: debug.log when building, <profile>/errors.log otherwise
+const ERR_FILE = LOG_FILE || path.join(app.getPath('userData'), 'errors.log');
+const oops = kind => e => {
+  const text = `${new Date().toISOString()} ${kind} ${e?.stack || e}\n`;
+  if (process.env.NOVA_DEBUG) console.error('[nova]', text);
+  try { fs.appendFileSync(ERR_FILE, text); } catch {}
+};
+process.on('uncaughtException', oops('uncaught'));
+process.on('unhandledRejection', oops('unhandled rejection'));
 
 // ---------- storage: chrome.storage.local in a JSON file, session in memory ----------
 // encrypted at rest with the computer's login (safeStorage: DPAPI on Windows, Keychain on macOS, the keyring on Linux): memory, history and settings are unreadable to other accounts
@@ -1642,7 +1651,8 @@ ipcMain.on('site-note', (e, n) => {
 // ponytail: a top-up mid-session would read as negative spend; clamped to 0, re-baseline on top-up if it matters.
 let sessionStart = null;
 async function spekoBalance() {
-  const r = await netFetch('https://api.speko.dev/v1/usage', { headers: { Authorization: `Bearer ${keysFile().spekoKey}` } }).catch(() => null);
+  const key = keysFile().spekoKey; if (!key) return null; // release builds carry no keys
+  const r = await netFetch('https://api.speko.dev/v1/usage', { headers: { Authorization: `Bearer ${key}` } }).catch(() => null);
   return r?.ok ? (await r.json()).balanceUsd ?? null : null;
 }
 async function spend() {
@@ -1653,7 +1663,7 @@ async function spend() {
   if (areas.local.spendDay?.date !== today) await area('local').set({ spendDay: { date: today, balance: now } });
   return { balanceUsd: now, session: Math.max(0, sessionStart.balance - now), sessionSince: sessionStart.t, today: Math.max(0, areas.local.spendDay.balance - now) };
 }
-const keysFile = () => JSON.parse(fs.readFileSync(path.join(EXT, 'keys.local.json'), 'utf8'));
+const keysFile = () => { const f = path.join(EXT, 'keys.local.json'); return fs.existsSync(f) ? JSON.parse(fs.readFileSync(f, 'utf8')) : {}; };
 ipcMain.handle('dash', (e, m) => isOurs(e.sender.getURL()) ? dashOp(m) : null);
 async function dashOp(m) {
   if (m.op === 'balance') return spend();

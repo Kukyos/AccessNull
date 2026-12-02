@@ -10,9 +10,12 @@ fs.mkdirSync(A + '/browser/node_modules', { recursive: true });
 for (const f of fs.readdirSync(R + '/browser', { withFileTypes: true })) if (f.isFile() && !skip.test(f.name)) fs.copyFileSync(`${R}/browser/${f.name}`, `${A}/browser/${f.name}`);
 fs.cpSync(R + '/browser/pages', A + '/browser/pages', { recursive: true }); // Novella's own pages (start, settings, history…)
 fs.cpSync(R + '/browser/skills', A + '/browser/skills', { recursive: true }); // the skills she ships with
-// @supabase/* + tslib + iceberg-js: accounts (account.js)
-for (const m of ['ws', 'sherpa-onnx-node', 'sherpa-onnx-win-x64', '@supabase', 'tslib', 'iceberg-js']) fs.cpSync(`${R}/browser/node_modules/${m}`, `${A}/browser/node_modules/${m}`, { recursive: true });
-const M = 'models/sherpa-onnx-kws-zipformer-gigaspeech-3.3M-2024-01-01';
+// every production dependency npm knows about (a hand-kept list missed qrcode and baileys in 0.5)
+const ls = (() => { try { return require('child_process').execSync('npm ls --omit=dev --all --parseable', { cwd: R + '/browser', encoding: 'utf8', stdio: ['ignore', 'pipe', 'ignore'] }); } catch (e) { return e.stdout || ''; } })();
+for (const p of ls.split(/\r?\n/).filter(p => p.includes('node_modules') && fs.existsSync(p))) fs.cpSync(p, `${A}/browser/${path.relative(R + '/browser', p)}`, { recursive: true });
+const missing = Object.keys(require('../package.json').dependencies).filter(d => !fs.existsSync(`${A}/browser/node_modules/${d}`));
+if (missing.length) { console.error('missing from the build (run npm install):', missing.join(', ')); process.exit(1); }
+const M ='models/sherpa-onnx-kws-zipformer-gigaspeech-3.3M-2024-01-01';
 fs.cpSync(`${R}/browser/${M}`, `${A}/browser/${M}`, { recursive: true, filter: s => !/test_wavs/.test(s) });
 if (fs.existsSync(R + '/browser/models/speaker')) fs.cpSync(R + '/browser/models/speaker', A + '/browser/models/speaker', { recursive: true }); // voice ID
 if (fs.existsSync(R + '/browser/models/vad')) fs.cpSync(R + '/browser/models/vad', A + '/browser/models/vad', { recursive: true }); // calibrated hearing
