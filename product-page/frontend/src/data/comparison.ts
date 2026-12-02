@@ -101,7 +101,7 @@ export const measures: Measure[] = [
       { id: 'opera', value: 146, text: '146 MB', source: 'https://www.opera.com/download' },
       { id: 'brave', value: 173, text: '173 MB', source: 'https://github.com/brave/brave-browser/releases/tag/v1.100.59' },
       { id: 'chrome', value: 176, text: '176 MB', source: 'https://chromeenterprise.google/download/' },
-      { id: 'novella', value: 211, text: '211 MB', source: release.page },
+      { id: 'novella', value: parseInt(release.size), text: release.size, source: release.page },
       { id: 'edge', value: 295, text: '295 MB', source: 'https://www.microsoft.com/en-us/edge/business/download' },
     ],
   },
