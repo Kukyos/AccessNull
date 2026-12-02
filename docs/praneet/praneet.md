@@ -386,6 +386,12 @@ Into main at `abd3668` (Armaan's Vivaldi import, hold Space to talk, Careful by 
 - **Not checked:** a real WhatsApp round trip with a guardian; the app itself (no Electron run).
 - **Changed behaviour:** a guardian can only be set, changed or removed with WhatsApp linked. A guardian saved before this, with WhatsApp unlinked, can't be removed until WhatsApp is linked. Linked to the user's own WhatsApp, the guardian sees the messages come from the user's number.
 
+### Personal data hidden from the AI (branch `security`, 2 Dec 2026)
+- **What:** before a planner request leaves the computer, emails, phone numbers, UPI ids, PAN, card numbers (Luhn-checked) and Aadhaar numbers (Verhoeff-checked) become tokens like `<EMAIL_1>`. Tokens in the reply become real values again before Nova acts, so she still types and says the real thing. The plaintext `debug.log` and `transcripts/*.txt` are redacted one-way. Details in SAFETY "Personal data and the AI service".
+- **Files:** new `extension/pii.js`; `extension/agent.js` (`decide`, `SYSTEM` line, remodel call); `browser/main.js` (log writers).
+- **Checked:** `extension/test.mjs` ("pii ok", new), `extension/private.test.mjs` (new `pii` case, all others still pass), `node --check` on every extension file and `browser/main.js`.
+- **Not checked:** a live Electron run with a real model (does it keep tokens intact when typing?); `test.html` (content.js unchanged).
+
 ## Open
 - **Decisions:** two-word "PIN code" boxes; whether "stop everything" cancels timers; whether GPT-4.1 mini stays as backup and for screenshots.
 - **Not tested:** Windows, macOS, live voice and AI, a real saved login, a real store install.

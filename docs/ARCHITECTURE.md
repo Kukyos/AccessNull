@@ -97,6 +97,7 @@ The policy, its four levels and the known limits: [SAFETY.md](SAFETY.md).
 
 - **Gate in code** (`rules.js`): every step has a level (free, ask, always, never) from the element's name, the kind of step and the address. `risky: true` from the model can raise it, never lower it.
 - **Secrets**: `content.isSecret` refuses typing into password / card / CVV / OTP fields, whatever the model asks.
+- **Personal data** (`pii.js`): `decide()` masks the whole request with a per-task `vault()` kept on `history.pii` (memory only), then unmasks the parsed decision. The AI sees `<EMAIL_1>`; the page gets the real value. `redact()` (one-way) scrubs `debug.log` and `transcripts/*.txt` in main.js. See SAFETY "Personal data and the AI service".
 - **Stop**: saying "stop" (also "ruko", "bas"), Esc, or the Stop button aborts the loop and cuts the voice.
 - **Echo guard** (`isEcho`): the mic hears AccessNull's own voice. While a confirmation is waiting, anything heard during or within 1.2 s after its speech is discarded, so an echoed question can never count as "yes". Otherwise, phrases that mostly repeat its last line are dropped. "Stop" always gets through.
 - **A "no" ends the task.** The agent never re-asks the same irreversible step in another form.

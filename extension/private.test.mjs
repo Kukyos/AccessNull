@@ -2,7 +2,7 @@
 // stubbed browser: every AI request, message to a page, stored value, task list and spoken line is recorded and searched.
 import fs from 'node:fs'; import os from 'node:os'; import path from 'node:path'; import { spawnSync } from 'node:child_process'; import { fileURLToPath, pathToFileURL } from 'node:url';
 const only = process.argv[2], HERE = path.dirname(fileURLToPath(import.meta.url)), ROOT = process.argv[3] || path.join(HERE, '..');
-const CASES = ['summary', 'instant', 'running', 'followup', 'planner', 'poison', 'sealed', 'sealedskill', 'sealedaccount', 'novoice', 'novavoice', 'gate', 'chrome', 'background'];
+const CASES = ['summary', 'instant', 'running', 'followup', 'planner', 'poison', 'sealed', 'sealedskill', 'sealedaccount', 'novoice', 'novavoice', 'gate', 'chrome', 'background', 'pii'];
 if (!only || only === 'all') {
   let bad = 0;
   for (const c of CASES) { const r = spawnSync(process.execPath, [fileURLToPath(import.meta.url), c, ROOT], { encoding: 'utf8', timeout: 40000 }); if (r.status) { bad++; console.log(`${c} FAIL\n${r.stdout}${r.stderr.slice(0, 900)}`); } }
@@ -13,7 +13,7 @@ const sleep = ms => new Promise(r => setTimeout(r, ms));
 const { make } = await import(pathToFileURL(path.join(ROOT, 'browser/book.js')).href);
 const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'novella-priv-')); process.on('exit', () => fs.rmSync(dir, { recursive: true, force: true }));
 const book = make({ file: () => path.join(dir, 'me.bin'), seal: s => Buffer.from(s).map(v => v ^ 90), open: b => Buffer.from(b).map(v => v ^ 90).toString() });
-const ai = [], toPages = [], stored = [], uis = [], taskLists = [], said = [], L = []; let plan = [], snaps = 0, acts = [], sysVoice = true;
+const ai = [], toPages = [], stored = [], uis = [], taskLists = [], said = [], L = []; let plan = [], page = { text: 'SNAPSHOT-TEXT', elements: [] }, snaps = 0, acts = [], sysVoice = true;
 let store = only === 'novavoice' ? { meVoice: 'nova' } : {}, sess = {};
 const tab = { id: 1, url: 'https://shop.test/a', title: 'a shop', active: true, status: 'complete', windowId: 1 };
 const ar = (o, n) => ({ get: async k => structuredClone(o), set: async x => { stored.push([n, structuredClone(x)]); Object.assign(o, x); } });
@@ -21,7 +21,7 @@ globalThis.self = globalThis;
 globalThis.chrome = { runtime: { getURL: p => 'ext:' + p, onMessage: { addListener: f => L.push(f) }, getPlatformInfo() {}, openOptionsPage() {}, sendMessage: async m => { if (m.type === 'tasks') taskLists.push(m.tasks); if (m.type === 'ui') uis.push(m.ui); if (m.type === 'speak') said.push({ text: m.text, local: !!m.settings.localVoice }); } },
   storage: { local: ar(store, 'local'), session: ar(sess, 'session'), onChanged: { addListener() {} } }, offscreen: { hasDocument: async () => true, createDocument: async () => {} }, action: { onClicked: { addListener() {} } }, commands: { onCommand: { addListener() {} } }, scripting: { executeScript: async () => {} },
   tabs: { query: async () => [tab], get: async () => tab, create: async () => ({ id: 2, url: 'https://b.test/', title: 'b', status: 'complete' }), update: async () => tab, remove: async () => {}, captureVisibleTab: async () => { acts.push('shot'); return 'data:,'; },
-    sendMessage: async (_i, m) => { toPages.push(m); if (m.type === 'snapshot') { snaps++; return { url: tab.url, title: tab.title, scroll: {}, text: 'SNAPSHOT-TEXT', elements: [] }; } if (m.type === 'act') { acts.push(m.action.type); return { ok: true, did: 'x', text: 'SNAPSHOT-TEXT' }; } return null; } },
+    sendMessage: async (_i, m) => { toPages.push(m); if (m.type === 'snapshot') { snaps++; return { url: tab.url, title: tab.title, scroll: {}, ...structuredClone(page) }; } if (m.type === 'act') { acts.push(m.action.type); return { ok: true, did: 'x', text: 'SNAPSHOT-TEXT' }; } return null; } },
   ...(only !== 'chrome' && { nova: { sysVoice: () => sysVoice, skills: { list: () => [], get: () => null }, book: async (op, ...a) => { try { return op === 'add' ? book.add(a[0]) : op === 'undo' ? book.undo() : op === 'goal' ? book.goal(...a) : op === 'strip' ? book.strip(...a) : op === 'ask' ? book.ask(...a) : op === 'insights' ? book.sayInsights() : op === 'briefing' ? book.briefing() : op === 'summary' ? { ok: true, data: book.summary() } : op === 'passport' ? { ok: true, data: book.passportFor() } : { ok: true, text: 'Here is your page.' }; } catch (e) { return { ok: false, text: e.message }; } } } }) };
 globalThis.fetch = async (u, o) => { if (String(u).startsWith('ext:')) return { json: async () => ({ apiKey: 'k', apiBase: 'http://s', wake: 'off', narrate: 'off' }) }; ai.push(o.body); await sleep(30); const a = plan.shift() || { type: 'done', answer: 'ok' }; return { ok: true, headers: { get: () => null }, json: async () => ({ choices: [{ message: { content: JSON.stringify({ say: '', action: a }) } }] }) }; };
 await import(pathToFileURL(path.join(ROOT, 'extension/background.js')).href);
@@ -31,6 +31,17 @@ const VALUES = /7351|7,351|zebrajuice|4242|4,242/;
 const leaks = () => ({ ai: ai.filter(b => VALUES.test(b)).length, pages: toPages.filter(m => VALUES.test(JSON.stringify(m))).length, stored: stored.filter(s => VALUES.test(JSON.stringify(s))).length, tasks: taskLists.filter(t => VALUES.test(JSON.stringify(t))).length, cloudVoice: said.filter(s => !s.local && VALUES.test(s.text)).length });
 const NONE = { ai: 0, pages: 0, stored: 0, tasks: 0, cloudVoice: 0 };
 const T = {
+  async pii() { // personal data on the page reaches the AI only as tokens, and the real value comes back for the action (pii.js)
+    page = { text: 'Signed in as riya.k@example.com, call 98765 43210, card 4111 1111 1111 1111', elements: [{ i: 1, tag: 'input', type: 'email', label: 'Email', value: 'riya.k@example.com' }, { i: 2, tag: 'input', type: 'tel', label: 'Phone', value: '' }] };
+    plan = [{ type: 'type', i: 2, text: '<PHONE_1>' }, { type: 'done', answer: 'Your email is <EMAIL_1>.' }];
+    await H('put my phone number in please'); await idle();
+    const REAL = /riya\.k@example\.com|98765 43210|4111 1111/;
+    check('the AI saw tokens, never the values', [ai.length >= 2, ai.some(b => REAL.test(b)), ai.every(b => /<EMAIL_1>/.test(b))], [true, false, true]);
+    check('the action got the real number', toPages.filter(m => m.type === 'act').map(m => m.action.text), ['98765 43210']);
+    check('the answer is said with the real email', said.some(s => s.text === 'Your email is riya.k@example.com.'), true);
+    const n = ai.length; store.maskPii = 'off'; plan = [{ type: 'done', answer: 'ok' }]; await H('find shoes on the shop please'); await idle();
+    check('kill switch: sent as-is', [ai.length > n, REAL.test(ai.slice(n).join(''))], [true, true]);
+  },
   async summary() {
     book.add([{ kind: 'spend', n: 7351, what: 'zebrajuice' }]); const steps = () => JSON.parse(JSON.parse(ai.at(-1)).messages[1].content).steps_so_far.at(-1).result;
     const ask = async (op, yes, n = 1) => { plan = [...Array(n).fill({ type: 'book', op }), { type: 'done', answer: 'ok' }]; await H('how was my week please'); for (let i = 0; i < 40 && !A.state().pending; i++) await sleep(50); const p = A.state().pending; await H(yes ? 'yes' : 'no'); await idle(); return p; };

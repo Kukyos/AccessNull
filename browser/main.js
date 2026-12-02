@@ -116,10 +116,13 @@ function skillOp(wc, m) {
   if (r.ok && old) { const now = made(name)?.triggers || [], gone = old.triggers.filter(w => !now.includes(w)); if (gone.length) area('local').set({ triggers: (areas.local.triggers || []).filter(t => !(t.skill === name && gone.includes(t.when))) }); }
   return { ...r, name };
 }
+// plaintext logs on disk carry tokens, never personal data (extension/pii.js); until it loads, nothing personal has been said yet
+let redact = s => s;
+import(pathToFileURL(path.join(EXT, 'pii.js')).href).then(m => { redact = m.redact; });
 const LOG_FILE = process.argv.includes('--building') && !process.env.NOVA_PROFILE ? path.join(app.getPath('userData'), 'debug.log') : null;
 const log = (...a) => {
   if (process.env.NOVA_DEBUG) console.log('[nova]', ...a);
-  if (LOG_FILE) fs.appendFile(LOG_FILE, `${new Date().toLocaleTimeString('en-IN', { hour12: false })} ${a.map(x => typeof x === 'string' ? x : JSON.stringify(x)).join(' ')}
+  if (LOG_FILE) fs.appendFile(LOG_FILE, `${new Date().toLocaleTimeString('en-IN', { hour12: false })} ${redact(a.map(x => typeof x === 'string' ? x : JSON.stringify(x)).join(' '))}
 `, () => {});
 };
 // a stray error in main is written down, not shown as a dialog: debug.log when building, <profile>/errors.log otherwise
@@ -312,7 +315,7 @@ function transcriptToDisk(change) {
   txWritten = fresh.at(-1).t;
   const dir = path.join(app.getPath('userData'), 'transcripts');
   fs.mkdirSync(dir, { recursive: true });
-  const lines = fresh.map(e => `${new Date(e.t * 1000).toLocaleTimeString('en-IN', { hour12: false })}  ${(e.kind === 'log' ? e.level : e.kind).padEnd(6)} ${e.text || e.goal || ''}`);
+  const lines = fresh.map(e => `${new Date(e.t * 1000).toLocaleTimeString('en-IN', { hour12: false })}  ${(e.kind === 'log' ? e.level : e.kind).padEnd(6)} ${redact(e.text || e.goal || '')}`);
   fs.appendFileSync(path.join(dir, `${new Date().toISOString().slice(0, 10)}.txt`), lines.join('\n') + '\n');
 }
 
