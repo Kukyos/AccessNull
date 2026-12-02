@@ -317,6 +317,9 @@
             : f.option != null && el.tagName === 'SELECT' ? g.show(el) : f.text ? g.write(el, f.text, setValue) : false);
           if (!shown) { el.scrollIntoView({ block: 'center', behavior: 'instant' }); flash(el); }
           if (f.check != null) {
+            // only a real box gets ticked: a "Terms & Conditions" link opens a popup, and closing it cleared the form (BMS, 2 Dec)
+            const box = /^(checkbox|radio)$/.test(el.type) || /^(checkbox|radio|switch|menuitemcheckbox)$/.test(el.getAttribute('role') || '') || el.hasAttribute('aria-checked');
+            if (!box) { failed.push(`"${labelFor(el)}" is not a checkbox (a link or button), so nothing was ticked; don't click it unless the page needs it`); continue; }
             if ((el.checked ?? el.getAttribute('aria-checked') === 'true') !== !!f.check) el.click(); // a drawn checkbox says so in aria-checked
           } else if (f.option != null && el.tagName === 'SELECT') {
             const opt = [...el.options].find(o => clean(o.text).toLowerCase().includes(String(f.option).toLowerCase()));
