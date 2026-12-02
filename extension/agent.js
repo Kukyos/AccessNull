@@ -826,14 +826,16 @@ export async function run(goal, settings, io) {
         return io.say("Okay, I've stopped there. Nothing was submitted.", { wait: true });
       }
       if (toSite) trail.ok.add(toSite);
-      // guardian: money, sending, deleting and booking need a second yes, from the person the user chose, by phone. Built only
+      // guardian: money, sending, deleting and booking need a second yes, from the person the user chose, on WhatsApp. Built only
       // from facts (the site's address, the button's name, the amount the page shows), never the model's words.
       const g = lvl === 'always' && onPage ? await phone?.who('guardian') : '';
       if (g) {
         const amt = amountOf(el?.label, snap.text);
-        io.say(`Let me check with ${g} first. I'm calling them now.`);
-        io.log('think', `Calling ${g} for a second yes.`);
-        const r = await phone.ask('guardian', `Hello ${g}, this is Nova. ${settings.userName || 'Your family member'} wants me to ${facts(a, el, snap.url)}${amt ? `. The page shows ${amt} rupees` : ''}. Should I go ahead?`);
+        io.say(`Let me check with ${g} first. I've sent them a WhatsApp message.`);
+        io.log('think', `Asking ${g} on WhatsApp for a second yes.`);
+        const stop = new AbortController(), watch = setInterval(() => io.aborted() && stop.abort(), 1000); // Stop also ends the wait
+        const r = await phone.ask('guardian', `Hello ${g}, this is Nova. ${settings.userName || 'Your family member'} wants me to ${facts(a, el, snap.url)}${amt ? `. The page shows ${amt} rupees` : ''}. Should I go ahead?`, stop.signal)
+          .finally(() => clearInterval(watch));
         if (io.aborted()) return io.log('stop', 'Stopped.');
         if (!r.ok) {
           await send(tab.id, { type: 'clearMarks' }).catch(() => {});

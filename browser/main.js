@@ -30,6 +30,7 @@ import { pageItems, tabItems, linkItems } from './menus.js';
 import { parse, dotCom, suggest } from './omnibox.js';
 import { readSealed, writeSealed } from './safefile.js';
 import { createUsage, actionForUrl } from './usage.js';
+import { yesNo } from '../extension/rules.js';
 
 const HERE = path.dirname(fileURLToPath(import.meta.url));
 const EXT = path.join(HERE, '..', 'extension');
@@ -150,14 +151,16 @@ const phoneKeys = () => { let k = {}; try { k = keysFile(); } catch {} return pr
 const phoneOf = role => (role === 'guardian' ? areas.local.guardian?.phone : areas.local.phone) || '';
 const phoneCall = (role, text, listen, signal) => phoneLib.call({ keys: phoneKeys(), to: phoneOf(role), text, lang: areas.local.lang, listen, signal, log: t => log('phone', role, t) });
 // WhatsApp (whatsapp-worker.js, a process of its own): linked by scanning a QR code, its login sealed in whatsapp.bin, and it
-// talks to one person, the owner (the "Your phone" number). Messages from them go to the brain as a chat; Nova's go back.
+// talks to the owner (the "Your phone" number): messages from them go to the brain as a chat; Nova's go back. It also writes
+// to the guardian for a second yes, and hands back only their replies, as answers (waAskGuardian), never as commands.
 const WA_FILE = () => path.join(app.getPath('userData'), 'whatsapp.bin');
-const wa = { proc: null, status: 'off', qr: '', why: '', self: false, waits: new Map(), n: 0 };
+const wa = { proc: null, status: 'off', qr: '', why: '', self: false, waits: new Map(), n: 0, guardianReply: null };
+const guardianDigits = () => String(areas.local.guardian?.phone || '').replace(/\D/g, '');
 function waStart(link = false) {
   if (wa.proc) return true;
   if (process.env.NOVA_WA_FAKE) { // tests: a pretend WhatsApp that keeps what Nova sends (__waSent) and lets the test write to her (__waReceive)
-    globalThis.__waSent = []; globalThis.__waReceive = text => toBrain({ type: 'chat', text });
-    wa.proc = { kill() {}, postMessage: m => { if (m.type !== 'send') return; globalThis.__waSent.push({ text: m.text, image: m.image.length }); setTimeout(() => { wa.waits.get(m.id)?.({ ok: true }); wa.waits.delete(m.id); }, 10); } };
+    globalThis.__waSent = []; globalThis.__waReceive = text => toBrain({ type: 'chat', text }); globalThis.__waGuardian = text => wa.guardianReply?.(text);
+    wa.proc = { kill() {}, postMessage: m => { if (m.type !== 'send') return; globalThis.__waSent.push({ text: m.text, image: m.image.length, to: m.to || 'me' }); setTimeout(() => { wa.waits.get(m.id)?.({ ok: true }); wa.waits.delete(m.id); }, 10); } };
     return (wa.status = 'ready'), true;
   }
   const owner = String(areas.local.phone || '').replace(/\D/g, ''), r = readSealed(WA_FILE(), b => safeStorage.decryptString(b));
@@ -170,10 +173,11 @@ function waStart(link = false) {
     else if (m.type === 'ready') { Object.assign(wa, { qr: '', status: 'ready', self: !!m.self }); log('whatsapp', 'linked'); }
     else if (m.type === 'closed') { log('whatsapp', m.why); Object.assign(wa, { status: m.loggedOut ? 'off' : 'reconnecting', why: m.why }); if (m.loggedOut) { wa.proc?.kill(); fs.rmSync(WA_FILE(), { force: true }); } }
     else if (m.type === 'message') toBrain({ type: 'chat', text: m.text });
+    else if (m.type === 'guardian') wa.guardianReply?.(m.text); // heard only while Nova is waiting for their answer
     else if (m.type === 'sent') { wa.waits.get(m.id)?.(m); wa.waits.delete(m.id); }
   });
   wa.proc.on('exit', () => { wa.proc = null; if (wa.status !== 'off') Object.assign(wa, { status: 'off', why: 'stopped' }); });
-  wa.proc.postMessage({ type: 'start', state: r.data ? JSON.stringify(r.data) : '', owner });
+  wa.proc.postMessage({ type: 'start', state: r.data ? JSON.stringify(r.data) : '', owner, guardian: guardianDigits() });
   return true;
 }
 // a hidden tab (a background errand's) paints nothing, so a capture of it is empty: shown for a moment, under the active tab
@@ -198,28 +202,58 @@ async function snapHidden(t) {
   }
   finally { if (t.id !== activeId) t.view.setVisible(false); }
 }
-// a message to the owner; with tabId, a picture of that tab goes with it (a payment QR, what's on the page)
-async function waSend(text, tabId) {
+// a message to the owner (to 'guardian': to the guardian); with tabId, a picture of that tab goes with it (a payment QR, what's on the page)
+async function waSend(text, tabId, to) {
   if (wa.status !== 'ready') return { ok: false, why: 'WhatsApp is not linked' };
   const t = tabId != null ? tabs.find(x => x.id === tabId) : null;
   const image = t ? (await snapHidden(t)).toPNG().toString('base64') : '';
   const id = ++wa.n;
   return new Promise(res => {
     wa.waits.set(id, res);
-    wa.proc.postMessage({ type: 'send', id, text: String(text || '').slice(0, 1000), image });
+    wa.proc.postMessage({ type: 'send', id, text: String(text || '').slice(0, 1000), image, ...(to === 'guardian' && { to }) });
     setTimeout(() => wa.waits.delete(id) && res({ ok: false, why: 'timed out' }), 30000);
   });
 }
-// Changing or removing a guardian needs the guardian's own yes, by phone: otherwise a scammer on the line just tells the user to remove them
+const guardianReady = () => wa.status === 'ready' && /^\d{8,15}$/.test(guardianDigits());
+// The guardian's second yes, on WhatsApp: Nova's question goes to their chat and only their own reply counts (yesNo decides,
+// never a model). Unclear: asked once more. A no, no reply in 10 minutes, or anything but a clear yes is a no.
+// One question at a time: a second ask while one is open is a no, so a reply can never be taken for the wrong question.
+const GUARDIAN_WAIT = 10 * 60000;
+async function waAskGuardian(text, signal) {
+  if (!guardianReady()) return { ok: false, why: 'WhatsApp is not linked' };
+  if (wa.guardianReply) return { ok: false, why: 'they are already answering another question' };
+  let done;
+  const answer = new Promise(res => { done = res; });
+  let again = true;
+  wa.guardianReply = heard => { // set before sending, so a quick reply isn't missed
+    const yn = yesNo(heard);
+    if (yn === null && again) { again = false; waSend('Nova: Sorry, I need a clear answer. Please reply just yes or no.', null, 'guardian'); return; }
+    done({ ok: yn === true, heard, why: yn === true ? 'yes' : yn === false ? 'they said no' : 'not a clear yes' });
+  };
+  const stop = () => done({ ok: false, why: 'answered at the computer' });
+  signal?.addEventListener('abort', stop);
+  const timer = setTimeout(() => done({ ok: false, why: 'no reply in 10 minutes' }), GUARDIAN_WAIT);
+  const sent = await waSend(`Nova: ${text} Please reply yes or no.`, null, 'guardian');
+  if (!sent.ok) done({ ok: false, why: `couldn't message them (${sent.why})` });
+  const r = await answer;
+  clearTimeout(timer); signal?.removeEventListener('abort', stop); wa.guardianReply = null;
+  log('whatsapp', 'guardian:', r.why);
+  return r;
+}
+// Changing or removing a guardian needs the guardian's own yes, on WhatsApp: otherwise a scammer on the line just tells the user
+// to remove them. So with a guardian set and WhatsApp unlinked, nothing changes (unlinking must not be the way round it).
 async function setGuardian(next) {
   const cur = areas.local.guardian, name = String(next?.name || '').trim().slice(0, 30), phone = String(next?.phone || '').replace(/[\s()-]/g, '');
   if (next && !/^\+\d{8,15}$/.test(phone)) return { ok: false, why: 'Use the full number with the country code, like +91 98765 43210.' };
-  if (next && !phoneLib.ready(phoneKeys(), phone)) return { ok: false, why: 'The phone line is not set up yet (spekoKey in keys.local.json).' };
-  if (phoneLib.ready(phoneKeys(), cur?.phone)) {
-    const r = await phoneCall('guardian', `Hello ${cur.name || ''}, this is Nova. Someone on ${areas.local.userName || 'your family member'}'s computer wants to ${next ? `make ${name || 'someone else'} their guardian instead of you` : 'remove you as their guardian'}. Should I allow it?`, true);
+  if (next && phone.replace(/\D/g, '') === String(areas.local.phone || '').replace(/\D/g, '')) return { ok: false, why: 'The guardian needs a number of their own, not yours.' };
+  if ((next || cur?.phone) && wa.status !== 'ready') return { ok: false, why: 'Link WhatsApp first (above): Nova asks the guardian there.' };
+  if (cur?.phone) {
+    const r = await waAskGuardian(`Hello ${cur.name || ''}, this is Nova. Someone on ${areas.local.userName || 'your family member'}'s computer wants to ${next ? `make ${name || 'someone else'} their guardian instead of you` : 'remove you as their guardian'}. Should I allow it?`);
     if (!r.ok) return { ok: false, why: `${cur.name || 'The guardian'} didn't say yes (${r.why}), so nothing changed.` };
   }
   await area('local').set({ guardian: next ? { name: name || 'your guardian', phone } : null });
+  wa.proc?.postMessage({ type: 'guardian', guardian: guardianDigits() });
+  if (next) waSend(`Nova: Hello ${name || ''}, this is Nova, the assistant in ${areas.local.userName || 'your family member'}'s Novella browser. They have made you their guardian: before I pay, send or book anything for them, I'll ask you here first.`, null, 'guardian');
   return { ok: true };
 }
 const storageListeners = [];
@@ -893,11 +927,12 @@ globalThis.chrome = {
   action: { onClicked: event(clickListeners) },
   // what only a browser can do for her: real key presses, true full screen, her own dashboard
   nova: {
-    // Nova on the phone (phone.js): the user's own mobile for questions while they're away, a guardian's for a second yes
+    // Nova on the phone: the user's own mobile is called (phone.js) for questions while they're away; the guardian is asked
+    // for a second yes, and warned of scams, on WhatsApp (waAskGuardian)
     phone: {
-      who: role => phoneLib.ready(phoneKeys(), phoneOf(role)) ? (role === 'guardian' ? areas.local.guardian?.name || 'your guardian' : 'you') : '',
-      ask: (role, text, signal) => phoneCall(role, text, true, signal),
-      warn: text => phoneCall('guardian', text, false),
+      who: role => role === 'guardian' ? (guardianReady() ? areas.local.guardian?.name || 'your guardian' : '') : phoneLib.ready(phoneKeys(), phoneOf(role)) ? 'you' : '',
+      ask: (role, text, signal) => role === 'guardian' ? waAskGuardian(text, signal) : phoneCall(role, text, true, signal),
+      warn: text => waSend(`Nova: ${text}`, null, 'guardian'),
       tell: text => phoneCall('me', text, false),
       away: () => ['idle', 'locked'].includes(electron.powerMonitor.getSystemIdleState(120)), // no keys or mouse for 2 minutes, or the screen is locked
     },
@@ -2023,7 +2058,8 @@ ipcMain.handle('internal', async (e, m) => {
     case 'wa-status': return { status: wa.status, qr: wa.qr, why: wa.why, self: wa.self };
     case 'wa-unlink': { if (wa.proc) wa.proc.postMessage({ type: 'unlink' }); else fs.rmSync(WA_FILE(), { force: true }); wa.status = 'off'; return true; }
     case 'wa-test': return waSend('Hello from Nova. WhatsApp works.');
-    case 'phone-test': return phoneCall(m.role === 'guardian' ? 'guardian' : 'me', `Hello, this is Nova. This is a test call. If you can hear me, say yes.`, true);
+    case 'phone-test': return phoneCall('me', `Hello, this is Nova. This is a test call. If you can hear me, say yes.`, true);
+    case 'guardian-test': return waAskGuardian('Hello, this is Nova. This is a test message, to check I can reach you.');
     case 'open': return m.newTab ? newTab(m.url, { activate: !m.background, opener: m.background ? t : null }) && true : (t ? (t.view.webContents.loadURL(resolve(m.url)), true) : false);
     case 'say': return toBrain({ type: 'heard', text: String(m.text || '').slice(0, 500), typed: true });
     case 'tasks': return toBrain({ type: 'getTasks' });

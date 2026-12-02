@@ -379,6 +379,13 @@ Into main at `abd3668` (Armaan's Vivaldi import, hold Space to talk, Careful by 
 - **To do by hand:** add `http://127.0.0.1:*/**` under Auth → URL configuration in the Supabase dashboard.
 - **Local note:** the hosted project pins PostgREST v17.1, which no registry has; for the local stack, move `supabase/.temp/rest-version` aside while running `supabase start`, then put it back.
 
+### Guardian asked on WhatsApp, not called (branch `main`, 2 Dec 2026)
+- **What:** the guardian's second yes (pay, send, delete, book), the scam warning, and the yes to change or remove the guardian now go to the guardian's WhatsApp instead of a Speko phone call. They reply yes or no; `yesNo` decides. An unclear reply is asked once more; a no, no reply in 10 minutes, or Stop is a no. Only one guardian question is open at a time. The user's own phone calls (background questions, `call`) are unchanged.
+- **Files:** `browser/whatsapp-worker.js` (sends to the guardian on `to: 'guardian'`; `fromNumber` passes on only the guardian's own one-to-one replies, as `guardian` messages, never to the brain), `browser/main.js` (`waAskGuardian`, `chrome.nova.phone` routes guardian there, `setGuardian` needs WhatsApp linked and says hello to a new guardian, `guardian-test`), `extension/agent.js` (wording, Stop ends the wait), `pages/settings.html` (text, "Test message"), `docs/SAFETY.md`.
+- **Checked:** `whatsapp.test.mjs` (new `fromNumber` cases), a node run of `waAskGuardian` against a fake WhatsApp (yes, no, unclear then yes, unclear twice, timeout, Stop, two at once, unlinked), all browser and extension tests.
+- **Not checked:** a real WhatsApp round trip with a guardian; the app itself (no Electron run).
+- **Changed behaviour:** a guardian can only be set, changed or removed with WhatsApp linked. A guardian saved before this, with WhatsApp unlinked, can't be removed until WhatsApp is linked. Linked to the user's own WhatsApp, the guardian sees the messages come from the user's number.
+
 ## Open
 - **Decisions:** two-word "PIN code" boxes; whether "stop everything" cancels timers; whether GPT-4.1 mini stays as backup and for screenshots.
 - **Not tested:** Windows, macOS, live voice and AI, a real saved login, a real store install.
