@@ -21,7 +21,7 @@ export default function Privacy() {
     <tr><td>Your request, a text outline of the current page, the titles of your open tabs, and her notes and memories</td><td>Speko, which passes it to Anthropic&apos;s Claude models</td><td>To decide the next step. What’s in password, card and one-time-code fields is replaced before anything is sent.</td></tr>
     <tr><td>A screenshot, only when Nova needs to look at the page</td><td>An AI vision model through our AI router</td><td>To describe images or pages that have no text to read.</td></tr>
     <tr><td>What Nova says</td><td>ElevenLabs</td><td>To turn her replies into speech.</td></tr>
-    <tr><td>Your email address, your plan, and your password (stored only as a hash), if you create an account. Your name, date of birth, country and language, only if you choose to give them. If you use Google, the name, email and picture link Google shares</td><td>Supabase (Tokyo, Japan)</td><td>To sign you in and run your account.</td></tr>
+    <tr><td>Your email address, your plan, and your password (stored only as a hash), if you create an account. Your name, date of birth, country and language, only if you choose to give them. If you use Google, the name, email and picture link Google shares. If you sign in to Novella: your Nova and look settings (her name, voice, theme, layout, start page, search engine) and your bookmarks, unless you turn syncing off. What helps you (for example, that you can’t see the screen), only if you choose to say: this is sensitive, is used only to set Nova up on your computers, and is never sent to the AI. Your voice print, saved passwords, spending and health, history, phone and guardian never leave your computer</td><td>Supabase (Tokyo, Japan)</td><td>To sign you in and run your account.</td></tr>
     <tr><td>Payment details, if you buy Pro</td><td>Razorpay</td><td>To take payment. Novella never sees or stores your card or UPI details.</td></tr>
   </tbody></table></div>
   <p>We don&apos;t sell your data and don&apos;t use it for advertising.</p>
@@ -34,7 +34,7 @@ export default function Privacy() {
 
   <h2>Changes</h2>
   <p>If this policy changes, the date at the top changes and the change is listed here.</p>
-  <ul><li>2 December 2026: corrected who receives your voice (ElevenLabs) and when, and listed the tab titles, notes and memories sent with a request.</li><li>1 December 2026: the browser is now called Novella. Added accounts, which are optional, and the details they can hold.</li></ul>
+  <ul><li>2 December 2026: you can sign in to Novella with your account. Listed the settings and bookmarks that sync, and the optional “what helps you” detail.</li><li>2 December 2026: corrected who receives your voice (ElevenLabs) and when, and listed the tab titles, notes and memories sent with a request.</li><li>1 December 2026: the browser is now called Novella. Added accounts, which are optional, and the details they can hold.</li></ul>
 </Doc>
   );
 }

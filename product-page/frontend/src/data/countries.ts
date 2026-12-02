@@ -4,4 +4,7 @@ const names = new Intl.DisplayNames(['en'], { type: 'region' });
 export const countries = codes.map(c => [c, names.of(c) ?? c] as const).sort((a, b) => a[1].localeCompare(b[1]));
 
 /** Nova's languages: the same codes as extension/background.js. */
+/** What helps you: the same values as the database check (profiles.accessibility). Optional; Novella uses it only to set Nova up on a new computer. */
+export const needs = [['blind', 'I can’t see the screen'], ['low_vision', 'I see the screen poorly'], ['limited_hands', 'Using a mouse or keyboard is hard'], ['hard_of_hearing', 'I hear poorly'], ['speech', 'Speaking clearly is hard'], ['memory_focus', 'Memory or focus is hard']] as const;
+
 export const languages = [['en-IN', 'English'], ['hi-IN', 'Hindi'], ['ta-IN', 'Tamil'], ['kn-IN', 'Kannada'], ['te-IN', 'Telugu']] as const;

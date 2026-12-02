@@ -157,7 +157,7 @@ export default function Download() {
         </div>
         <div>
           <h2 className="text-3xl">Accounts</h2>
-          <p className="mt-3 max-w-[52ch]">{session ? <>You’re signed in. <Link className="link" to="/account">Your account</Link> will work in Novella later on.</> : <>You don’t need one to download. <Link className="link" to="/signup">Create an account</Link> now and it will work in Novella later on.</>}</p>
+          <p className="mt-3 max-w-[52ch]">{session ? <>You’re signed in. Sign in to Novella with the same <Link className="link" to="/account">account</Link> from Settings → Account, and your settings and bookmarks follow you.</> : <>You don’t need one to download. <Link className="link" to="/signup">Create an account</Link> and sign in to Novella with it (Settings → Account) to carry your settings and bookmarks between computers.</>}</p>
         </div>
       </section>
     </div>
