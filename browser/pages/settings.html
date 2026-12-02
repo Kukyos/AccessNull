@@ -232,6 +232,7 @@ section('privacy', 'Privacy',
   card('Signed in here', 'Sites that keep you signed in. Signing out deletes that site\'s cookies.', sites),
   card('Saved page looks', 'Sites you asked to always show a certain way.', views),
   card('What she said and heard', 'The conversation log on this computer.', el('div', {}, el('div', { class: 'field' }, el('span', { text: 'Keep it for' }), keep), toggle('debugLogs', 'Also write it to text files (for debugging)', 'on', 'off', 'local', 'off'), el('button', { class: 'btn small', text: 'Open the log folder', onclick: () => N.call('dash', { data: { op: 'transcripts' } }) })), 'keep our conversation for a week'),
+  card('Usage counts', 'How many requests Novella makes, whether they worked and how long they took, with a random ID for this computer. Never addresses, nothing you type or say. They feed the public status page.', toggle('usageStats', 'Send usage counts', true, false, 'local', true)),
   card('Clear', 'These can\'t be undone.', el('div', { class: 'row' },
     el('button', { class: 'btn danger', text: 'Clear history', onclick: () => confirm('Delete all browsing history?') && set({ history: [] }) }),
     el('button', { class: 'btn danger', text: 'Forget everything Nova keeps', onclick: () => confirm('Forget your name, memory, saved looks, site permissions, history, the downloads list and the conversation log? Your notes and bookmarks stay.') && N.call('dash', { data: { op: 'forget' } }) }))));

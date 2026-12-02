@@ -29,6 +29,7 @@ import { shortcut, isLate } from './keys.js';
 import { pageItems, tabItems, linkItems } from './menus.js';
 import { parse, dotCom, suggest } from './omnibox.js';
 import { readSealed, writeSealed } from './safefile.js';
+import { createUsage, actionForUrl } from './usage.js';
 
 const HERE = path.dirname(fileURLToPath(import.meta.url));
 const EXT = path.join(HERE, '..', 'extension');
@@ -126,6 +127,7 @@ const oops = kind => e => {
   const text = `${new Date().toISOString()} ${kind} ${e?.stack || e}\n`;
   if (process.env.NOVA_DEBUG) console.error('[nova]', text);
   try { fs.appendFileSync(ERR_FILE, text); } catch {}
+  try { track({ action: 'main error', target: e?.name || 'Error', ok: false }); } catch {}
 };
 process.on('uncaughtException', oops('uncaught'));
 process.on('unhandledRejection', oops('unhandled rejection'));
@@ -409,6 +411,12 @@ function newTab(url = START, { activate = true, private: priv = false, opener = 
     if (GOOGLE_AUTH.test(u)) setImmediate(() => wc.loadURL(u)); // started by loadURL with the old agent: again, with the right one
   });
   wc.on('did-navigate', (_e, u) => { t.at = u; t.touched = t.media = t.drm = false; dropPrompts(t); if (!/^https?:/.test(u)) uncover(t); });
+  // the status page counts each web page load with its HTTP status and time; never private tabs, never the address
+  wc.on('did-start-navigation', (_e, u, inPage, main) => { if (main && !inPage) t.load = /^https?:/.test(u) && !t.private ? { at: performance.now(), status: 0 } : null; });
+  wc.on('did-navigate', (_e, _u, code) => { if (t.load) t.load.status = code; });
+  const loaded = (ok, status, target = null) => { if (!t.load) return; track({ action: 'page load', target, ok, status, ms: performance.now() - t.load.at }); t.load = null; };
+  wc.on('did-finish-load', () => loaded(t.load?.status < 400, t.load?.status || 200));
+  wc.on('did-fail-load', (_e, code, _d, _u, main) => main && code !== -3 && loaded(false, t.load?.status || 0, `net error ${code}`));
   wc.on('did-stop-loading', () => !wc.isLoading() && uncover(t));
   wc.on('render-process-gone', (_e, d) => {
     uncover(t);
@@ -462,7 +470,9 @@ function wakeUp(t) {
 }
 // a page out of sight runs slowly, as in any browser, unless something there needs full speed
 function throttle(t) {
-  const wc = t.view.webContents, slow = !(t.id === activeId || t.busy || t.popup || t.media || t.notifies || Date.now() - (t.acted || 0) < 60000 || wc.isCurrentlyAudible());
+  const wc = t.view.webContents;
+  if (!wc || wc.isDestroyed()) return; // a closing tab can still fire audio-state-changed
+  const slow = !(t.id === activeId || t.busy || t.popup || t.media || t.notifies || Date.now() - (t.acted || 0) < 60000 || wc.isCurrentlyAudible());
   if (t.slow !== slow) { t.slow = slow; wc.setBackgroundThrottling(slow); }
 }
 function select(id) {
@@ -991,9 +1001,18 @@ globalThis.chrome = {
 };
 // keys.local.json and friends are read with fetch(chrome.runtime.getURL(...)) by the brain
 const netFetch = globalThis.fetch;
-globalThis.fetch = (u, o) => String(u).startsWith('nova-ext:')
-  ? Promise.resolve(new Response(fs.readFileSync(path.join(EXT, String(u).slice(9)))))
-  : netFetch(u, o);
+globalThis.fetch = (u, o) => {
+  if (String(u).startsWith('nova-ext:')) return Promise.resolve(new Response(fs.readFileSync(path.join(EXT, String(u).slice(9)))));
+  const t0 = performance.now(), { action, target } = actionForUrl(u?.url ?? String(u)); // timed for the status page: host only
+  return netFetch(u, o).then(r => { track({ action, target, ok: r.ok, status: r.status, ms: performance.now() - t0 }); return r; },
+    e => { if (e?.name !== 'AbortError') track({ action, target, ok: false, status: 0, ms: performance.now() - t0 }); throw e; });
+};
+// usage counts for <site>/status (usage.js); Settings, Privacy turns them off
+let usage = null;
+function track(e) {
+  usage ||= createUsage({ ...accountConfig(), fetch: netFetch, device: () => areas.local.deviceId || (areas.local.deviceId = crypto.randomUUID(), persist(), areas.local.deviceId), on: () => areas.local.usageStats !== false });
+  usage.track(e);
+}
 
 ipcMain.handle('to-brain', (e, msg) => toBrain(msg, { tab: tabOf(e.sender) && info(tabOf(e.sender)) }));
 ipcMain.handle('storage-get', (_e, name, keys) => areas[name] && area(name).get(keys));
@@ -1052,7 +1071,7 @@ const accountTell = st => {
   for (const wc of [shell?.webContents, ...tabs.map(t => t.view.webContents)]) if (wc && !wc.isDestroyed() && (wc === shell?.webContents || isOurs(wc.getURL()))) wc.send('storage-changed', { account: { newValue: st } }, 'account');
 };
 const account = accountLib.make({
-  config: accountConfig(), createClient, fetch: (...a) => netFetch(...a), log: (...a) => log(...a),
+  config: accountConfig(), createClient, fetch: (...a) => globalThis.fetch(...a), log: (...a) => log(...a),
   file: () => path.join(app.getPath('userData'), 'account.bin'), seal: s => safeStorage.encryptString(s), open: b => safeStorage.decryptString(b), canSeal: () => safeStorage.isEncryptionAvailable(),
   readSealed, writeSealed, local: () => areas.local, setLocal: obj => area('local').set(obj), openExternal: u => desktop.openExternal(u), tell: accountTell,
 });
@@ -2108,6 +2127,7 @@ app.whenReady().then(async () => {
   if (!areas.local.wakeChosen) areas.local.wake = 'on';
   startWake();
   setTimeout(() => waStart(), 5000); // a linked WhatsApp comes back by itself
+  track({ action: 'app start', ok: true }); setInterval(() => track({ action: 'heartbeat', ok: true }), 60_000); // an open Novella is an active device
   // `npm run demo`: back to the settings the demo expects, keeping logins (they live in the browser profile, not here)
   if (process.argv.includes('--demo-reset')) Object.assign(areas.local, { lang: 'en-IN', narrate: 'on', tier: 'smart', rate: '1', wake: 'on', wakeChosen: false, views: {} }), persist();
   watchDownloads(session.fromPartition('persist:nova'));
