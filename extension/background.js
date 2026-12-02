@@ -63,6 +63,8 @@ chrome.storage.onChanged?.addListener(c => { if (c.transcript && !c.transcript.n
 function trace(kind, data) {
   const e = { t: Date.now() / 1000, kind, ...data };
   if (kind === 'log' && (data.level === 'error' || data.level === 'stop')) globalThis.chrome?.nova?.debug?.(data.level, data.text);
+  // every step too (heard, said, planned, done), so a stuck task can be read back from NovellaBuilding's debug.log; never private tabs
+  else if (!/^(ui|ignored)$/.test(kind) && !(kind === 'log' && data.level === 'think') && !globalThis.__novaNoLog?.()) globalThis.chrome?.nova?.debug?.(kind === 'log' ? data.level : kind, String(data.text || data.goal || '').slice(0, 600));
   traceBuf.push(e);
   traceBuf = traceBuf.slice(-400);
   chrome.storage.session.set({ trace: traceBuf });
@@ -1056,7 +1058,7 @@ async function startBackground(goal, rec = null, extra = '') {
       await show('ask', `${label}: ${question}`);
       speak(`About “${label}”: ${question}`);
       const line = new AbortController();
-      const reply = await Promise.race([answered, (rec.via === 'whatsapp' ? byChat(question, job, line.signal) : sleep(60000).then(() => '')).then(t => t || '(no answer: finish now with done)')]);
+      const reply = await Promise.race([answered, (rec.via === 'whatsapp' ? byChat(question, job, line.signal) : sleep(10 * 60000).then(() => '')).then(t => t || '(no answer: finish now with done)')]);
       line.abort();
       if (pending?.job === job) pending = null;
       Object.assign(rec, { state: 'working', step: 'Thanks.' }); publish();
@@ -1066,6 +1068,7 @@ async function startBackground(goal, rec = null, extra = '') {
     gone() { job.abort = true; rec.step = 'Its tab was closed.'; },
     background: true,
     aborted: () => job.abort,
+    instead: () => { const i = job.instead; job.instead = false; return i; }, // the last question was answered with a new instruction
     words: stripBackground(goal), // without `extra`, which can quote a page
     // a monitor that has done its job switches itself off; adding automations stays with the user, in a main task
     triggerOp: a => a.op === 'remove' ? io.triggerOp(a) : Promise.resolve('FAILED: a background task can only remove an automation, not add one'),
@@ -1119,10 +1122,20 @@ async function switchTo(tabId) {
 
 // Nobody answered a background question at the computer: it goes to the user's own phone (browser/phone.js), straight away if
 // they're away from the computer, else after 45 s. Without a phone line, 60 s of silence is a no, as before.
+// Only a real answer decides. No phone line, a call that fails (Speko KYB), silence or no reply: keep waiting for the answer at
+// the computer. (These used to count as "no" after 60 s, so a "go ahead" said a bit later found the errand already stopped.)
+const never = () => new Promise(() => {});
 async function byPhone(question, job, signal, rec) {
-  if (rec.via === 'whatsapp') return byChat(`${question} Reply yes or no.`, job, signal).then(t => yesNo(t) === true);
+  // a reply that is neither yes nor no ("send me a screenshot of the seats instead") is a new instruction for this errand, in its
+  // own tab: not a "no" that ends it
+  if (rec.via === 'whatsapp') return byChat(`${question} Reply yes or no.`, job, signal).then(t => {
+    if (!t) return never();
+    const yn = yesNo(t);
+    if (yn === null) { job.inbox.push(t); job.instead = true; return false; }
+    return yn;
+  });
   const phone = chrome.nova?.phone;
-  if (!phone || !(await phone.who('me'))) return sleep(60000).then(() => false);
+  if (!phone || !(await phone.who('me'))) return never();
   if (!(await phone.away())) await sleep(45000);
   if (signal.aborted || pending?.job !== job) return false; // answered (or stopped) meanwhile
   Object.assign(rec, { step: 'Calling your phone…' }); publish();
@@ -1130,7 +1143,7 @@ async function byPhone(question, job, signal, rec) {
   const r = await phone.ask('me', `Hello, this is Nova. ${question}`, signal);
   trace('log', { level: 'bg', text: `[bg ${rec.id}] phone: ${r.why}` });
   if (r.ok && pending?.job === job) speak('You said yes on the phone. Carrying on.');
-  return r.ok;
+  return r.ok || (r.heard ? false : never());
 }
 
 // WhatsApp (browser/whatsapp-worker.js): only the owner's messages arrive here, handled like a spoken command:
@@ -1174,10 +1187,18 @@ async function fromChat(text) {
   const was = ui;
   if ((await voiceSetting(t)) || (await quick(t, true))) return reply(ui !== was && ui.text ? ui.text : 'Done.');
   if (!(await getSettings()).apiKey) return reply("I can't do that yet: add an AI API key in Nova's settings first.");
+  // one errand from the chat still running: a new message is almost always about it ("send me a screenshot of the seats"),
+  // and only it has the page open. It goes there (said_meanwhile), not to a fresh errand that starts from nothing
+  if (mine.length === 1) { mine[0].inbox.push(text); return reply('Got it, adding that to what I’m doing now.'); }
   const rec = addTask(text, 'queued', 'From WhatsApp');
   rec.via = 'whatsapp';
   reply([...bgJobs.values()].filter(j => !j.ended).length >= BG_MAX ? 'Queued: two errands are running, this starts after one finishes.' : 'On it.');
-  startBackground(text, rec, CHAT_NOTE);
+  // a reply to a picture sent in the last 15 minutes (a payment QR: "another") is about that picture
+  const { lastChatPic: p } = await chrome.storage.session.get('lastChatPic');
+  const note = p && Date.now() - p.at < 15 * 60000
+    ? `${CHAT_NOTE}\nContext: ${Math.round((Date.now() - p.at) / 60000)} min ago, for the task "${p.goal}", you sent the user this on WhatsApp with a picture of ${p.url}: "${p.text}". Their message is probably a reply to it (e.g. "another" = open that page again and send a fresh QR the same way).`
+    : CHAT_NOTE;
+  startBackground(text, rec, note);
 }
 // a question to the owner on WhatsApp; their next message is the answer. 10 minutes, then it counts as no answer.
 async function byChat(question, job, signal) {

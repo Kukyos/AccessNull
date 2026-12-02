@@ -70,6 +70,10 @@ if (process.env.NOVA_PROFILE) app.setPath('userData', process.env.NOVA_PROFILE);
 else if (process.env.NOVA_QUIET || process.env.NOVA_DEBUG) app.setPath('userData', app.getPath('userData') + '-test'); // its own taskbar entry and icon, not Electron's
 // the NovellaBuilding launcher (live dev source) keeps its own profile, so testing never touches the stable demo profile
 else if (process.argv.includes('--building')) app.setPath('userData', app.getPath('userData') + '-building');
+// one Novella per profile: a second launch (e.g. while she waits in the tray for a monitor) brings that window back instead.
+// Two copies on one profile each run the automations and fight over the WhatsApp link (440, every 5 s: ban risk)
+if (!app.requestSingleInstanceLock()) app.exit(0);
+else app.on('second-instance', () => { if (!win || win.isDestroyed()) return; if (win.isMinimized()) win.restore(); win.show(); win.focus(); });
 // tests: feed a WAV file in as the microphone
 if (process.env.NOVA_FAKE_MIC) {
   app.commandLine.appendSwitch('use-fake-device-for-media-stream');
@@ -167,7 +171,18 @@ async function snapHidden(t) {
   if (a && a !== t) t.view.setBounds(a.view.getBounds());
   win.contentView.addChildView(t.view, 0); // at the bottom, under everything: the user sees no flicker
   t.view.setVisible(true);
-  try { await new Promise(r => setTimeout(r, 150)); return await t.view.webContents.capturePage(); }
+  if (!t.view.getBounds().width) { const [w, h] = win.getContentSize(); t.view.setBounds({ x: 0, y: 0, width: w, height: h }); }
+  // a hidden tab paints only after it is shown: a capture too soon is an empty picture (a QR sent as nothing). Ask again until it isn't
+  try {
+    let img;
+    for (let i = 0; i < 20; i++) {
+      await new Promise(r => setTimeout(r, 150));
+      t.view.webContents.invalidate();
+      img = await t.view.webContents.capturePage();
+      if (!img.isEmpty() && img.getSize().width > 0) break;
+    }
+    return img;
+  }
   finally { if (t.id !== activeId) t.view.setVisible(false); }
 }
 // a message to the owner; with tabId, a picture of that tab goes with it (a payment QR, what's on the page)
@@ -844,7 +859,9 @@ globalThis.chrome = {
     async update(id, { url, active: on }) { if (url) url = resolve(url); const t = tabs.find(x => x.id === id); if (on) select(id); if (url) { t.pending = url; t.asleep = null; extensions.ready.then(() => t.view.webContents.loadURL(url)).catch(() => {}); } return info(t); },
     async goBack(id) { const t = tabs.find(x => x.id === id); if (t) step(t.view.webContents, -1); },
     sendMessage: (id, msg) => toPage(id, msg),
-    async captureVisibleTab() {
+    async captureVisibleTab(_w, _o, tabId) { // tabId (Novella only): a background errand's hidden tab, painted for the picture
+      const bg = tabId != null && tabs.find(x => x.id === tabId);
+      if (bg && bg.id !== activeId) return 'data:image/jpeg;base64,' + (await snapHidden(bg)).toJPEG(60).toString('base64');
       const wc = active().view.webContents, her = guideWc === wc;   // she stays out of the picture the vision model describes
       if (her) { wc.send('guide', { hide: true }); await new Promise(r => setTimeout(r, 90)); }
       try { return 'data:image/jpeg;base64,' + (await wc.capturePage()).toJPEG(60).toString('base64'); } finally { if (her) wc.send('guide', { hide: false }); }
