@@ -27,6 +27,12 @@
 - [x] The user's own skills: taught by voice and read out before saving, or written, changed and deleted by hand; weekday and weekend automations
 - [ ] Sign in to Notion, Todoist, Swiggy, Zomato; real statement and health files; spoken nudges; Fitbit and Samsung files
 
+## Accounts in Novella (2 Dec 2026, branch `users`)
+- [x] Sign in with the product site's account (email or Google), on `nova://account`, in the walkthrough, or by voice
+- [x] Nova and look settings, bookmarks and the profile follow the account; optional accessibility needs pick defaults
+- [x] Migration pushed to the hosted project
+- [ ] Google redirect URL added in the dashboard; Google sign-in tried live; Windows and macOS
+
 ## Hack day (24 h)
 1. **AWS backend**: API Gateway + Lambda proxy (keys off the client) → **Bedrock (Claude)** as planner and vision model. DynamoDB for user profile and macros. *(Best Use of AWS)*
 2. **ElevenLabs Scribe** for speech-to-text (better on Indian accents and languages, no Google cloud), plus voice choice per user. *(Best Use of ElevenLabs)*

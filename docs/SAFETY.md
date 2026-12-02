@@ -25,7 +25,8 @@ What Nova may do, what she must ask first, and what leaves the computer. The rul
 ## `exec`
 Code the AI writes, run in the browser's main process. It asks on **every run**, in a fixed wording. The blocklist in `main.js` is easy to get round: **the yes is the protection**, and after a yes the code can reach the whole computer. Restyling and chibi dances use `exec`, so they ask too, and an automation that needs it stops if nobody answers.
 
-## The user's own data (`nova://me`, `nova://learn`)
+## The user's own data (`nova://me`, `nova://learn`, `nova://account`)
+- `nova://account` (signing in to the Novella account) is sealed the same way: the AI never sees the email, the password box or the profile. The session is sealed in `account.bin`; the account's email and name go only to the shell and Novella's own pages, never to websites. Accessibility needs only pick defaults on this computer and are never sent to the AI.
 - Spending, health and quiz results are in `me.bin`, encrypted, apart from the settings. Websites, the log, the task list and the AI don't get them. `nova://me`, `nova://learn` and `nova://apps` are sealed: the AI can't read or photograph them, and no yes opens them.
 - `book summary` (totals and averages) and `book passport` (topics and scores) are **Always**, once per task, and are listed on `nova://me`. Afterwards, words going to a site or an app ask.
 - `book add` and `goal` are free only with the user's own words and numbers. Otherwise they ask.

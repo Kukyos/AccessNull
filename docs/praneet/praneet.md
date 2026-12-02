@@ -359,6 +359,17 @@ Into main at `abd3668` (Armaan's Vivaldi import, hold Space to talk, Careful by 
 ### Skills button (branch `main`, 2 Dec 2026)
 - The sidebar has a lightning-bolt button above Settings that opens `nova://skills`. In a short window the rail now scrolls, so its bottom buttons can be reached. Files: `browser/shell.html`, `shell.js`, `shell.css`. Checked in the real app on Linux, throwaway profile: the button shows, and a click opens the page.
 
+### Accounts in Novella (branch `users`, 2 Dec 2026)
+- **What:** the account made on the product site now signs in inside Novella, by email and password or Google (the computer's own browser plus a `127.0.0.1` return). Signed in, Nova and look settings, bookmarks and the profile follow the account to any computer. Optional; signed out, nothing changes. Details in ARCHITECTURE "Accounts".
+- **Schema** (`product-page/backend/supabase/migrations/20261202090000_browser_sync.sql`): `profiles.accessibility` (optional, checked list), `user_settings` (one JSON blob per user, max 32 KB), `bookmarks` (tombstones for deletes), RLS on everything, `handle_new_user` also makes the settings row. `config.toml`: `http://127.0.0.1:*/**` added for the local stack only.
+- **Browser:** new `browser/account.js` (+ `account.config.json`, public project address and publishable key), `pages/account.html` (sealed), a toolbar button, an Account section first in Settings, an optional Account step in the walkthrough, "Nova, open my account" (`isNovellaAccount`), `@supabase/supabase-js` added and included in `npm run pack`.
+- **Product site:** "What helps you" checkboxes on `/account`, Download and Privacy text updated (privacy changelog 2 Dec).
+- **Checked:** RLS and checks as two users in SQL on a local stack; `browser/account.test.mjs` (new, fake Supabase); a live run of `account.js` with real supabase-js against the local stack (two computers, merge, deletes, profile, another user sees nothing, restart, sign-out); one Electron run on a throwaway profile (voice opens the page, wrong and right password, toolbar button, Settings card, nothing in the settings file); `extension/private.test.mjs` with a new `sealedaccount` case; all browser and extension tests; product site `npm test` and `npm run build`.
+- **Pushed 2 Dec 2026:** the migration is live on `NovellaUsers` (dry run first showed only this file; `migration list` matches; anonymous requests to the new tables are refused).
+- **Not checked:** Google sign-in (needs the dashboard redirect URL); a sign-in against the hosted project; Windows, macOS, a packaged build, a screen reader.
+- **To do by hand:** add `http://127.0.0.1:*/**` under Auth → URL configuration in the Supabase dashboard.
+- **Local note:** the hosted project pins PostgREST v17.1, which no registry has; for the local stack, move `supabase/.temp/rest-version` aside while running `supabase start`, then put it back.
+
 ## Open
 - **Decisions:** two-word "PIN code" boxes; whether "stop everything" cancels timers; whether GPT-4.1 mini stays as backup and for screenshots.
 - **Not tested:** Windows, macOS, live voice and AI, a real saved login, a real store install.

@@ -149,6 +149,16 @@ When she shows something or works on a form, chibi Nova leaves the tab strip and
 - `closeTab` is async: false means the user chose to stay. `askShell` queues the sheets (login, prompt, screen picker); their answers go only to whoever asked.
 - `step` and `reload` skip error pages. `throttle` decides which hidden pages run at full speed.
 
+## Accounts (`browser/account.js`, Novella only, 2 Dec 2026)
+The same Supabase account as the product site (`product-page/backend`), signed in inside Novella. Optional: signed out, nothing changes.
+- **Sign in** on `nova://account` (sealed: the AI never sees it), the optional "Account" step of the walkthrough, or "Nova, open my account" / "sign in to Novella" (`isNovellaAccount`, a quick command). Email and password go to Supabase directly. Google opens the computer's own browser (Google turns away embedded ones) and returns to a one-off server on `http://127.0.0.1:<port>/callback` (PKCE); that address must be in the Supabase dashboard's redirect URLs as `http://127.0.0.1:*/**`.
+- **Where things live:** the session is in `account.bin`, sealed with safeStorage, never in the settings store (websites can read that). The status (email, name, plan) goes only to the shell (toolbar button `#acct`) and Novella's own pages, as `storage-changed` in area `account`; ops come through `internal` op `account`, allowed from `nova://account`, `settings` and `welcome` only. Project address and publishable key: `browser/account.config.json` (public by design), overridden by `keys.local.json` `supabaseUrl`/`supabaseKey` or `NOVELLA_SUPABASE_URL`/`KEY`.
+- **What syncs:** the `SYNCED` allow-list of Nova and look settings, as one blob in `user_settings`; `userName` and `lang` in `profiles` (the site edits them too); bookmarks in `bookmarks`, with `deleted_at` tombstones so a delete reaches other computers. Each can be turned off (`syncSettings`, `syncBookmarks`).
+- **Never synced:** voice print, saved logins, `me.bin`, history, transcript, phone, guardian, wallpaper image.
+- **Conflicts:** no clocks are compared. A change made here since the last push marks it dirty and goes up (the latest sync wins); otherwise a cloud row whose `updated_at` moved comes down. First sign-in on a computer: the account's values win, its empty fields are filled from this computer, and an empty cloud gets this computer's settings. Bookmarks: `reconcile()` merges by URL against the last agreed snapshot.
+- **Accessibility needs** (`profiles.accessibility`): only pick defaults on a fresh computer (`needsDefaults`), never sent to the AI.
+- Sync runs on sign-in, at start-up, 2 s after a synced change, and every 10 minutes. Tests: `browser/account.test.mjs` (fake Supabase), and live against a local stack (see `docs/praneet/praneet.md`).
+
 ## Marketplace skills
 | Piece | File |
 |---|---|

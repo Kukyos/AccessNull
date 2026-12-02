@@ -24,6 +24,7 @@ Releases: cut a GitHub release **only from a build Armaan has approved in chat**
 - AccessPoint, the old head-pointer React app, was removed on 1 Dec 2026 (it's still in git history before that date). Its docs stay in `docs/ACCESSPOINT.md` and `docs/ACCESSPOINT_SETUP.md`.
 
 ## Map
+- `browser/account.js`: Novella accounts (the product site's Supabase account): sign-in, session sealed in `account.bin`, settings/bookmarks/profile sync. Page `browser/pages/account.html`; schema `product-page/backend/supabase/migrations/20261202090000_browser_sync.sql`. See ARCHITECTURE "Accounts"
 - `extension/agent.js`: loop, planner + vision calls (Groq), safety gate (`IRREVERSIBLE`, `needsConfirm`), offline matcher (`matchLabel`), snapshot compaction, tab plumbing
 - `extension/rules.js`: the safety policy in code (levels, labels, data between sites, private tabs). Words: `docs/SAFETY.md`; keep both in step
 - `extension/background.js`: the brain in the service worker: routing what was heard, quick commands, confirm/ask, pill state, `trace` in storage.session. `self.__accessnull` exposes hooks for DevTools / the demo recorder.
