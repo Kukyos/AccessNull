@@ -356,6 +356,9 @@ Into main at `abd3668` (Armaan's Vivaldi import, hold Space to talk, Careful by 
 ### Settings header (branch `main`, 2 Dec 2026)
 - The sticky header (search and section chips) was see-through, so cards showed behind it on scroll. It used `--bg`, which the page themes don't define; it now uses `--bar`, the page colour, in every theme. Checked by reading the tokens for all four themes; not looked at in the running app.
 
+### Skills button (branch `main`, 2 Dec 2026)
+- The sidebar has a lightning-bolt button above Settings that opens `nova://skills`. In a short window the rail now scrolls, so its bottom buttons can be reached. Files: `browser/shell.html`, `shell.js`, `shell.css`. Checked in the real app on Linux, throwaway profile: the button shows, and a click opens the page.
+
 ## Open
 - **Decisions:** two-word "PIN code" boxes; whether "stop everything" cancels timers; whether GPT-4.1 mini stays as backup and for screenshots.
 - **Not tested:** Windows, macOS, live voice and AI, a real saved login, a real store install.

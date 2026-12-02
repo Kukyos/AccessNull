@@ -364,6 +364,7 @@ function closeSheets(tell = true) {
 $('scrim').onclick = () => closeSheets();
 $('look').onclick = () => ($('sheet-look').hidden ? openSheet('look') : closeSheets());
 $('gear').onclick = $('railgear').onclick = () => nova.send('open', { url: 'nova://settings' });
+$('railskills').onclick = () => nova.send('open', { url: 'nova://skills' });
 $('more-settings').onclick = e => { e.preventDefault(); closeSheets(); nova.send('open', { url: 'nova://settings#look' }); };
 nova.on('open-sheet', openSheet);
 const field = (label, o) => { const l = Object.assign(document.createElement('label'), { className: 'field' }), i = Object.assign(document.createElement('input'), { autocomplete: 'off', ...o }); l.append(Object.assign(document.createElement('span'), { textContent: label }), i); return [l, i]; };
