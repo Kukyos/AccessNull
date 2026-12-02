@@ -5,11 +5,11 @@ Work on branch `bug-hunt`, started 30 Nov 2026 from `38619c4`. Newest status fir
 **Goal:** make Novella run properly on Linux and macOS, then find and fix bugs one at a time without breaking Windows.
 **Not in scope:** packaging or a compiled build. It still runs from source with `npm start`; `scripts/pack.cjs` is untouched.
 
-## Brownie 3: live status page (main, 2 Dec 2026) — **Praneet: one Supabase step left**
+## Brownie 3: live status page (main, 2 Dec 2026) — live
 
 `/status` on the site shows requests per minute, failed requests and error rate, average and P95 response time, and active devices, live, from real events the site (`src/lib/telemetry.ts`) and Novella (`browser/usage.js`) send. The maths is in `src/lib/metrics.ts` (tested). Until the table exists the page stays empty and event sends fail quietly.
 
-**To do (Praneet, on your computer):** apply `product-page/backend/supabase/migrations/20261202120000_events.sql` to the live project (`supabase db push` from `product-page/backend`, or paste it in the dashboard's SQL editor). Never `supabase config push`. Then open `/status`, click around the site in another tab, and check rows appear within a second or two. It also adds `events` to the `supabase_realtime` publication, which the page needs for live updates.
+**Pushed 2 Dec 2026:** `20261202120000_events.sql` applied to the live project with `supabase db push` (that was the only pending migration; `migration list` now matches local). A read with the public key returns 200 and the first real event was already there. Not yet checked by eye: `/status` updating live as you click around the site.
 
 - No addresses, nothing typed, no account id: a random device id, an action name, a route or host, ok/status/ms. Novella skips private tabs and has Settings, Privacy, "Send usage counts". Privacy page updated.
 - Anonymous insert is open (public key), so junk rows are possible; there's no retention yet.
