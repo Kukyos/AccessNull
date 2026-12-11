@@ -8,6 +8,8 @@ Built for **wHACKiest 2026 · Track 2: Beyond the Browser** by Team null (A M Ar
 
 The browser is called Novella. This repository and the Chrome/Edge extension are still named AccessNull.
 
+**Site:** [novella-red.vercel.app](https://novella-red.vercel.app) · **Download for Windows:** [Releases](https://github.com/Kukyos/AccessNull/releases)
+
 ## What Nova does
 
 | | |
@@ -78,6 +80,16 @@ Accounts use Supabase. Set `VITE_SUPABASE_URL` and `VITE_SUPABASE_PUBLISHABLE_KE
 ```
 
 The diagram shows the extension. In the browser, the same brain runs in Electron's main process (`browser/main.js`), each page gets `extension/content.js` through `browser/page-preload.cjs`, and the voice line is `browser/shell.js`.
+
+### How Nova sees the page
+
+Nova reads a page in two ways, text and pixels, and uses pixels when the text isn't enough.
+
+1. **Structured snapshot.** `content.js` collects the page's URL, title, scroll position and about 3.5k characters of text. It also lists every interactive element under a number. `agent.js` compacts that list before the planner sees it.
+2. **Set-of-marks screenshot.** For icon-only buttons, canvases, seat maps, or a pop-up the text missed, `content.js` draws a yellow number tag on each clickable element. The tab is then captured with `captureVisibleTab` (JPEG) and sent to a vision-language model with the snapshot. The model answers with a number, so what it sees in the picture maps straight back to an element Nova can click. The tags are drawn only for the moment of the screenshot, unless the user asks to see them.
+3. **Fallbacks.** If the vision call fails, that step goes text-only and the reason is logged. The vision provider is separate from the planner's, because the planner's router is text-only.
+
+Sound uses on-device models through `sherpa-onnx`: a wake word, Silero voice-activity detection, and CAM++ speaker embeddings for Voice ID. Nothing is streamed before Nova hears her name.
 
 Details: [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md) · Safety: [docs/SAFETY.md](docs/SAFETY.md) · Roadmap: [docs/ROADMAP.md](docs/ROADMAP.md)
 
